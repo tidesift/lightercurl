@@ -1,0 +1,59 @@
+[package]
+name = "lightercurl-types"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/lightercurl-types"
+description = "Pure wire data models for Lighter (ZK rollup CLOB on Ethereum)"
+keywords = ["lighter", "dex", "trading", "zk-rollup", "types"]
+categories = ["api-bindings", "data-structures", "no-std"]
+
+[features]
+default = ["std"]
+alloc = [
+  "dep:alloy-primitives",
+  "dep:smol_str",
+  "jiff/alloc",
+  "serde?/alloc",
+]
+std = [
+  "dep:alloy-primitives",
+  "dep:smol_str",
+  "alloy-primitives?/std",
+  "jiff/std",
+  "rust_decimal/std",
+  "serde?/std",
+  "smol_str?/std",
+  "thiserror/std",
+]
+serde = [
+  "dep:serde",
+  "alloy-primitives?/serde",
+  "jiff/serde",
+  "rust_decimal/serde-str",
+  "smol_str?/serde",
+]
+strict-serde = ["serde"]
+
+[dependencies]
+derive_more.workspace = true
+itoa.workspace = true
+jiff.workspace = true
+rust_decimal.workspace = true
+thiserror.workspace = true
+
+alloy-primitives = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+smol_str = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json = { workspace = true, features = ["std"] }
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

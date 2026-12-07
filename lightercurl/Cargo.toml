@@ -1,0 +1,33 @@
+[package]
+name = "lightercurl"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/lightercurl"
+description = "Rust client for Lighter (ZK rollup CLOB on Ethereum)"
+keywords = ["lighter", "dex", "trading", "http", "websocket"]
+categories = ["api-bindings", "network-programming", "no-std"]
+
+[features]
+default = ["std"]
+alloc = ["lightercurl-types/alloc", "lightercurl-proto/alloc"]
+std = ["lightercurl-types/std", "lightercurl-proto/std"]
+serde = ["lightercurl-types/serde", "lightercurl-proto/serde"]
+strict-serde = [
+  "serde",
+  "lightercurl-types/strict-serde",
+  "lightercurl-proto/strict-serde",
+]
+
+[dependencies]
+lightercurl-proto.workspace = true
+lightercurl-types.workspace = true
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
