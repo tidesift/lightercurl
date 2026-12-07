@@ -1,0 +1,210 @@
+{
+  "code": 200,
+  "resolution": "1h",
+  "fundings": [
+    {
+      "timestamp": 1796500800,
+      "value": "0.01575696",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796504400,
+      "value": "0.01584228",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796508000,
+      "value": "0.01608156",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796511600,
+      "value": "0.01585008",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796515200,
+      "value": "0.01595772",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796518800,
+      "value": "0.01600608",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796522400,
+      "value": "0.01623336",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796526000,
+      "value": "0.01643916",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796529600,
+      "value": "0.01670616",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796533200,
+      "value": "0.01670052",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796536800,
+      "value": "0.01666284",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796540400,
+      "value": "0.01669632",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796544000,
+      "value": "0.01682292",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796547600,
+      "value": "0.01677264",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796551200,
+      "value": "0.01689504",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796554800,
+      "value": "0.01694928",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796558400,
+      "value": "0.01686492",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796562000,
+      "value": "0.01722672",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796565600,
+      "value": "0.01701780",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796569200,
+      "value": "0.01710564",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796572800,
+      "value": "0.01723884",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796576400,
+      "value": "0.01742928",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796580000,
+      "value": "0.01728828",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796583600,
+      "value": "0.01733112",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796587200,
+      "value": "0.01740816",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796590800,
+      "value": "0.01742496",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796594400,
+      "value": "0.01728816",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796598000,
+      "value": "0.01711740",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796601600,
+      "value": "0.00429615",
+      "rate": "0.0003",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796605200,
+      "value": "0.01001875",
+      "rate": "0.0007",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796608800,
+      "value": "0.00867786",
+      "rate": "0.0006",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796612400,
+      "value": "0.01764468",
+      "rate": "0.0012",
+      "direction": "long"
+    },
+    {
+      "timestamp": 1796616000,
+      "value": "0.00440508",
+      "rate": "0.0003",
+      "direction": "short"
+    },
+    {
+      "timestamp": 1796619600,
+      "value": "0.00148067",
+      "rate": "0.0001",
+      "direction": "long"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+[
+  {
+    "block_height": 419098094,
+    "created_at": 1796621938976,
+    "updated_at": "2026-12-07T05:38:59.056557Z",
+    "block_size": 500,
+    "batch_status": null,
+    "batch_details": null
+  },
+  {
+    "block_height": 419098093,
+    "created_at": 1796621938892,
+    "updated_at": "2026-12-07T05:38:58.988304Z",
+    "block_size": 500,
+    "batch_status": null,
+    "batch_details": null
+  }
+]

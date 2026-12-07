@@ -1,0 +1,160 @@
+{
+  "code": 200,
+  "total": 1,
+  "accounts": [
+    {
+      "code": 0,
+      "account_type": 0,
+      "index": 0,
+      "l1_address": "0x0000000000000000000000000000000000000000",
+      "cancel_all_time": 0,
+      "total_order_count": 46,
+      "total_isolated_order_count": 0,
+      "pending_order_count": 0,
+      "available_balance": "2661.855378",
+      "status": 1,
+      "collateral": "2661.855378",
+      "transaction_time": 1796621935879969,
+      "account_trading_mode": 0,
+      "account_index": 0,
+      "name": "",
+      "description": "",
+      "can_invite": true,
+      "referral_points_percentage": "",
+      "can_rfq": true,
+      "can_rfq_market_ids": [],
+      "agent_enabled": false,
+      "created_at": 0,
+      "metadata": {
+        "color": ""
+      },
+      "positions": [],
+      "bo_positions": [],
+      "assets": [
+        {
+          "symbol": "ETH",
+          "asset_id": 1,
+          "balance": "1.678430769",
+          "locked_balance": "0.00000000",
+          "margin_mode": "disabled",
+          "margin_balance": "0.00000000",
+          "multiplier": "1.000000000000000000"
+        },
+        {
+          "symbol": "LIT",
+          "asset_id": 2,
+          "balance": "3676948.71195212",
+          "locked_balance": "0.00000000",
+          "margin_mode": "disabled",
+          "margin_balance": "0.00000000",
+          "multiplier": "1.000000000000000000"
+        },
+        {
+          "symbol": "USDC",
+          "asset_id": 3,
+          "balance": "20548.84553061456",
+          "locked_balance": "20535.347045",
+          "margin_mode": "disabled",
+          "margin_balance": "2661.855378205018",
+          "multiplier": "1.000000000000000000"
+        },
+        {
+          "symbol": "LINK",
+          "asset_id": 5,
+          "balance": "87.26587360",
+          "locked_balance": "0.00000000",
+          "margin_mode": "disabled",
+          "margin_balance": "0.00000000",
+          "multiplier": "1.000000000000000000"
+        },
+        {
+          "symbol": "UNI",
+          "asset_id": 6,
+          "balance": "119.91634538",
+          "locked_balance": "0.00000000",
+          "margin_mode": "disabled",
+          "margin_balance": "0.00000000",
+          "multiplier": "1.000000000000000000"
+        },
+        {
+          "symbol": "AAVE",
+          "asset_id": 7,
+          "balance": "5.602489119",
+          "locked_balance": "0.00000000",
+          "margin_mode": "disabled",
+          "margin_balance": "0.00000000",
+          "multiplier": "1.000000000000000000"
+        },
+        {
+          "symbol": "SKY",
+          "asset_id": 8,
+          "balance": "2092.14453000",
+          "locked_balance": "0.00000000",
+          "margin_mode": "disabled",
+          "margin_balance": "0.00000000",
+          "multiplier": "1.000000000000000000"
+        },
+        {
+          "symbol": "LDO",
+          "asset_id": 9,
+          "balance": "993.64668560",
+          "locked_balance": "0.00000000",
+          "margin_mode": "disabled",
+          "margin_balance": "0.00000000",
+          "multiplier": "1.000000000000000000"
+        },
+        {
+          "symbol": "AZTEC",
+          "asset_id": 10,
+          "balance": "2526.67512700",
+          "locked_balance": "0.00000000",
+          "margin_mode": "disabled",
+          "margin_balance": "0.00000000",
+          "multiplier": "1.000000000000000000"
+        },
+        {
+          "symbol": "XAUT",
+          "asset_id": 11,
+          "balance": "0.161585696",
+          "locked_balance": "0.000000",
+          "margin_mode": "disabled",
+          "margin_balance": "0.000000",
+          "multiplier": "1.000000000000000000"
+        },
+        {
+          "symbol": "rhSPY",
+          "asset_id": 12,
+          "balance": "0.0788958158",
+          "locked_balance": "0.000000",
+          "margin_mode": "disabled",
+          "margin_balance": "0.000000",
+          "multiplier": "1.001717991187472003"
+        },
+        {
+          "symbol": "rhQQQ",
+          "asset_id": 13,
+          "balance": "0.0594455858",
+          "locked_balance": "0.000000",
+          "margin_mode": "disabled",
+          "margin_balance": "0.000000",
+          "multiplier": "1.000700791241405425"
+        },
+        {
+          "symbol": "weETH",
+          "asset_id": 14,
+          "balance": "0.0080913834",
+          "locked_balance": "0.00000000",
+          "margin_mode": "disabled",
+          "margin_balance": "0.00000000",
+          "multiplier": "1.000000000000000000"
+        }
+      ],
+      "total_asset_value": "2661.855378",
+      "cross_asset_value": "2661.855378",
+      "cross_initial_margin_requirement": "0.000000",
+      "cross_maintenance_margin_requirement": "0.000000",
+      "shares": [],
+      "pending_unlocks": []
+    }
+  ]
+}

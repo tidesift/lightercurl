@@ -1,0 +1,42 @@
+[
+  {
+    "batch_number": 287481,
+    "updated_at": "2026-12-07T05:36:23Z",
+    "batch_size": 1600,
+    "batch_status": "committed",
+    "batch_details": {
+      "commit_tx_hash": "0xc250405fbbc9fd50449c2af8c8e755472d36e3204dd94deb8e86ca1c81e04b8c",
+      "verify_tx_hash": null,
+      "execute_tx_hash": null
+    }
+  },
+  {
+    "batch_number": 287468,
+    "updated_at": "2026-12-07T05:35:35Z",
+    "batch_size": 1600,
+    "batch_status": "nothing_to_execute",
+    "batch_details": {
+      "commit_tx_hash": "0xc02d4998bf916605c80496110fc92d19043fb4dab7586c37bcd363d3a490d889",
+      "verify_tx_hash": "0x4465fe6e79a994a0026e42bde3effe0af5f54d22b15d9d5b7b2dcb4641408650",
+      "execute_tx_hash": null
+    }
+  },
+  {
+    "batch_number": 287482,
+    "updated_at": "2026-12-07T05:37:19.990168Z",
+    "batch_size": 1600,
+    "batch_status": null,
+    "batch_details": null
+  },
+  {
+    "batch_number": 287467,
+    "updated_at": "2026-12-07T05:34:35Z",
+    "batch_size": 1600,
+    "batch_status": "executed",
+    "batch_details": {
+      "commit_tx_hash": "0x4bc2402c5365f087c693c0944c38f9bcf7fc08469380f317f37f527dbccae1c0",
+      "verify_tx_hash": "0x252628eeac2c0769ae2452ccfde9862413ef231f61f20868c1d6d6b277e63061",
+      "execute_tx_hash": "0x4a1215ad9daac9846f56b6431869ff6dcc848f9de60812091614fcab97c19bfe"
+    }
+  }
+]

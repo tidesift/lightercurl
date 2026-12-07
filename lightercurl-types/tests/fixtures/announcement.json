@@ -1,0 +1,23 @@
+{
+  "code": 200,
+  "announcements": [
+    {
+      "title": "New Perp Listings",
+      "content": "$INJ perp trading is now live at 5x leverage and $SOXS at 20x leverage.",
+      "created_at": 1796141281,
+      "expired_at": 1796314020
+    },
+    {
+      "title": "Earnings Tomorrow",
+      "content": "Reporting tomorrow: $MRVL",
+      "created_at": 1796047224,
+      "expired_at": 1796083200
+    },
+    {
+      "title": "OURA Market Delisting",
+      "content": "The $OURA pre-IPO perp market will be delisted on November 30 at 13:00 UTC. Please manage your positions accordingly.",
+      "created_at": 1795632778,
+      "expired_at": 1795805520
+    }
+  ]
+}
