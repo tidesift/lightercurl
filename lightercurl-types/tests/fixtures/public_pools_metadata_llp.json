@@ -1,0 +1,89 @@
+{
+  "code": 200,
+  "public_pools": [
+    {
+      "code": 0,
+      "account_index": 281474976710653,
+      "created_at": 1737101233,
+      "master_account_index": 4,
+      "account_type": 2,
+      "name": "ETH 3x long",
+      "l1_address": "0xb01CD2bf96559C3Ca27C844B88E36Ea47465DBa0",
+      "annual_percentage_yield": -36.97065773727151,
+      "sharpe_ratio": -0.7885074849144974,
+      "status": 1,
+      "operator_fee": "0.0000",
+      "total_asset_value": "132.448746",
+      "total_spot_value": "0",
+      "total_perps_value": "132.448746",
+      "total_shares": 16671037,
+      "assets": [
+        {
+          "symbol": "USDC",
+          "asset_id": 3,
+          "balance": "0.000000",
+          "locked_balance": "0.000000",
+          "margin_mode": "disabled",
+          "margin_balance": "132.44874637807",
+          "multiplier": "1.000000000000000000"
+        }
+      ]
+    },
+    {
+      "code": 0,
+      "account_index": 281474976710652,
+      "created_at": 1737101412,
+      "master_account_index": 4,
+      "account_type": 2,
+      "name": "ETH 3x short",
+      "l1_address": "0xb01CD2bf96559C3Ca27C844B88E36Ea47465DBa0",
+      "annual_percentage_yield": 118.18300759369811,
+      "sharpe_ratio": 1.5563864655381763,
+      "status": 1,
+      "operator_fee": "0.0000",
+      "total_asset_value": "52.006206",
+      "total_spot_value": "0",
+      "total_perps_value": "52.006206",
+      "total_shares": 93633,
+      "assets": [
+        {
+          "symbol": "USDC",
+          "asset_id": 3,
+          "balance": "0.000000",
+          "locked_balance": "0.000000",
+          "margin_mode": "disabled",
+          "margin_balance": "52.006206580569",
+          "multiplier": "1.000000000000000000"
+        }
+      ]
+    },
+    {
+      "code": 0,
+      "account_index": 281474976710651,
+      "created_at": 1737101702,
+      "master_account_index": 4,
+      "account_type": 2,
+      "name": "BTC 3x long",
+      "l1_address": "0xb01CD2bf96559C3Ca27C844B88E36Ea47465DBa0",
+      "annual_percentage_yield": -23.75876584945064,
+      "sharpe_ratio": -1.17024646557474,
+      "status": 1,
+      "operator_fee": "0.0000",
+      "total_asset_value": "98.379108",
+      "total_spot_value": "0",
+      "total_perps_value": "98.379108",
+      "total_shares": 1523118,
+      "assets": [
+        {
+          "symbol": "USDC",
+          "asset_id": 3,
+          "balance": "0.000000",
+          "locked_balance": "0.000000",
+          "margin_mode": "disabled",
+          "margin_balance": "98.379108476111",
+          "multiplier": "1.000000000000000000"
+        }
+      ]
+    }
+  ]
+}

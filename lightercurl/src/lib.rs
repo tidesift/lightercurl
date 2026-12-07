@@ -12,6 +12,10 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub use lightercurl_proto as proto;
 /// Pure Lighter API wire data models.
 pub use lightercurl_types as types;
+pub use lightercurl_types::{Decimal, enums, error, ids};
+#[cfg(any(feature = "std", feature = "alloc"))]
+#[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
+pub use lightercurl_types::{rest, ws};
 
 #[cfg(test)]
 mod tests {
