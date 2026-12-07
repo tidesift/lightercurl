@@ -12,3 +12,4 @@ request.
 ### Added
 
 - Initialize the three-crate `lightercurl` workspace (`lightercurl-types`, `lightercurl-proto`, `lightercurl`) with Edition 2024, MSRV 1.95, `no_std` / `alloc` / `std` feature tiers, `#![forbid(unsafe_code)]`, and CI workflows.
+- Add Layer 0 Lighter wire data models in `lightercurl-types` (`Decimal`, strongly-typed `ids`, wire `enums` and `ErrorCode` constants, `error`, REST/Explorer `rest::{system, market, account, tx, explorer}`, and WebSocket `ws::{Subscription, WsRequest, WsMessage}`) with `serde` / `strict-serde` support and 54 live mainnet JSON fixtures.

@@ -1,0 +1,183 @@
+{
+  "code": 200,
+  "total": 1,
+  "accounts": [
+    {
+      "code": 0,
+      "account_type": 3,
+      "index": 281474976710654,
+      "l1_address": "0x0000000000000000000000000000000000000000",
+      "cancel_all_time": 0,
+      "total_order_count": 8389,
+      "total_isolated_order_count": 0,
+      "pending_order_count": 0,
+      "available_balance": "73499512.443482",
+      "status": 1,
+      "collateral": "74494759.770509",
+      "transaction_time": 1796621980027885,
+      "account_trading_mode": 1,
+      "account_index": 281474976710654,
+      "name": "Lighter Liquidity Provider (LLP)",
+      "description": "LLP is a community-owned and protocol-run pool that provides liquidity to Lighter, runs market making strategies, and handles liquidations.",
+      "can_invite": true,
+      "referral_points_percentage": "10.0",
+      "can_rfq": true,
+      "can_rfq_market_ids": [],
+      "agent_enabled": false,
+      "created_at": 1737098583,
+      "metadata": {
+        "color": ""
+      },
+      "positions": [
+        {
+          "market_id": 0,
+          "symbol": "ETH",
+          "initial_margin_fraction": "5.00",
+          "open_order_count": 89,
+          "pending_order_count": 0,
+          "position_tied_order_count": 0,
+          "sign": -1,
+          "position": "312.2934",
+          "avg_entry_price": "1476.50",
+          "position_value": "463796.297142",
+          "unrealized_pnl": "-2694.984961",
+          "realized_pnl": "0.000000",
+          "liquidation_price": "235768.39995593834",
+          "total_funding_paid_out": "14.943379",
+          "margin_mode": 0,
+          "margin_set_flag": 1,
+          "allocated_margin": "0.000000"
+        },
+        {
+          "market_id": 1,
+          "symbol": "BTC",
+          "initial_margin_fraction": "5.00",
+          "open_order_count": 126,
+          "pending_order_count": 0,
+          "position_tied_order_count": 0,
+          "sign": -1,
+          "position": "1.56814",
+          "avg_entry_price": "47684.3",
+          "position_value": "74707.914554",
+          "unrealized_pnl": "67.807933",
+          "realized_pnl": "0.000000",
+          "liquidation_price": "46704903.166944176",
+          "total_funding_paid_out": "0.000000",
+          "margin_mode": 0,
+          "margin_set_flag": 1,
+          "allocated_margin": "0.000000"
+        },
+        {
+          "market_id": 2,
+          "symbol": "SOL",
+          "initial_margin_fraction": "6.66",
+          "open_order_count": 120,
+          "pending_order_count": 0,
+          "position_tied_order_count": 0,
+          "sign": 1,
+          "position": "701.377",
+          "avg_entry_price": "61.082",
+          "position_value": "43230.774149",
+          "unrealized_pnl": "389.407674",
+          "realized_pnl": "0.000000",
+          "liquidation_price": "0",
+          "total_funding_paid_out": "-22.118316",
+          "margin_mode": 0,
+          "margin_set_flag": 1,
+          "allocated_margin": "0.000000"
+        }
+      ],
+      "bo_positions": [],
+      "assets": [
+        {
+          "symbol": "ETH",
+          "asset_id": 1,
+          "balance": "0.00000000",
+          "locked_balance": "0.00000000",
+          "margin_mode": "disabled",
+          "margin_balance": "346.9078201072",
+          "multiplier": "1.000000000000000000"
+        },
+        {
+          "symbol": "USDC",
+          "asset_id": 3,
+          "balance": "0.000000",
+          "locked_balance": "0.000000",
+          "margin_mode": "enabled",
+          "margin_balance": "74494759.770509877371",
+          "multiplier": "1.000000000000000000"
+        },
+        {
+          "symbol": "XAUT",
+          "asset_id": 11,
+          "balance": "0.000000",
+          "locked_balance": "0.000000",
+          "margin_mode": "disabled",
+          "margin_balance": "238.4970287004",
+          "multiplier": "1.000000000000000000"
+        }
+      ],
+      "total_asset_value": "74509335.94195403",
+      "cross_asset_value": "74509335.94195403",
+      "cross_initial_margin_requirement": "1009823.498472",
+      "cross_maintenance_margin_requirement": "466235.577044",
+      "pool_info": {
+        "status": 0,
+        "operator_fee": "0.0000",
+        "min_operator_share_rate": "0.0000",
+        "total_shares": 20185473790,
+        "operator_shares": 1000000,
+        "annual_percentage_yield": 24.010617323669365,
+        "sharpe_ratio": 3.7780775081996607,
+        "daily_returns": [
+          {
+            "timestamp": 1737147600,
+            "daily_return": 0.0015992826140867056
+          },
+          {
+            "timestamp": 1737234000,
+            "daily_return": 0.021696141368006794
+          }
+        ],
+        "share_prices": [
+          {
+            "timestamp": 1737061200,
+            "share_price": 0.001
+          },
+          {
+            "timestamp": 1737147600,
+            "share_price": 0.0010015992826140868
+          }
+        ],
+        "strategies": [
+          {
+            "collateral": "33541434.413656"
+          },
+          {
+            "collateral": "10309156.836187"
+          },
+          {
+            "collateral": "18049211.209212"
+          },
+          {
+            "collateral": "2963136.798885"
+          },
+          {
+            "collateral": "3018990.067349"
+          },
+          {
+            "collateral": "5098345.100198"
+          },
+          {
+            "collateral": "955430.110760"
+          },
+          {
+            "collateral": "558656.742376"
+          }
+        ]
+      },
+      "shares": [],
+      "pending_unlocks": []
+    }
+  ]
+}

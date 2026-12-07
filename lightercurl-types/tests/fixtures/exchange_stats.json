@@ -1,0 +1,32 @@
+{
+  "code": 200,
+  "total": 506,
+  "order_book_stats": [
+    {
+      "symbol": "DOT",
+      "last_trade_price": 0.52719,
+      "daily_trades_count": 212,
+      "daily_base_token_volume": 48010.7,
+      "daily_quote_token_volume": 25188.915710999998,
+      "daily_price_change": 4.757078986587183
+    },
+    {
+      "symbol": "US10Y",
+      "last_trade_price": 99.88,
+      "daily_trades_count": 0,
+      "daily_base_token_volume": 0,
+      "daily_quote_token_volume": 0,
+      "daily_price_change": 0
+    },
+    {
+      "symbol": "BTC-UPDOWN-1H-1796677200",
+      "last_trade_price": 0,
+      "daily_trades_count": 0,
+      "daily_base_token_volume": 0,
+      "daily_quote_token_volume": 0,
+      "daily_price_change": 0
+    }
+  ],
+  "daily_usd_volume": 2071645689.1240382,
+  "daily_trades_count": 2278895
+}

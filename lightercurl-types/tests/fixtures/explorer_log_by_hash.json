@@ -1,0 +1,23 @@
+{
+  "tx_type": "InternalClaimOrder",
+  "hash": "000000266c03598a000001a24f0304e6000000000000000000000000000000000000000000000000",
+  "time": "2026-12-07T05:38:47.654Z",
+  "pubdata": {
+    "trade_pubdata": {
+      "trade_type": 0,
+      "market_index": 0,
+      "is_taker_ask": 1,
+      "maker_fee": 28,
+      "taker_fee": 0,
+      "taker_account_index": "773311",
+      "maker_account_index": "768863",
+      "fee_account_index": "0",
+      "price": "1485.35",
+      "size": "3.2680"
+    }
+  },
+  "pubdata_type": "Trade",
+  "block_number": 419097943,
+  "batch_number": null,
+  "status": null
+}
