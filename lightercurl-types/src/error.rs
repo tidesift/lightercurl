@@ -9,7 +9,7 @@ use vitrina::View;
 use crate::enums::ErrorCode;
 
 /// Error returned when parsing a [`Decimal`](crate::Decimal) fails.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[error("{0}")]
 pub struct ParseDecimalError(pub(crate) rust_decimal::Error);
 
