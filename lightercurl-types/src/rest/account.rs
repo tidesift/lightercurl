@@ -4,6 +4,7 @@ use alloy_primitives::Address;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
+use vitrina::View;
 
 use crate::{
   Decimal,
@@ -17,669 +18,296 @@ use crate::{
 };
 
 /// Spot / collateral asset balance held by an account (`AccountAsset`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct AccountAsset {
+  /// The asset symbol (for example `"ETH"`, `"USDC"`).
+  #[view(get(const = false))]
   symbol: SmolStr,
+  /// The asset ID.
   asset_id: AssetId,
+  /// Total spot balance in coin units.
   balance: Decimal,
+  /// Balance locked in open spot orders.
   locked_balance: Decimal,
+  /// Multi-asset margin eligibility mode, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   margin_mode: Option<AssetMarginMode>,
+  /// Balance allocated to margin, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   margin_balance: Option<Decimal>,
+  /// Asset multiplier, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   multiplier: Option<Decimal>,
 }
 
-impl AccountAsset {
-  /// Returns the asset symbol (for example `"ETH"`, `"USDC"`).
-  #[inline]
-  pub fn symbol(&self) -> &str {
-    self.symbol.as_str()
-  }
-
-  /// Returns the asset ID.
-  #[inline]
-  pub const fn asset_id(&self) -> AssetId {
-    self.asset_id
-  }
-
-  /// Returns total spot balance in coin units.
-  #[inline]
-  pub const fn balance(&self) -> Decimal {
-    self.balance
-  }
-
-  /// Returns balance locked in open spot orders.
-  #[inline]
-  pub const fn locked_balance(&self) -> Decimal {
-    self.locked_balance
-  }
-
-  /// Returns multi-asset margin eligibility mode, if reported.
-  #[inline]
-  pub const fn margin_mode(&self) -> Option<AssetMarginMode> {
-    self.margin_mode
-  }
-
-  /// Returns balance allocated to margin, if reported.
-  #[inline]
-  pub const fn margin_balance(&self) -> Option<Decimal> {
-    self.margin_balance
-  }
-
-  /// Returns asset multiplier, if reported.
-  #[inline]
-  pub const fn multiplier(&self) -> Option<Decimal> {
-    self.multiplier
-  }
-}
-
 /// Open perpetual position held by an account (`AccountPosition`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct AccountPosition {
+  /// The perpetual market ID.
   market_id: MarketId,
+  /// The market symbol.
+  #[view(get(const = false))]
   symbol: SmolStr,
+  /// The configured initial margin fraction percentage string.
   initial_margin_fraction: Decimal,
+  /// The number of active resting orders on this market.
   open_order_count: i64,
+  /// The number of pending conditional orders on this market.
   pending_order_count: i64,
+  /// The number of position-tied orders on this market.
   position_tied_order_count: i64,
+  /// The signed direction (`Long` = `1`, `Short` = `-1`).
   sign: PositionSign,
+  /// The unsigned position magnitude in base units.
   position: Decimal,
+  /// The average entry price.
   avg_entry_price: Decimal,
+  /// The mark notional position value.
   position_value: Decimal,
+  /// Unrealized PnL in USDC.
   unrealized_pnl: Decimal,
+  /// Cumulative realized PnL in USDC.
   realized_pnl: Decimal,
+  /// The estimated liquidation price (`"0"` if no liquidation price applies).
   liquidation_price: Decimal,
+  /// Cumulative funding paid out (omitted when zero).
   #[cfg_attr(feature = "serde", serde(default))]
   total_funding_paid_out: Option<Decimal>,
+  /// Whether this market uses cross or isolated margin.
   margin_mode: MarginMode,
+  /// The margin-set flag, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   margin_set_flag: Option<i32>,
+  /// USDC margin allocated to an isolated position.
   allocated_margin: Decimal,
+  /// Cumulative funding fee discount, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   total_discount: Option<Decimal>,
 }
 
-impl AccountPosition {
-  /// Returns the perpetual market ID.
-  #[inline]
-  pub const fn market_id(&self) -> MarketId {
-    self.market_id
-  }
-
-  /// Returns the market symbol.
-  #[inline]
-  pub fn symbol(&self) -> &str {
-    self.symbol.as_str()
-  }
-
-  /// Returns the configured initial margin fraction percentage string.
-  #[inline]
-  pub const fn initial_margin_fraction(&self) -> Decimal {
-    self.initial_margin_fraction
-  }
-
-  /// Returns the number of active resting orders on this market.
-  #[inline]
-  pub const fn open_order_count(&self) -> i64 {
-    self.open_order_count
-  }
-
-  /// Returns the number of pending conditional orders on this market.
-  #[inline]
-  pub const fn pending_order_count(&self) -> i64 {
-    self.pending_order_count
-  }
-
-  /// Returns the number of position-tied orders on this market.
-  #[inline]
-  pub const fn position_tied_order_count(&self) -> i64 {
-    self.position_tied_order_count
-  }
-
-  /// Returns the signed direction (`Long` = `1`, `Short` = `-1`).
-  #[inline]
-  pub const fn sign(&self) -> PositionSign {
-    self.sign
-  }
-
-  /// Returns the unsigned position magnitude in base units.
-  #[inline]
-  pub const fn position(&self) -> Decimal {
-    self.position
-  }
-
-  /// Returns the average entry price.
-  #[inline]
-  pub const fn avg_entry_price(&self) -> Decimal {
-    self.avg_entry_price
-  }
-
-  /// Returns the mark notional position value.
-  #[inline]
-  pub const fn position_value(&self) -> Decimal {
-    self.position_value
-  }
-
-  /// Returns unrealized PnL in USDC.
-  #[inline]
-  pub const fn unrealized_pnl(&self) -> Decimal {
-    self.unrealized_pnl
-  }
-
-  /// Returns cumulative realized PnL in USDC.
-  #[inline]
-  pub const fn realized_pnl(&self) -> Decimal {
-    self.realized_pnl
-  }
-
-  /// Returns the estimated liquidation price (`"0"` if no liquidation price applies).
-  #[inline]
-  pub const fn liquidation_price(&self) -> Decimal {
-    self.liquidation_price
-  }
-
-  /// Returns cumulative funding paid out (omitted when zero).
-  #[inline]
-  pub const fn total_funding_paid_out(&self) -> Option<Decimal> {
-    self.total_funding_paid_out
-  }
-
-  /// Returns whether this market uses cross or isolated margin.
-  #[inline]
-  pub const fn margin_mode(&self) -> MarginMode {
-    self.margin_mode
-  }
-
-  /// Returns the margin-set flag, if reported.
-  #[inline]
-  pub const fn margin_set_flag(&self) -> Option<i32> {
-    self.margin_set_flag
-  }
-
-  /// Returns USDC margin allocated to an isolated position.
-  #[inline]
-  pub const fn allocated_margin(&self) -> Decimal {
-    self.allocated_margin
-  }
-
-  /// Returns cumulative funding fee discount, if reported.
-  #[inline]
-  pub const fn total_discount(&self) -> Option<Decimal> {
-    self.total_discount
-  }
-}
-
 /// Binary-options position held by an account (`AccountBinaryOptionsPosition`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct AccountBinaryOptionsPosition {
+  /// The binary-options market ID.
   market_id: MarketId,
+  /// Total quote cost of the position.
   entry_quote: Decimal,
+  /// Average price paid for the held outcome.
   avg_entry_price: Decimal,
+  /// `PositionSign::Long` (YES/Up) or `PositionSign::Short` (NO/Down).
   sign: PositionSign,
+  /// The unsigned contract size.
   size: Decimal,
 }
 
-impl AccountBinaryOptionsPosition {
-  /// Returns the binary-options market ID.
-  #[inline]
-  pub const fn market_id(&self) -> MarketId {
-    self.market_id
-  }
-
-  /// Returns total quote cost of the position.
-  #[inline]
-  pub const fn entry_quote(&self) -> Decimal {
-    self.entry_quote
-  }
-
-  /// Returns average price paid for the held outcome.
-  #[inline]
-  pub const fn avg_entry_price(&self) -> Decimal {
-    self.avg_entry_price
-  }
-
-  /// Returns `PositionSign::Long` (YES/Up) or `PositionSign::Short` (NO/Down).
-  #[inline]
-  pub const fn sign(&self) -> PositionSign {
-    self.sign
-  }
-
-  /// Returns the unsigned contract size.
-  #[inline]
-  pub const fn size(&self) -> Decimal {
-    self.size
-  }
-}
-
 /// Account holding of public or staking pool shares (`PublicPoolShare`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct PublicPoolShare {
+  /// The pool account index.
   public_pool_index: AccountIndex,
+  /// The integer number of pool shares held.
   shares_amount: i64,
+  /// Initial USDC entry valuation.
   entry_usdc: Decimal,
+  /// Principal amount.
   principal_amount: Decimal,
+  /// The entry timestamp.
   entry_timestamp: i64,
 }
 
-impl PublicPoolShare {
-  /// Returns the pool account index.
-  #[inline]
-  pub const fn public_pool_index(&self) -> AccountIndex {
-    self.public_pool_index
-  }
-
-  /// Returns the integer number of pool shares held.
-  #[inline]
-  pub const fn shares_amount(&self) -> i64 {
-    self.shares_amount
-  }
-
-  /// Returns initial USDC entry valuation.
-  #[inline]
-  pub const fn entry_usdc(&self) -> Decimal {
-    self.entry_usdc
-  }
-
-  /// Returns principal amount.
-  #[inline]
-  pub const fn principal_amount(&self) -> Decimal {
-    self.principal_amount
-  }
-
-  /// Returns the entry timestamp.
-  #[inline]
-  pub const fn entry_timestamp(&self) -> i64 {
-    self.entry_timestamp
-  }
-}
-
 /// Daily return data point inside [`PublicPoolInfo`].
-#[derive(Debug, Copy, Clone, PartialEq)]
+#[derive(Debug, Copy, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct DailyReturn {
+  /// The day timestamp in Unix seconds.
   timestamp: i64,
+  /// The fractional daily return.
   daily_return: f64,
 }
 
-impl DailyReturn {
-  /// Returns the day timestamp in Unix seconds.
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
-
-  /// Returns the fractional daily return.
-  #[inline]
-  pub const fn daily_return(&self) -> f64 {
-    self.daily_return
-  }
-}
-
 /// Historical pool share price sample inside [`PublicPoolInfo`].
-#[derive(Debug, Copy, Clone, PartialEq)]
+#[derive(Debug, Copy, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct SharePrice {
+  /// The sample timestamp in Unix seconds.
   timestamp: i64,
+  /// The share price in USDC.
   share_price: f64,
 }
 
-impl SharePrice {
-  /// Returns the sample timestamp in Unix seconds.
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
-
-  /// Returns the share price in USDC.
-  #[inline]
-  pub const fn share_price(&self) -> f64 {
-    self.share_price
-  }
-}
-
 /// Strategy collateral slot inside [`PublicPoolInfo`].
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct Strategy {
+  /// USDC collateral assigned to this strategy slot.
   collateral: Decimal,
 }
 
-impl Strategy {
-  /// Returns USDC collateral assigned to this strategy slot.
-  #[inline]
-  pub const fn collateral(&self) -> Decimal {
-    self.collateral
-  }
-}
-
 /// Detailed performance and share metrics for a public pool (`PublicPoolInfo`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct PublicPoolInfo {
+  /// The pool status flag.
   status: u8,
+  /// The operator fee rate.
   operator_fee: Decimal,
+  /// The minimum operator share ownership ratio.
   min_operator_share_rate: Decimal,
+  /// Total pool shares outstanding.
   total_shares: i64,
+  /// Shares held by the pool operator.
   operator_shares: i64,
+  /// Annualized percentage yield.
   annual_percentage_yield: f64,
+  /// Sharpe ratio.
   sharpe_ratio: f64,
+  /// Historical daily return points.
   #[cfg_attr(feature = "serde", serde(default))]
   daily_returns: Vec<DailyReturn>,
+  /// Historical share price points.
   #[cfg_attr(feature = "serde", serde(default))]
   share_prices: Vec<SharePrice>,
+  /// Per-strategy collateral allocations.
   #[cfg_attr(feature = "serde", serde(default))]
   strategies: Vec<Strategy>,
 }
 
-impl PublicPoolInfo {
-  /// Returns the pool status flag.
-  #[inline]
-  pub const fn status(&self) -> u8 {
-    self.status
-  }
-
-  /// Returns the operator fee rate.
-  #[inline]
-  pub const fn operator_fee(&self) -> Decimal {
-    self.operator_fee
-  }
-
-  /// Returns the minimum operator share ownership ratio.
-  #[inline]
-  pub const fn min_operator_share_rate(&self) -> Decimal {
-    self.min_operator_share_rate
-  }
-
-  /// Returns total pool shares outstanding.
-  #[inline]
-  pub const fn total_shares(&self) -> i64 {
-    self.total_shares
-  }
-
-  /// Returns shares held by the pool operator.
-  #[inline]
-  pub const fn operator_shares(&self) -> i64 {
-    self.operator_shares
-  }
-
-  /// Returns annualized percentage yield.
-  #[inline]
-  pub const fn annual_percentage_yield(&self) -> f64 {
-    self.annual_percentage_yield
-  }
-
-  /// Returns Sharpe ratio.
-  #[inline]
-  pub const fn sharpe_ratio(&self) -> f64 {
-    self.sharpe_ratio
-  }
-
-  /// Returns historical daily return points.
-  #[inline]
-  pub fn daily_returns(&self) -> &[DailyReturn] {
-    &self.daily_returns
-  }
-
-  /// Returns historical share price points.
-  #[inline]
-  pub fn share_prices(&self) -> &[SharePrice] {
-    &self.share_prices
-  }
-
-  /// Returns per-strategy collateral allocations.
-  #[inline]
-  pub fn strategies(&self) -> &[Strategy] {
-    &self.strategies
-  }
-}
-
 /// Pending LIT staking unlock entry (`PendingUnlock`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct PendingUnlock {
+  /// The unlock timestamp.
   unlock_timestamp: i64,
+  /// The unlocking asset ID.
   asset_index: AssetId,
+  /// The unlocking amount.
   amount: Decimal,
 }
 
-impl PendingUnlock {
-  /// Returns the unlock timestamp.
-  #[inline]
-  pub const fn unlock_timestamp(&self) -> i64 {
-    self.unlock_timestamp
-  }
-
-  /// Returns the unlocking asset ID.
-  #[inline]
-  pub const fn asset_index(&self) -> AssetId {
-    self.asset_index
-  }
-
-  /// Returns the unlocking amount.
-  #[inline]
-  pub const fn amount(&self) -> Decimal {
-    self.amount
-  }
-}
-
 /// Approved integrator fee cap record inside [`DetailedAccount`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct ApprovedIntegrator {
+  /// The approved integrator's account index.
   account_index: AccountIndex,
+  /// The integrator display name.
+  #[view(get(const = false))]
   name: SmolStr,
+  /// Maximum perpetual taker fee in millionths.
   max_perps_taker_fee: i32,
+  /// Maximum perpetual maker fee in millionths.
   max_perps_maker_fee: i32,
+  /// Maximum spot taker fee in millionths.
   max_spot_taker_fee: i32,
+  /// Maximum spot maker fee in millionths.
   max_spot_maker_fee: i32,
+  /// Approval expiry timestamp in Unix milliseconds.
   approval_expiry: i64,
 }
 
-impl ApprovedIntegrator {
-  /// Returns the approved integrator's account index.
-  #[inline]
-  pub const fn account_index(&self) -> AccountIndex {
-    self.account_index
-  }
-
-  /// Returns the integrator display name.
-  #[inline]
-  pub fn name(&self) -> &str {
-    self.name.as_str()
-  }
-
-  /// Returns maximum perpetual taker fee in millionths.
-  #[inline]
-  pub const fn max_perps_taker_fee(&self) -> i32 {
-    self.max_perps_taker_fee
-  }
-
-  /// Returns maximum perpetual maker fee in millionths.
-  #[inline]
-  pub const fn max_perps_maker_fee(&self) -> i32 {
-    self.max_perps_maker_fee
-  }
-
-  /// Returns maximum spot taker fee in millionths.
-  #[inline]
-  pub const fn max_spot_taker_fee(&self) -> i32 {
-    self.max_spot_taker_fee
-  }
-
-  /// Returns maximum spot maker fee in millionths.
-  #[inline]
-  pub const fn max_spot_maker_fee(&self) -> i32 {
-    self.max_spot_maker_fee
-  }
-
-  /// Returns approval expiry timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn approval_expiry(&self) -> i64 {
-    self.approval_expiry
-  }
-}
-
 /// UI metadata attached to a sub-account (`SubAccountMetadata`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(get(attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct SubAccountMetadata {
+  /// The display color label (may be empty).
   #[cfg_attr(feature = "serde", serde(default))]
   color: SmolStr,
 }
 
-impl SubAccountMetadata {
-  /// Returns the display color label (may be empty).
-  #[inline]
-  pub fn color(&self) -> &str {
-    self.color.as_str()
-  }
-}
-
 /// Account summary item returned inside `GET /api/v1/accountsByL1Address`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct Account {
+  /// The nested status code (normally `0`).
   code: ErrorCode,
+  /// The optional status message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// The account type code (`0` = regular, `2` = public pool, `3` = LLP, `4` = staking pool).
   account_type: u8,
+  /// The account trading mode (`Classic` or `Unified`).
   account_trading_mode: AccountTradingMode,
+  /// The account index.
   index: AccountIndex,
+  /// The owning Ethereum L1 address.
+  #[view(get(by = copy))]
   l1_address: Address,
+  /// The scheduled dead-man's-switch cancel-all timestamp (`0` if unset).
   cancel_all_time: i64,
+  /// The total active order count.
   total_order_count: i64,
+  /// The total isolated active order count.
   total_isolated_order_count: i64,
+  /// The pending conditional order count.
   pending_order_count: i64,
+  /// Available USDC balance (`None` when the API omits or sends `""`).
   #[cfg_attr(
     feature = "serde",
     serde(default, with = "crate::utils::serde_helpers::empty_str_decimal")
   )]
   available_balance: Option<Decimal>,
+  /// The account status flag (`1` = active).
   status: u8,
+  /// USDC collateral.
   collateral: Decimal,
+  /// The last update timestamp in Unix microseconds.
   transaction_time: i64,
 }
 
-impl Account {
-  /// Returns the nested status code (normally `0`).
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the account type code (`0` = regular, `2` = public pool, `3` = LLP, `4` = staking pool).
-  #[inline]
-  pub const fn account_type(&self) -> u8 {
-    self.account_type
-  }
-
-  /// Returns the account trading mode (`Classic` or `Unified`).
-  #[inline]
-  pub const fn account_trading_mode(&self) -> AccountTradingMode {
-    self.account_trading_mode
-  }
-
-  /// Returns the account index.
-  #[inline]
-  pub const fn index(&self) -> AccountIndex {
-    self.index
-  }
-
-  /// Returns the owning Ethereum L1 address.
-  #[inline]
-  pub const fn l1_address(&self) -> Address {
-    self.l1_address
-  }
-
-  /// Returns the scheduled dead-man's-switch cancel-all timestamp (`0` if unset).
-  #[inline]
-  pub const fn cancel_all_time(&self) -> i64 {
-    self.cancel_all_time
-  }
-
-  /// Returns the total active order count.
-  #[inline]
-  pub const fn total_order_count(&self) -> i64 {
-    self.total_order_count
-  }
-
-  /// Returns the total isolated active order count.
-  #[inline]
-  pub const fn total_isolated_order_count(&self) -> i64 {
-    self.total_isolated_order_count
-  }
-
-  /// Returns the pending conditional order count.
-  #[inline]
-  pub const fn pending_order_count(&self) -> i64 {
-    self.pending_order_count
-  }
-
-  /// Returns available USDC balance (`None` when the API omits or sends `""`).
-  #[inline]
-  pub const fn available_balance(&self) -> Option<Decimal> {
-    self.available_balance
-  }
-
-  /// Returns the account status flag (`1` = active).
-  #[inline]
-  pub const fn status(&self) -> u8 {
-    self.status
-  }
-
-  /// Returns USDC collateral.
-  #[inline]
-  pub const fn collateral(&self) -> Decimal {
-    self.collateral
-  }
-
-  /// Returns the last update timestamp in Unix microseconds.
-  #[inline]
-  pub const fn transaction_time(&self) -> i64 {
-    self.transaction_time
-  }
-
-  /// Returns the optional `message` string.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-}
-
 /// Response envelope returned by `GET /api/v1/accountsByL1Address`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct SubAccounts {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// The queried Ethereum L1 address.
+  #[view(get(by = copy))]
   l1_address: Address,
+  /// All accounts owned by the L1 address (the first entry is the master account).
   sub_accounts: Vec<Account>,
+  /// The pagination cursor, if present.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
@@ -687,340 +315,140 @@ pub struct SubAccounts {
   next_cursor: Option<SmolStr>,
 }
 
-impl SubAccounts {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the optional response message.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-
-  /// Returns the queried Ethereum L1 address.
-  #[inline]
-  pub const fn l1_address(&self) -> Address {
-    self.l1_address
-  }
-
-  /// Returns all accounts owned by the L1 address (the first entry is the master account).
-  #[inline]
-  pub fn sub_accounts(&self) -> &[Account] {
-    &self.sub_accounts
-  }
-
-  /// Returns the pagination cursor, if present.
-  #[inline]
-  pub fn next_cursor(&self) -> Option<&str> {
-    self.next_cursor.as_deref()
-  }
-}
-
 /// Full account state returned inside `GET /api/v1/account`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct DetailedAccount {
+  /// The nested status code.
   code: ErrorCode,
+  /// The optional status message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// The account type code.
   account_type: u8,
+  /// The account trading mode (`Classic` or `Unified`).
   account_trading_mode: AccountTradingMode,
+  /// The account index.
   index: AccountIndex,
+  /// The owning Ethereum L1 address.
+  #[view(get(by = copy))]
   l1_address: Address,
+  /// The scheduled dead-man's-switch cancel-all timestamp (`0` if unset).
   cancel_all_time: i64,
+  /// The total active order count.
   total_order_count: i64,
+  /// The total isolated active order count.
   total_isolated_order_count: i64,
+  /// The pending conditional order count.
   pending_order_count: i64,
+  /// Available USDC balance, if non-empty.
   #[cfg_attr(
     feature = "serde",
     serde(default, with = "crate::utils::serde_helpers::empty_str_decimal")
   )]
   available_balance: Option<Decimal>,
+  /// The account status flag (`1` = active).
   status: u8,
+  /// USDC collateral.
   collateral: Decimal,
+  /// The last update timestamp in Unix microseconds.
   transaction_time: i64,
+  /// Duplicate account index echoed by some responses, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   account_index: Option<AccountIndex>,
+  /// The display name.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   name: SmolStr,
+  /// The display description.
   #[cfg_attr(feature = "serde", serde(default))]
   description: String,
+  /// Whether this account can invite referrals.
   #[cfg_attr(feature = "serde", serde(default))]
   can_invite: bool,
+  /// Referral points share percentage string.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   referral_points_percentage: SmolStr,
+  /// Whether this account is eligible for RFQ.
   #[cfg_attr(feature = "serde", serde(default))]
   can_rfq: bool,
+  /// Market IDs on which this account may submit RFQs.
   #[cfg_attr(feature = "serde", serde(default))]
   can_rfq_market_ids: Vec<SmolStr>,
+  /// Whether delegated agent execution is enabled.
   #[cfg_attr(feature = "serde", serde(default))]
   agent_enabled: bool,
+  /// Account creation timestamp in Unix milliseconds.
   #[cfg_attr(feature = "serde", serde(default))]
   created_at: i64,
+  /// Optional sub-account UI metadata.
   #[cfg_attr(feature = "serde", serde(default))]
   metadata: Option<SubAccountMetadata>,
+  /// Open perpetual positions.
   #[cfg_attr(feature = "serde", serde(default))]
   positions: Vec<AccountPosition>,
+  /// Open binary-options positions.
   #[cfg_attr(feature = "serde", serde(default))]
   bo_positions: Vec<AccountBinaryOptionsPosition>,
+  /// Spot and collateral asset balances.
   #[cfg_attr(feature = "serde", serde(default))]
   assets: Vec<AccountAsset>,
+  /// Total account asset value in USD.
   total_asset_value: Decimal,
+  /// Cross-margin account asset value in USD.
   cross_asset_value: Decimal,
+  /// Cross initial margin requirement, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   cross_initial_margin_requirement: Option<Decimal>,
+  /// Cross maintenance margin requirement, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   cross_maintenance_margin_requirement: Option<Decimal>,
+  /// Public pool performance details if this account is a public pool.
   #[cfg_attr(feature = "serde", serde(default))]
   pool_info: Option<PublicPoolInfo>,
+  /// Pool shares held by this account.
   #[cfg_attr(feature = "serde", serde(default))]
   shares: Vec<PublicPoolShare>,
+  /// Pending staking unlocks.
   #[cfg_attr(feature = "serde", serde(default))]
   pending_unlocks: Vec<PendingUnlock>,
+  /// Approved third-party integrators.
   #[cfg_attr(feature = "serde", serde(default))]
   approved_integrators: Vec<ApprovedIntegrator>,
+  /// Optional deployment instance identifier.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   instance: Option<SmolStr>,
 }
 
-impl DetailedAccount {
-  /// Returns the account index.
-  #[inline]
-  pub const fn index(&self) -> AccountIndex {
-    self.index
-  }
-
-  /// Returns the account type code.
-  #[inline]
-  pub const fn account_type(&self) -> u8 {
-    self.account_type
-  }
-
-  /// Returns the account trading mode (`Classic` or `Unified`).
-  #[inline]
-  pub const fn account_trading_mode(&self) -> AccountTradingMode {
-    self.account_trading_mode
-  }
-
-  /// Returns the owning Ethereum L1 address.
-  #[inline]
-  pub const fn l1_address(&self) -> Address {
-    self.l1_address
-  }
-
-  /// Returns available USDC balance, if non-empty.
-  #[inline]
-  pub const fn available_balance(&self) -> Option<Decimal> {
-    self.available_balance
-  }
-
-  /// Returns USDC collateral.
-  #[inline]
-  pub const fn collateral(&self) -> Decimal {
-    self.collateral
-  }
-
-  /// Returns total account asset value in USD.
-  #[inline]
-  pub const fn total_asset_value(&self) -> Decimal {
-    self.total_asset_value
-  }
-
-  /// Returns cross-margin account asset value in USD.
-  #[inline]
-  pub const fn cross_asset_value(&self) -> Decimal {
-    self.cross_asset_value
-  }
-
-  /// Returns cross initial margin requirement, if reported.
-  #[inline]
-  pub const fn cross_initial_margin_requirement(&self) -> Option<Decimal> {
-    self.cross_initial_margin_requirement
-  }
-
-  /// Returns cross maintenance margin requirement, if reported.
-  #[inline]
-  pub const fn cross_maintenance_margin_requirement(&self) -> Option<Decimal> {
-    self.cross_maintenance_margin_requirement
-  }
-
-  /// Returns open perpetual positions.
-  #[inline]
-  pub fn positions(&self) -> &[AccountPosition] {
-    &self.positions
-  }
-
-  /// Returns open binary-options positions.
-  #[inline]
-  pub fn bo_positions(&self) -> &[AccountBinaryOptionsPosition] {
-    &self.bo_positions
-  }
-
-  /// Returns spot and collateral asset balances.
-  #[inline]
-  pub fn assets(&self) -> &[AccountAsset] {
-    &self.assets
-  }
-
-  /// Returns public pool performance details if this account is a public pool.
-  #[inline]
-  pub const fn pool_info(&self) -> Option<&PublicPoolInfo> {
-    self.pool_info.as_ref()
-  }
-
-  /// Returns pool shares held by this account.
-  #[inline]
-  pub fn shares(&self) -> &[PublicPoolShare] {
-    &self.shares
-  }
-
-  /// Returns pending staking unlocks.
-  #[inline]
-  pub fn pending_unlocks(&self) -> &[PendingUnlock] {
-    &self.pending_unlocks
-  }
-
-  /// Returns approved third-party integrators.
-  #[inline]
-  pub fn approved_integrators(&self) -> &[ApprovedIntegrator] {
-    &self.approved_integrators
-  }
-
-  /// Returns the display name.
-  #[inline]
-  pub fn name(&self) -> &str {
-    self.name.as_str()
-  }
-
-  /// Returns the display description.
-  #[inline]
-  pub fn description(&self) -> &str {
-    self.description.as_str()
-  }
-
-  /// Returns the last update timestamp in Unix microseconds.
-  #[inline]
-  pub const fn transaction_time(&self) -> i64 {
-    self.transaction_time
-  }
-
-  /// Returns the `code` field (`code`).
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the optional `message` string.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-
-  /// Returns the `cancel_all_time` field (`cancel all time`).
-  #[inline]
-  pub const fn cancel_all_time(&self) -> i64 {
-    self.cancel_all_time
-  }
-
-  /// Returns the `total_order_count` field (`total order count`).
-  #[inline]
-  pub const fn total_order_count(&self) -> i64 {
-    self.total_order_count
-  }
-
-  /// Returns the `total_isolated_order_count` field (`total isolated order count`).
-  #[inline]
-  pub const fn total_isolated_order_count(&self) -> i64 {
-    self.total_isolated_order_count
-  }
-
-  /// Returns the `pending_order_count` field (`pending order count`).
-  #[inline]
-  pub const fn pending_order_count(&self) -> i64 {
-    self.pending_order_count
-  }
-
-  /// Returns the `status` field (`status`).
-  #[inline]
-  pub const fn status(&self) -> u8 {
-    self.status
-  }
-
-  /// Returns the optional `account_index` value.
-  #[inline]
-  pub const fn account_index(&self) -> Option<AccountIndex> {
-    self.account_index
-  }
-
-  /// Returns the `can_invite` field (`can invite`).
-  #[inline]
-  pub const fn can_invite(&self) -> bool {
-    self.can_invite
-  }
-
-  /// Returns the `referral_points_percentage` string.
-  #[inline]
-  pub fn referral_points_percentage(&self) -> &str {
-    self.referral_points_percentage.as_str()
-  }
-
-  /// Returns the `can_rfq` field (`can rfq`).
-  #[inline]
-  pub const fn can_rfq(&self) -> bool {
-    self.can_rfq
-  }
-
-  /// Returns the `can_rfq_market_ids` items.
-  #[inline]
-  pub fn can_rfq_market_ids(&self) -> &[SmolStr] {
-    &self.can_rfq_market_ids
-  }
-
-  /// Returns the `agent_enabled` field (`agent enabled`).
-  #[inline]
-  pub const fn agent_enabled(&self) -> bool {
-    self.agent_enabled
-  }
-
-  /// Returns the `created_at` field (`created at`).
-  #[inline]
-  pub const fn created_at(&self) -> i64 {
-    self.created_at
-  }
-
-  /// Returns the optional `metadata` value.
-  #[inline]
-  pub const fn metadata(&self) -> Option<&SubAccountMetadata> {
-    self.metadata.as_ref()
-  }
-
-  /// Returns the optional `instance` string.
-  #[inline]
-  pub fn instance(&self) -> Option<&str> {
-    self.instance.as_deref()
-  }
-}
-
 /// Response envelope returned by `GET /api/v1/account`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct DetailedAccounts {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// The total matching account count.
   total: i64,
+  /// The detailed account records.
   accounts: Vec<DetailedAccount>,
+  /// The pagination cursor, if present.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
@@ -1028,789 +456,345 @@ pub struct DetailedAccounts {
   next_cursor: Option<SmolStr>,
 }
 
-impl DetailedAccounts {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the optional response message.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-
-  /// Returns the total matching account count.
-  #[inline]
-  pub const fn total(&self) -> i64 {
-    self.total
-  }
-
-  /// Returns the detailed account records.
-  #[inline]
-  pub fn accounts(&self) -> &[DetailedAccount] {
-    &self.accounts
-  }
-
-  /// Returns the pagination cursor, if present.
-  #[inline]
-  pub fn next_cursor(&self) -> Option<&str> {
-    self.next_cursor.as_deref()
-  }
-}
-
 /// Public pool summary returned by `GET /api/v1/publicPoolsMetadata`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct PublicPoolMetadata {
+  /// The nested status code.
   code: ErrorCode,
+  /// The optional status message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// The pool account index.
   account_index: AccountIndex,
+  /// Pool creation timestamp in Unix milliseconds.
   #[cfg_attr(feature = "serde", serde(default))]
   created_at: i64,
+  /// Master account index of the pool operator, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   master_account_index: Option<AccountIndex>,
+  /// The account type code.
   account_type: u8,
+  /// The pool name.
+  #[view(get(const = false))]
   name: SmolStr,
+  /// The pool operator's L1 address.
+  #[view(get(by = copy))]
   l1_address: Address,
+  /// Pool APY.
   annual_percentage_yield: f64,
+  /// Pool Sharpe ratio, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   sharpe_ratio: Option<f64>,
+  /// Pool status flag.
   status: u8,
+  /// Operator performance fee rate.
   operator_fee: Decimal,
+  /// Total pool asset value in USDC.
   total_asset_value: Decimal,
+  /// Total spot balance value in USDC, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   total_spot_value: Option<Decimal>,
+  /// Total perpetual margin value in USDC, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   total_perps_value: Option<Decimal>,
+  /// Total pool shares.
   total_shares: i64,
+  /// Queried account's share position in this pool, if any.
   #[cfg_attr(feature = "serde", serde(default))]
   account_share: Option<PublicPoolShare>,
+  /// Pool assets.
   #[cfg_attr(feature = "serde", serde(default))]
   assets: Vec<AccountAsset>,
 }
 
-impl PublicPoolMetadata {
-  /// Returns the pool account index.
-  #[inline]
-  pub const fn account_index(&self) -> AccountIndex {
-    self.account_index
-  }
-
-  /// Returns the pool name.
-  #[inline]
-  pub fn name(&self) -> &str {
-    self.name.as_str()
-  }
-
-  /// Returns the pool operator's L1 address.
-  #[inline]
-  pub const fn l1_address(&self) -> Address {
-    self.l1_address
-  }
-
-  /// Returns pool APY.
-  #[inline]
-  pub const fn annual_percentage_yield(&self) -> f64 {
-    self.annual_percentage_yield
-  }
-
-  /// Returns pool Sharpe ratio, if reported.
-  #[inline]
-  pub const fn sharpe_ratio(&self) -> Option<f64> {
-    self.sharpe_ratio
-  }
-
-  /// Returns total pool asset value in USDC.
-  #[inline]
-  pub const fn total_asset_value(&self) -> Decimal {
-    self.total_asset_value
-  }
-
-  /// Returns total pool shares.
-  #[inline]
-  pub const fn total_shares(&self) -> i64 {
-    self.total_shares
-  }
-
-  /// Returns pool assets.
-  #[inline]
-  pub fn assets(&self) -> &[AccountAsset] {
-    &self.assets
-  }
-
-  /// Returns the `code` field (`code`).
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the optional `message` string.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-
-  /// Returns the `created_at` field (`created at`).
-  #[inline]
-  pub const fn created_at(&self) -> i64 {
-    self.created_at
-  }
-
-  /// Returns the optional `master_account_index` value.
-  #[inline]
-  pub const fn master_account_index(&self) -> Option<AccountIndex> {
-    self.master_account_index
-  }
-
-  /// Returns the `account_type` field (`account type`).
-  #[inline]
-  pub const fn account_type(&self) -> u8 {
-    self.account_type
-  }
-
-  /// Returns the `status` field (`status`).
-  #[inline]
-  pub const fn status(&self) -> u8 {
-    self.status
-  }
-
-  /// Returns the `operator_fee` field (`operator fee`).
-  #[inline]
-  pub const fn operator_fee(&self) -> Decimal {
-    self.operator_fee
-  }
-
-  /// Returns the optional `total_spot_value` value.
-  #[inline]
-  pub const fn total_spot_value(&self) -> Option<Decimal> {
-    self.total_spot_value
-  }
-
-  /// Returns the optional `total_perps_value` value.
-  #[inline]
-  pub const fn total_perps_value(&self) -> Option<Decimal> {
-    self.total_perps_value
-  }
-
-  /// Returns the optional `account_share` value.
-  #[inline]
-  pub const fn account_share(&self) -> Option<PublicPoolShare> {
-    self.account_share
-  }
-}
-
 /// Response envelope returned by `GET /api/v1/publicPoolsMetadata`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct RespPublicPoolsMetadata {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// Public pool metadata records.
   public_pools: Vec<PublicPoolMetadata>,
 }
 
-impl RespPublicPoolsMetadata {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the optional response message.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-
-  /// Returns public pool metadata records.
-  #[inline]
-  pub fn public_pools(&self) -> &[PublicPoolMetadata] {
-    &self.public_pools
-  }
-}
-
 /// Market series whitelist entry inside [`ApiKeyRestrictions`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct ApiKeySeries {
+  /// The series creator account index.
   creator_account_index: AccountIndex,
+  /// The series tag (for example `"btc-updown-5m"`).
+  #[view(get(const = false))]
   tag: SmolStr,
 }
 
-impl ApiKeySeries {
-  /// Returns the series creator account index.
-  #[inline]
-  pub const fn creator_account_index(&self) -> AccountIndex {
-    self.creator_account_index
-  }
-
-  /// Returns the series tag (for example `"btc-updown-5m"`).
-  #[inline]
-  pub fn tag(&self) -> &str {
-    self.tag.as_str()
-  }
-}
-
 /// Optional market, IP, and expiry restrictions configured on an [`ApiKey`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct ApiKeyRestrictions {
+  /// Whitelisted market IDs (empty means unrestricted).
   #[cfg_attr(feature = "serde", serde(default))]
   market_ids: Vec<MarketId>,
+  /// Whitelisted binary-options series.
   #[cfg_attr(feature = "serde", serde(default))]
   series: Vec<ApiKeySeries>,
+  /// Whitelisted client IP addresses (empty means unrestricted).
   #[cfg_attr(feature = "serde", serde(default))]
   allowed_ips: Vec<SmolStr>,
+  /// Expiry timestamp in Unix seconds (`0` means no expiry).
   #[cfg_attr(feature = "serde", serde(default))]
   valid_until: i64,
 }
 
-impl ApiKeyRestrictions {
-  /// Returns whitelisted market IDs (empty means unrestricted).
-  #[inline]
-  pub fn market_ids(&self) -> &[MarketId] {
-    &self.market_ids
-  }
-
-  /// Returns whitelisted binary-options series.
-  #[inline]
-  pub fn series(&self) -> &[ApiKeySeries] {
-    &self.series
-  }
-
-  /// Returns whitelisted client IP addresses (empty means unrestricted).
-  #[inline]
-  pub fn allowed_ips(&self) -> &[SmolStr] {
-    &self.allowed_ips
-  }
-
-  /// Returns expiry timestamp in Unix seconds (`0` means no expiry).
-  #[inline]
-  pub const fn valid_until(&self) -> i64 {
-    self.valid_until
-  }
-}
-
 /// Registered delegated API key slot (`GET /api/v1/apikeys`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct ApiKey {
+  /// The owning account index.
   account_index: AccountIndex,
+  /// The API key slot index (`0..=254`).
   api_key_index: ApiKeyIndex,
+  /// The current on-chain nonce for this API key.
   nonce: Nonce,
+  /// The cryptographic key type (`Schnorr` or `Ecdsa`), if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   key_type: Option<KeyType>,
+  /// The lowercase hex-encoded public key (40-byte Schnorr or 33-byte compressed ECDSA).
+  #[view(get(const = false))]
   public_key: SmolStr,
+  /// The last-update transaction time in Unix microseconds.
   transaction_time: i64,
+  /// Optional IP/market/expiry restrictions configured on this key.
   #[cfg_attr(feature = "serde", serde(default))]
   restrictions: Option<ApiKeyRestrictions>,
 }
 
-impl ApiKey {
-  /// Returns the owning account index.
-  #[inline]
-  pub const fn account_index(&self) -> AccountIndex {
-    self.account_index
-  }
-
-  /// Returns the API key slot index (`0..=254`).
-  #[inline]
-  pub const fn api_key_index(&self) -> ApiKeyIndex {
-    self.api_key_index
-  }
-
-  /// Returns the current on-chain nonce for this API key.
-  #[inline]
-  pub const fn nonce(&self) -> Nonce {
-    self.nonce
-  }
-
-  /// Returns the cryptographic key type (`Schnorr` or `Ecdsa`), if reported.
-  #[inline]
-  pub const fn key_type(&self) -> Option<KeyType> {
-    self.key_type
-  }
-
-  /// Returns the lowercase hex-encoded public key (40-byte Schnorr or 33-byte compressed ECDSA).
-  #[inline]
-  pub fn public_key(&self) -> &str {
-    self.public_key.as_str()
-  }
-
-  /// Returns the last-update transaction time in Unix microseconds.
-  #[inline]
-  pub const fn transaction_time(&self) -> i64 {
-    self.transaction_time
-  }
-
-  /// Returns optional IP/market/expiry restrictions configured on this key.
-  #[inline]
-  pub const fn restrictions(&self) -> Option<&ApiKeyRestrictions> {
-    self.restrictions.as_ref()
-  }
-}
-
 /// Response envelope returned by `GET /api/v1/apikeys`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct AccountApiKeys {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// Registered API keys for the account.
   api_keys: Vec<ApiKey>,
 }
 
-impl AccountApiKeys {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the optional response message.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-
-  /// Returns registered API keys for the account.
-  #[inline]
-  pub fn api_keys(&self) -> &[ApiKey] {
-    &self.api_keys
-  }
-}
-
 /// Next expected nonce returned by `GET /api/v1/nextNonce`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct NextNonce {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// The next expected transaction nonce for the queried `(account_index, api_key_index)`.
   nonce: Nonce,
 }
 
-impl NextNonce {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the optional response message.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-
-  /// Returns the next expected transaction nonce for the queried `(account_index, api_key_index)`.
-  #[inline]
-  pub const fn nonce(&self) -> Nonce {
-    self.nonce
-  }
-}
-
 /// Account trading limits and tier configuration (`GET /api/v1/accountLimits`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct AccountLimits {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// Maximum LLP ownership percentage.
   max_llp_percentage: i32,
+  /// The current tier slug.
+  #[view(get(const = false))]
   user_tier: SmolStr,
+  /// Whether this account can create a public pool.
   can_create_public_pool: bool,
+  /// Maximum LLP deposit amount.
   max_llp_amount: Decimal,
+  /// The current maker fee in ticks.
   current_maker_fee_tick: i32,
+  /// The current taker fee in ticks.
   current_taker_fee_tick: i32,
+  /// Effective staked LIT amount.
   effective_lit_stakes: Decimal,
+  /// Leased LIT amount.
   leased_lit: Decimal,
+  /// Human-readable tier name.
+  #[view(get(const = false))]
   user_tier_name: SmolStr,
+  /// Last tier update timestamp in Unix milliseconds, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   user_tier_last_update: Option<i64>,
+  /// Binary-options tier name, if reported.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   bo_user_tier_name: Option<SmolStr>,
+  /// Binary-options fee multiplier, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   bo_fee_rate: Option<f64>,
+  /// Remaining transaction volume quota, if reported.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   volume_quota_remaining: Option<SmolStr>,
+  /// Total volume quota cap, if reported.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   volume_quota_cap: Option<SmolStr>,
+  /// Volume quota purchase cap, if reported.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   volume_quota_purchase_cap: Option<SmolStr>,
 }
 
-impl AccountLimits {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the current tier slug.
-  #[inline]
-  pub fn user_tier(&self) -> &str {
-    self.user_tier.as_str()
-  }
-
-  /// Returns the current maker fee in ticks.
-  #[inline]
-  pub const fn current_maker_fee_tick(&self) -> i32 {
-    self.current_maker_fee_tick
-  }
-
-  /// Returns the current taker fee in ticks.
-  #[inline]
-  pub const fn current_taker_fee_tick(&self) -> i32 {
-    self.current_taker_fee_tick
-  }
-
-  /// Returns remaining transaction volume quota, if reported.
-  #[inline]
-  pub fn volume_quota_remaining(&self) -> Option<&str> {
-    self.volume_quota_remaining.as_deref()
-  }
-
-  /// Returns the optional `message` string.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-
-  /// Returns the `max_llp_percentage` field (`max llp percentage`).
-  #[inline]
-  pub const fn max_llp_percentage(&self) -> i32 {
-    self.max_llp_percentage
-  }
-
-  /// Returns the `can_create_public_pool` field (`can create public pool`).
-  #[inline]
-  pub const fn can_create_public_pool(&self) -> bool {
-    self.can_create_public_pool
-  }
-
-  /// Returns the `max_llp_amount` field (`max llp amount`).
-  #[inline]
-  pub const fn max_llp_amount(&self) -> Decimal {
-    self.max_llp_amount
-  }
-
-  /// Returns the `effective_lit_stakes` field (`effective lit stakes`).
-  #[inline]
-  pub const fn effective_lit_stakes(&self) -> Decimal {
-    self.effective_lit_stakes
-  }
-
-  /// Returns the `leased_lit` field (`leased lit`).
-  #[inline]
-  pub const fn leased_lit(&self) -> Decimal {
-    self.leased_lit
-  }
-
-  /// Returns the `user_tier_name` string.
-  #[inline]
-  pub fn user_tier_name(&self) -> &str {
-    self.user_tier_name.as_str()
-  }
-
-  /// Returns the optional `user_tier_last_update` value.
-  #[inline]
-  pub const fn user_tier_last_update(&self) -> Option<i64> {
-    self.user_tier_last_update
-  }
-
-  /// Returns the optional `bo_user_tier_name` string.
-  #[inline]
-  pub fn bo_user_tier_name(&self) -> Option<&str> {
-    self.bo_user_tier_name.as_deref()
-  }
-
-  /// Returns the optional `bo_fee_rate` value.
-  #[inline]
-  pub const fn bo_fee_rate(&self) -> Option<f64> {
-    self.bo_fee_rate
-  }
-
-  /// Returns the optional `volume_quota_cap` string.
-  #[inline]
-  pub fn volume_quota_cap(&self) -> Option<&str> {
-    self.volume_quota_cap.as_deref()
-  }
-
-  /// Returns the optional `volume_quota_purchase_cap` string.
-  #[inline]
-  pub fn volume_quota_purchase_cap(&self) -> Option<&str> {
-    self.volume_quota_purchase_cap.as_deref()
-  }
-}
-
 /// Account PnL time-series point inside [`AccountPnL`].
-#[derive(Debug, Copy, Clone, PartialEq)]
+#[derive(Debug, Copy, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct PnLEntry {
+  /// The sample timestamp in Unix seconds.
   timestamp: i64,
+  /// Cumulative perpetual trade PnL.
   trade_pnl: f64,
+  /// Cumulative account inflow.
   inflow: f64,
+  /// Cumulative account outflow.
   outflow: f64,
+  /// Cumulative public pool PnL.
   pool_pnl: f64,
+  /// Cumulative public pool inflow.
   pool_inflow: f64,
+  /// Cumulative public pool outflow.
   pool_outflow: f64,
+  /// Total pool shares held at sample time.
   pool_total_shares: f64,
+  /// Cumulative spot inflow.
   spot_inflow: f64,
+  /// Cumulative spot outflow.
   spot_outflow: f64,
+  /// Staked LIT balance, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   staked_lit: Option<f64>,
+  /// Cumulative staking inflow.
   staking_inflow: f64,
+  /// Cumulative staking outflow.
   staking_outflow: f64,
+  /// Cumulative staking PnL.
   staking_pnl: f64,
+  /// Cumulative spot trade PnL.
   trade_spot_pnl: f64,
+  /// Cumulative trading volume.
   volume: f64,
 }
 
-impl PnLEntry {
-  /// Returns the sample timestamp in Unix seconds.
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
-
-  /// Returns cumulative perpetual trade PnL.
-  #[inline]
-  pub const fn trade_pnl(&self) -> f64 {
-    self.trade_pnl
-  }
-
-  /// Returns cumulative trading volume.
-  #[inline]
-  pub const fn volume(&self) -> f64 {
-    self.volume
-  }
-
-  /// Returns the `inflow` field (`inflow`).
-  #[inline]
-  pub const fn inflow(&self) -> f64 {
-    self.inflow
-  }
-
-  /// Returns the `outflow` field (`outflow`).
-  #[inline]
-  pub const fn outflow(&self) -> f64 {
-    self.outflow
-  }
-
-  /// Returns the `pool_pnl` field (`pool pnl`).
-  #[inline]
-  pub const fn pool_pnl(&self) -> f64 {
-    self.pool_pnl
-  }
-
-  /// Returns the `pool_inflow` field (`pool inflow`).
-  #[inline]
-  pub const fn pool_inflow(&self) -> f64 {
-    self.pool_inflow
-  }
-
-  /// Returns the `pool_outflow` field (`pool outflow`).
-  #[inline]
-  pub const fn pool_outflow(&self) -> f64 {
-    self.pool_outflow
-  }
-
-  /// Returns the `pool_total_shares` field (`pool total shares`).
-  #[inline]
-  pub const fn pool_total_shares(&self) -> f64 {
-    self.pool_total_shares
-  }
-
-  /// Returns the `spot_inflow` field (`spot inflow`).
-  #[inline]
-  pub const fn spot_inflow(&self) -> f64 {
-    self.spot_inflow
-  }
-
-  /// Returns the `spot_outflow` field (`spot outflow`).
-  #[inline]
-  pub const fn spot_outflow(&self) -> f64 {
-    self.spot_outflow
-  }
-
-  /// Returns the optional `staked_lit` value.
-  #[inline]
-  pub const fn staked_lit(&self) -> Option<f64> {
-    self.staked_lit
-  }
-
-  /// Returns the `staking_inflow` field (`staking inflow`).
-  #[inline]
-  pub const fn staking_inflow(&self) -> f64 {
-    self.staking_inflow
-  }
-
-  /// Returns the `staking_outflow` field (`staking outflow`).
-  #[inline]
-  pub const fn staking_outflow(&self) -> f64 {
-    self.staking_outflow
-  }
-
-  /// Returns the `staking_pnl` field (`staking pnl`).
-  #[inline]
-  pub const fn staking_pnl(&self) -> f64 {
-    self.staking_pnl
-  }
-
-  /// Returns the `trade_spot_pnl` field (`trade spot pnl`).
-  #[inline]
-  pub const fn trade_spot_pnl(&self) -> f64 {
-    self.trade_spot_pnl
-  }
-}
-
 /// Response envelope returned by `GET /api/v1/pnl`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct AccountPnL {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// The requested resolution.
+  #[view(get(const = false))]
   resolution: SmolStr,
+  /// Historical PnL points.
   pnl: Vec<PnLEntry>,
 }
 
-impl AccountPnL {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the requested resolution.
-  #[inline]
-  pub fn resolution(&self) -> &str {
-    self.resolution.as_str()
-  }
-
-  /// Returns historical PnL points.
-  #[inline]
-  pub fn pnl(&self) -> &[PnLEntry] {
-    &self.pnl
-  }
-
-  /// Returns the optional `message` string.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-}
-
 /// Funding payment record for an account position (`GET /api/v1/positionFunding` and WS).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct PositionFunding {
+  /// The payment timestamp in Unix seconds.
   timestamp: i64,
+  /// The perpetual market ID.
   market_id: MarketId,
+  /// The funding interval identifier.
   funding_id: i64,
+  /// The signed USDC funding payment delta.
   change: Decimal,
+  /// The applied funding fee discount, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   discount: Option<Decimal>,
+  /// The funding rate applied.
   rate: Decimal,
+  /// The position size at funding time.
   position_size: Decimal,
+  /// The position side (`long` or `short`).
   position_side: FundingDirection,
 }
 
-impl PositionFunding {
-  /// Returns the payment timestamp in Unix seconds.
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
-
-  /// Returns the perpetual market ID.
-  #[inline]
-  pub const fn market_id(&self) -> MarketId {
-    self.market_id
-  }
-
-  /// Returns the funding interval identifier.
-  #[inline]
-  pub const fn funding_id(&self) -> i64 {
-    self.funding_id
-  }
-
-  /// Returns the signed USDC funding payment delta.
-  #[inline]
-  pub const fn change(&self) -> Decimal {
-    self.change
-  }
-
-  /// Returns the applied funding fee discount, if present.
-  #[inline]
-  pub const fn discount(&self) -> Option<Decimal> {
-    self.discount
-  }
-
-  /// Returns the funding rate applied.
-  #[inline]
-  pub const fn rate(&self) -> Decimal {
-    self.rate
-  }
-
-  /// Returns the position size at funding time.
-  #[inline]
-  pub const fn position_size(&self) -> Decimal {
-    self.position_size
-  }
-
-  /// Returns the position side (`long` or `short`).
-  #[inline]
-  pub const fn position_side(&self) -> FundingDirection {
-    self.position_side
-  }
-}
-
 /// Response envelope returned by `GET /api/v1/positionFunding`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct PositionFundings {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// Funding payment records.
   position_fundings: Vec<PositionFunding>,
+  /// The pagination cursor, if present.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
@@ -1818,697 +802,278 @@ pub struct PositionFundings {
   next_cursor: Option<SmolStr>,
 }
 
-impl PositionFundings {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns funding payment records.
-  #[inline]
-  pub fn position_fundings(&self) -> &[PositionFunding] {
-    &self.position_fundings
-  }
-
-  /// Returns the pagination cursor, if present.
-  #[inline]
-  pub fn next_cursor(&self) -> Option<&str> {
-    self.next_cursor.as_deref()
-  }
-
-  /// Returns the optional `message` string.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-}
-
 /// Liquidation trade summary inside [`Liquidation`].
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct LiqTrade {
+  /// The liquidation fill price.
   price: Decimal,
+  /// The liquidated size.
   size: Decimal,
+  /// The taker fee applied.
   taker_fee: Decimal,
+  /// The maker fee applied.
   maker_fee: Decimal,
+  /// Execution timestamp in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   transaction_time: Option<i64>,
+  /// The bid account index.
   bid_account_id: AccountIndex,
+  /// The ask account index.
   ask_account_id: AccountIndex,
 }
 
-impl LiqTrade {
-  /// Returns the liquidation fill price.
-  #[inline]
-  pub const fn price(&self) -> Decimal {
-    self.price
-  }
-
-  /// Returns the liquidated size.
-  #[inline]
-  pub const fn size(&self) -> Decimal {
-    self.size
-  }
-
-  /// Returns the bid account index.
-  #[inline]
-  pub const fn bid_account_id(&self) -> AccountIndex {
-    self.bid_account_id
-  }
-
-  /// Returns the ask account index.
-  #[inline]
-  pub const fn ask_account_id(&self) -> AccountIndex {
-    self.ask_account_id
-  }
-
-  /// Returns the `taker_fee` field (`taker fee`).
-  #[inline]
-  pub const fn taker_fee(&self) -> Decimal {
-    self.taker_fee
-  }
-
-  /// Returns the `maker_fee` field (`maker fee`).
-  #[inline]
-  pub const fn maker_fee(&self) -> Decimal {
-    self.maker_fee
-  }
-
-  /// Returns the optional `transaction_time` value.
-  #[inline]
-  pub const fn transaction_time(&self) -> Option<i64> {
-    self.transaction_time
-  }
-}
-
 /// Margin/risk snapshot inside [`RiskInfo`].
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct RiskParameters {
+  /// The market ID (or `0` for cross-margin summary).
   market_id: MarketId,
+  /// Collateral value.
   collateral: Decimal,
+  /// Total account value.
   total_account_value: Decimal,
+  /// Initial margin requirement.
   initial_margin_req: Decimal,
+  /// Maintenance margin requirement.
   maintenance_margin_req: Decimal,
+  /// Close-out margin requirement.
   close_out_margin_req: Decimal,
+  /// Total account liquidation threshold, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   total_account_liquidation_threshold: Option<Decimal>,
+  /// USDC collateral including unsettled funding, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   usdc_collateral_with_funding: Option<Decimal>,
+  /// USDC portfolio value, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   usdc_portfolio_value: Option<Decimal>,
+  /// Total portfolio value, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   total_portfolio_value: Option<Decimal>,
 }
 
-impl RiskParameters {
-  /// Returns the market ID (or `0` for cross-margin summary).
-  #[inline]
-  pub const fn market_id(&self) -> MarketId {
-    self.market_id
-  }
-
-  /// Returns collateral value.
-  #[inline]
-  pub const fn collateral(&self) -> Decimal {
-    self.collateral
-  }
-
-  /// Returns total account value.
-  #[inline]
-  pub const fn total_account_value(&self) -> Decimal {
-    self.total_account_value
-  }
-
-  /// Returns the `initial_margin_req` field (`initial margin req`).
-  #[inline]
-  pub const fn initial_margin_req(&self) -> Decimal {
-    self.initial_margin_req
-  }
-
-  /// Returns the `maintenance_margin_req` field (`maintenance margin req`).
-  #[inline]
-  pub const fn maintenance_margin_req(&self) -> Decimal {
-    self.maintenance_margin_req
-  }
-
-  /// Returns the `close_out_margin_req` field (`close out margin req`).
-  #[inline]
-  pub const fn close_out_margin_req(&self) -> Decimal {
-    self.close_out_margin_req
-  }
-
-  /// Returns the optional `total_account_liquidation_threshold` value.
-  #[inline]
-  pub const fn total_account_liquidation_threshold(&self) -> Option<Decimal> {
-    self.total_account_liquidation_threshold
-  }
-
-  /// Returns the optional `usdc_collateral_with_funding` value.
-  #[inline]
-  pub const fn usdc_collateral_with_funding(&self) -> Option<Decimal> {
-    self.usdc_collateral_with_funding
-  }
-
-  /// Returns the optional `usdc_portfolio_value` value.
-  #[inline]
-  pub const fn usdc_portfolio_value(&self) -> Option<Decimal> {
-    self.usdc_portfolio_value
-  }
-
-  /// Returns the optional `total_portfolio_value` value.
-  #[inline]
-  pub const fn total_portfolio_value(&self) -> Option<Decimal> {
-    self.total_portfolio_value
-  }
-}
-
 /// Cross and isolated risk snapshots before or after liquidation.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct RiskInfo {
+  /// The cross-margin risk parameters.
   cross_risk_parameters: RiskParameters,
+  /// Per-market isolated risk parameters.
   #[cfg_attr(feature = "serde", serde(default))]
   isolated_risk_parameters: Vec<RiskParameters>,
 }
 
-impl RiskInfo {
-  /// Returns the cross-margin risk parameters.
-  #[inline]
-  pub const fn cross_risk_parameters(&self) -> &RiskParameters {
-    &self.cross_risk_parameters
-  }
-
-  /// Returns per-market isolated risk parameters.
-  #[inline]
-  pub fn isolated_risk_parameters(&self) -> &[RiskParameters] {
-    &self.isolated_risk_parameters
-  }
-}
-
 /// Detailed state snapshot captured during a liquidation event.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct LiquidationInfo {
+  /// Positions snapshot.
   #[cfg_attr(feature = "serde", serde(default))]
   positions: Vec<AccountPosition>,
+  /// Risk metrics immediately prior to liquidation.
   risk_info_before: RiskInfo,
+  /// Risk metrics immediately after liquidation.
   risk_info_after: RiskInfo,
+  /// Mark prices keyed by market identifier.
   #[cfg_attr(feature = "serde", serde(default))]
   mark_prices: BTreeMap<SmolStr, Decimal>,
+  /// Account collateral asset balances snapshot.
   #[cfg_attr(feature = "serde", serde(default))]
   assets: Vec<AccountAsset>,
+  /// Asset oracle index prices keyed by asset identifier.
   #[cfg_attr(feature = "serde", serde(default))]
   asset_index_prices: BTreeMap<SmolStr, Decimal>,
 }
 
-impl LiquidationInfo {
-  /// Returns positions snapshot.
-  #[inline]
-  pub fn positions(&self) -> &[AccountPosition] {
-    &self.positions
-  }
-
-  /// Returns risk metrics immediately prior to liquidation.
-  #[inline]
-  pub const fn risk_info_before(&self) -> &RiskInfo {
-    &self.risk_info_before
-  }
-
-  /// Returns risk metrics immediately after liquidation.
-  #[inline]
-  pub const fn risk_info_after(&self) -> &RiskInfo {
-    &self.risk_info_after
-  }
-
-  /// Returns the `mark_prices` value.
-  #[inline]
-  pub const fn mark_prices(&self) -> &BTreeMap<SmolStr, Decimal> {
-    &self.mark_prices
-  }
-
-  /// Returns the `assets` items.
-  #[inline]
-  pub fn assets(&self) -> &[AccountAsset] {
-    &self.assets
-  }
-
-  /// Returns the `asset_index_prices` value.
-  #[inline]
-  pub const fn asset_index_prices(&self) -> &BTreeMap<SmolStr, Decimal> {
-    &self.asset_index_prices
-  }
-}
-
 /// Account liquidation or deleverage record (`GET /api/v1/liquidations`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct Liquidation {
+  /// The liquidation event ID.
   id: i64,
+  /// The market ID.
   market_id: MarketId,
+  /// Whether this was a partial liquidation or deleverage.
   #[cfg_attr(feature = "serde", serde(rename = "type"))]
   kind: LiquidationType,
+  /// The executing trade summary.
   trade: LiqTrade,
+  /// Before/after risk snapshots.
   info: LiquidationInfo,
+  /// The execution timestamp in Unix milliseconds.
   executed_at: i64,
 }
 
-impl Liquidation {
-  /// Returns the liquidation event ID.
-  #[inline]
-  pub const fn id(&self) -> i64 {
-    self.id
-  }
-
-  /// Returns the market ID.
-  #[inline]
-  pub const fn market_id(&self) -> MarketId {
-    self.market_id
-  }
-
-  /// Returns whether this was a partial liquidation or deleverage.
-  #[inline]
-  pub const fn kind(&self) -> LiquidationType {
-    self.kind
-  }
-
-  /// Returns the executing trade summary.
-  #[inline]
-  pub const fn trade(&self) -> &LiqTrade {
-    &self.trade
-  }
-
-  /// Returns before/after risk snapshots.
-  #[inline]
-  pub const fn info(&self) -> &LiquidationInfo {
-    &self.info
-  }
-
-  /// Returns the execution timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn executed_at(&self) -> i64 {
-    self.executed_at
-  }
-}
-
 /// Response envelope returned by `GET /api/v1/liquidations`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct LiquidationInfos {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// Liquidation records.
   liquidations: Vec<Liquidation>,
+  /// The pagination cursor, if present.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   next_cursor: Option<SmolStr>,
-}
-
-impl LiquidationInfos {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns liquidation records.
-  #[inline]
-  pub fn liquidations(&self) -> &[Liquidation] {
-    &self.liquidations
-  }
-
-  /// Returns the pagination cursor, if present.
-  #[inline]
-  pub fn next_cursor(&self) -> Option<&str> {
-    self.next_cursor.as_deref()
-  }
-
-  /// Returns the optional `message` string.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
 }
 
 /// Full order record shared across REST (`accountActiveOrders`, `accountInactiveOrders`, `accountOrders`)
 /// and WebSocket (`account_all_orders`, `account_orders`, `account_market`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct Order {
+  /// The exchange order index.
   order_index: OrderIndex,
+  /// The client order index.
   client_order_index: ClientOrderIndex,
+  /// The string-encoded order ID.
+  #[view(get(const = false))]
   order_id: SmolStr,
+  /// The string-encoded client order ID.
+  #[view(get(const = false))]
   client_order_id: SmolStr,
+  /// The market ID.
   market_index: MarketId,
+  /// The market symbol, if present.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   market_symbol: Option<SmolStr>,
+  /// The market product kind, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   market_kind: Option<MarketKind>,
+  /// The owning account index.
   owner_account_index: AccountIndex,
+  /// The initial order size.
   initial_base_amount: Decimal,
+  /// The limit/worst price.
   price: Decimal,
+  /// The transaction nonce that created this order.
   nonce: Nonce,
+  /// The remaining unfilled base size.
   remaining_base_amount: Decimal,
+  /// `true` for an ask (sell) order, `false` for a bid (buy) order.
   is_ask: bool,
+  /// The integer scaled base size.
   base_size: i64,
+  /// The integer scaled price.
   base_price: u32,
+  /// The filled base amount.
   filled_base_amount: Decimal,
+  /// The filled quote amount.
   filled_quote_amount: Decimal,
+  /// Order side label string.
+  #[view(get(const = false))]
   side: SmolStr,
+  /// The order type.
   #[cfg_attr(feature = "serde", serde(rename = "type"))]
   order_type: OrderType,
+  /// The time-in-force mode.
   time_in_force: TimeInForce,
+  /// Whether the order is reduce-only.
   reduce_only: bool,
+  /// The trigger price (`"0"` for non-conditional orders).
   trigger_price: Decimal,
+  /// The order expiry in Unix milliseconds.
   order_expiry: i64,
+  /// The lifecycle status.
   status: OrderStatus,
+  /// The trigger status.
   trigger_status: TriggerStatus,
+  /// The trigger timestamp in Unix milliseconds (`0` if unset).
   trigger_time: i64,
+  /// The parent order index for grouped/TWAP child orders (`0` if none).
   parent_order_index: OrderIndex,
+  /// The string-encoded parent order ID.
+  #[view(get(const = false))]
   parent_order_id: SmolStr,
+  /// First triggered child order ID string.
+  #[view(get(const = false))]
   to_trigger_order_id_0: SmolStr,
+  /// Second triggered child order ID string.
+  #[view(get(const = false))]
   to_trigger_order_id_1: SmolStr,
+  /// Sibling order ID string to cancel on fill.
+  #[view(get(const = false))]
   to_cancel_order_id_0: SmolStr,
+  /// Optional integrator fee collector account index string.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   integrator_fee_collector_index: Option<SmolStr>,
+  /// Optional integrator taker fee string.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   integrator_taker_fee: Option<SmolStr>,
+  /// Optional integrator maker fee string.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   integrator_maker_fee: Option<SmolStr>,
+  /// Optional order flags bitmask.
   #[cfg_attr(feature = "serde", serde(default))]
   order_flags: Option<i64>,
+  /// The L2 block height.
   block_height: BlockHeight,
+  /// The order timestamp in Unix seconds.
   timestamp: i64,
+  /// Order creation timestamp in Unix seconds.
   created_at: i64,
+  /// Order last-update timestamp in Unix seconds.
   updated_at: i64,
+  /// The execution timestamp in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   transaction_time: Option<i64>,
+  /// Optional monotonic order version.
   #[cfg_attr(feature = "serde", serde(default))]
   order_version: Option<i64>,
 }
 
-impl Order {
-  /// Returns the exchange order index.
-  #[inline]
-  pub const fn order_index(&self) -> OrderIndex {
-    self.order_index
-  }
-
-  /// Returns the client order index.
-  #[inline]
-  pub const fn client_order_index(&self) -> ClientOrderIndex {
-    self.client_order_index
-  }
-
-  /// Returns the string-encoded order ID.
-  #[inline]
-  pub fn order_id(&self) -> &str {
-    self.order_id.as_str()
-  }
-
-  /// Returns the string-encoded client order ID.
-  #[inline]
-  pub fn client_order_id(&self) -> &str {
-    self.client_order_id.as_str()
-  }
-
-  /// Returns the market ID.
-  #[inline]
-  pub const fn market_index(&self) -> MarketId {
-    self.market_index
-  }
-
-  /// Returns the market symbol, if present.
-  #[inline]
-  pub fn market_symbol(&self) -> Option<&str> {
-    self.market_symbol.as_deref()
-  }
-
-  /// Returns the market product kind, if present.
-  #[inline]
-  pub const fn market_kind(&self) -> Option<MarketKind> {
-    self.market_kind
-  }
-
-  /// Returns the owning account index.
-  #[inline]
-  pub const fn owner_account_index(&self) -> AccountIndex {
-    self.owner_account_index
-  }
-
-  /// Returns the initial order size.
-  #[inline]
-  pub const fn initial_base_amount(&self) -> Decimal {
-    self.initial_base_amount
-  }
-
-  /// Returns the limit/worst price.
-  #[inline]
-  pub const fn price(&self) -> Decimal {
-    self.price
-  }
-
-  /// Returns the remaining unfilled base size.
-  #[inline]
-  pub const fn remaining_base_amount(&self) -> Decimal {
-    self.remaining_base_amount
-  }
-
-  /// Returns `true` for an ask (sell) order, `false` for a bid (buy) order.
-  #[inline]
-  pub const fn is_ask(&self) -> bool {
-    self.is_ask
-  }
-
-  /// Returns the integer scaled base size.
-  #[inline]
-  pub const fn base_size(&self) -> i64 {
-    self.base_size
-  }
-
-  /// Returns the integer scaled price.
-  #[inline]
-  pub const fn base_price(&self) -> u32 {
-    self.base_price
-  }
-
-  /// Returns the filled base amount.
-  #[inline]
-  pub const fn filled_base_amount(&self) -> Decimal {
-    self.filled_base_amount
-  }
-
-  /// Returns the filled quote amount.
-  #[inline]
-  pub const fn filled_quote_amount(&self) -> Decimal {
-    self.filled_quote_amount
-  }
-
-  /// Returns the order type.
-  #[inline]
-  pub const fn order_type(&self) -> OrderType {
-    self.order_type
-  }
-
-  /// Returns the time-in-force mode.
-  #[inline]
-  pub const fn time_in_force(&self) -> TimeInForce {
-    self.time_in_force
-  }
-
-  /// Returns whether the order is reduce-only.
-  #[inline]
-  pub const fn reduce_only(&self) -> bool {
-    self.reduce_only
-  }
-
-  /// Returns the trigger price (`"0"` for non-conditional orders).
-  #[inline]
-  pub const fn trigger_price(&self) -> Decimal {
-    self.trigger_price
-  }
-
-  /// Returns the order expiry in Unix milliseconds.
-  #[inline]
-  pub const fn order_expiry(&self) -> i64 {
-    self.order_expiry
-  }
-
-  /// Returns the lifecycle status.
-  #[inline]
-  pub const fn status(&self) -> OrderStatus {
-    self.status
-  }
-
-  /// Returns the trigger status.
-  #[inline]
-  pub const fn trigger_status(&self) -> TriggerStatus {
-    self.trigger_status
-  }
-
-  /// Returns the L2 block height.
-  #[inline]
-  pub const fn block_height(&self) -> BlockHeight {
-    self.block_height
-  }
-
-  /// Returns the order timestamp in Unix seconds.
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
-
-  /// Returns the execution timestamp in Unix microseconds, if present.
-  #[inline]
-  pub const fn transaction_time(&self) -> Option<i64> {
-    self.transaction_time
-  }
-
-  /// Returns the `nonce` field (`nonce`).
-  #[inline]
-  pub const fn nonce(&self) -> Nonce {
-    self.nonce
-  }
-
-  /// Returns the `side` string.
-  #[inline]
-  pub fn side(&self) -> &str {
-    self.side.as_str()
-  }
-
-  /// Returns the `trigger_time` field (`trigger time`).
-  #[inline]
-  pub const fn trigger_time(&self) -> i64 {
-    self.trigger_time
-  }
-
-  /// Returns the `parent_order_index` field (`parent order index`).
-  #[inline]
-  pub const fn parent_order_index(&self) -> OrderIndex {
-    self.parent_order_index
-  }
-
-  /// Returns the `parent_order_id` string.
-  #[inline]
-  pub fn parent_order_id(&self) -> &str {
-    self.parent_order_id.as_str()
-  }
-
-  /// Returns the `to_trigger_order_id_0` string.
-  #[inline]
-  pub fn to_trigger_order_id_0(&self) -> &str {
-    self.to_trigger_order_id_0.as_str()
-  }
-
-  /// Returns the `to_trigger_order_id_1` string.
-  #[inline]
-  pub fn to_trigger_order_id_1(&self) -> &str {
-    self.to_trigger_order_id_1.as_str()
-  }
-
-  /// Returns the `to_cancel_order_id_0` string.
-  #[inline]
-  pub fn to_cancel_order_id_0(&self) -> &str {
-    self.to_cancel_order_id_0.as_str()
-  }
-
-  /// Returns the optional `integrator_fee_collector_index` string.
-  #[inline]
-  pub fn integrator_fee_collector_index(&self) -> Option<&str> {
-    self.integrator_fee_collector_index.as_deref()
-  }
-
-  /// Returns the optional `integrator_taker_fee` string.
-  #[inline]
-  pub fn integrator_taker_fee(&self) -> Option<&str> {
-    self.integrator_taker_fee.as_deref()
-  }
-
-  /// Returns the optional `integrator_maker_fee` string.
-  #[inline]
-  pub fn integrator_maker_fee(&self) -> Option<&str> {
-    self.integrator_maker_fee.as_deref()
-  }
-
-  /// Returns the optional `order_flags` value.
-  #[inline]
-  pub const fn order_flags(&self) -> Option<i64> {
-    self.order_flags
-  }
-
-  /// Returns the `created_at` field (`created at`).
-  #[inline]
-  pub const fn created_at(&self) -> i64 {
-    self.created_at
-  }
-
-  /// Returns the `updated_at` field (`updated at`).
-  #[inline]
-  pub const fn updated_at(&self) -> i64 {
-    self.updated_at
-  }
-
-  /// Returns the optional `order_version` value.
-  #[inline]
-  pub const fn order_version(&self) -> Option<i64> {
-    self.order_version
-  }
-}
-
 /// Response envelope returned by account order endpoints.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct Orders {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// The pagination cursor, if more pages exist.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   next_cursor: Option<SmolStr>,
+  /// The orders.
   orders: Vec<Order>,
-}
-
-impl Orders {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the optional response message.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-
-  /// Returns the pagination cursor, if more pages exist.
-  #[inline]
-  pub fn next_cursor(&self) -> Option<&str> {
-    self.next_cursor.as_deref()
-  }
-
-  /// Returns the orders.
-  #[inline]
-  pub fn orders(&self) -> &[Order] {
-    &self.orders
-  }
 }

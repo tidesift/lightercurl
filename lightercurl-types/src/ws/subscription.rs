@@ -1,7 +1,7 @@
 use std::{format, string::String};
 
-use derive_more::{IsVariant, TryUnwrap, Unwrap};
 use smol_str::SmolStr;
+use vitrina::View;
 
 use crate::{
   enums::CandleResolution,
@@ -9,105 +9,38 @@ use crate::{
 };
 
 /// Parameters for [`Subscription::Candle`] and [`Subscription::MarkPriceCandle`].
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 pub struct CandleSubscription {
+  /// The target market ID.
   market_id: MarketId,
+  /// The candlestick resolution.
   resolution: CandleResolution,
 }
 
-impl CandleSubscription {
-  /// Creates a candlestick subscription for `market_id` and `resolution`.
-  #[inline]
-  pub const fn new(market_id: MarketId, resolution: CandleResolution) -> Self {
-    Self {
-      market_id,
-      resolution,
-    }
-  }
-
-  /// Returns the target market ID.
-  #[inline]
-  pub const fn market_id(&self) -> MarketId {
-    self.market_id
-  }
-
-  /// Returns the candlestick resolution.
-  #[inline]
-  pub const fn resolution(&self) -> CandleResolution {
-    self.resolution
-  }
-}
-
 /// Parameters for [`Subscription::UpDownCandle`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(attrs(inline)))]
 pub struct UpDownCandleSubscription {
+  /// The underlying asset symbol.
+  #[view(new(into))]
   symbol: SmolStr,
+  /// The series duration (for example `"15m"`).
+  #[view(new(into))]
   duration: SmolStr,
+  /// The candle resolution (`"1s"` or `"30s"`).
+  #[view(new(into))]
   resolution: SmolStr,
 }
 
-impl UpDownCandleSubscription {
-  /// Creates an Up/Down candlestick subscription (for example `"eth"`, `"15m"`, `"1s"`).
-  #[inline]
-  pub fn new(
-    symbol: impl Into<SmolStr>,
-    duration: impl Into<SmolStr>,
-    resolution: impl Into<SmolStr>,
-  ) -> Self {
-    Self {
-      symbol: symbol.into(),
-      duration: duration.into(),
-      resolution: resolution.into(),
-    }
-  }
-
-  /// Returns the underlying asset symbol.
-  #[inline]
-  pub fn symbol(&self) -> &str {
-    self.symbol.as_str()
-  }
-
-  /// Returns the series duration (for example `"15m"`).
-  #[inline]
-  pub fn duration(&self) -> &str {
-    self.duration.as_str()
-  }
-
-  /// Returns the candle resolution (`"1s"` or `"30s"`).
-  #[inline]
-  pub fn resolution(&self) -> &str {
-    self.resolution.as_str()
-  }
-}
-
 /// Parameters for [`Subscription::AccountMarket`] and [`Subscription::AccountOrders`].
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 pub struct AccountMarketSubscription {
+  /// The target market ID.
   market_id: MarketId,
+  /// The target account index.
   account_index: AccountIndex,
-}
-
-impl AccountMarketSubscription {
-  /// Creates an account-and-market scoped subscription.
-  #[inline]
-  pub const fn new(market_id: MarketId, account_index: AccountIndex) -> Self {
-    Self {
-      market_id,
-      account_index,
-    }
-  }
-
-  /// Returns the target market ID.
-  #[inline]
-  pub const fn market_id(&self) -> MarketId {
-    self.market_id
-  }
-
-  /// Returns the target account index.
-  #[inline]
-  pub const fn account_index(&self) -> AccountIndex {
-    self.account_index
-  }
 }
 
 /// Lighter WebSocket channel subscription descriptor.
@@ -115,9 +48,8 @@ impl AccountMarketSubscription {
 /// Outbound `subscribe`/`unsubscribe` frames format channels with `/` separators via
 /// [`Subscription::channel_name`], whereas server responses echo channels with `:` separators
 /// via [`Subscription::response_channel`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash, IsVariant, TryUnwrap, Unwrap)]
-#[unwrap(ref, ref_mut)]
-#[try_unwrap(ref, ref_mut)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(is(attrs(inline)), unwrap(attrs(inline)), try_unwrap(attrs(inline)))]
 #[non_exhaustive]
 pub enum Subscription {
   /// Order book snapshot and 50 ms batched updates (`order_book/{market_id}`).

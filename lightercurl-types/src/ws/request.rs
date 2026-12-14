@@ -1,19 +1,43 @@
 use std::{string::String, vec::Vec};
 
-use derive_more::{IsVariant, TryUnwrap, Unwrap};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
+use vitrina::View;
 
 use super::Subscription;
 use crate::{enums::TxType, ids::MarketId};
 
 /// Payload of a client `"subscribe"` WebSocket frame.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct SubscribeRequest {
+  /// The target channel name.
+  #[view(new(into))]
   channel: String,
+  /// The optional authentication token for private channels.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(into, attrs(inline))
+  )]
   auth: Option<String>,
+  /// The optional explicit market IDs list (up to 500 markets for bare `market_stats` / `spot_market_stats`).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(attrs(inline))
+  )]
   market_ids: Option<Vec<MarketId>>,
+  /// The optional partial-updates flag (`market_stats/all` or multi-market `market_stats`).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
   partial: Option<bool>,
 }
 
@@ -21,78 +45,24 @@ impl SubscribeRequest {
   /// Creates a subscribe request from a typed [`Subscription`].
   #[inline]
   pub fn from_subscription(subscription: &Subscription) -> Self {
-    Self {
-      channel: subscription.channel_name(),
-      auth: None,
-      market_ids: None,
-      partial: None,
-    }
-  }
-
-  /// Creates a subscribe request from a raw slash-delimited channel string.
-  #[inline]
-  pub fn new(channel: impl Into<String>) -> Self {
-    Self {
-      channel: channel.into(),
-      auth: None,
-      market_ids: None,
-      partial: None,
-    }
-  }
-
-  /// Attaches an authentication token for private channels.
-  #[must_use]
-  #[inline]
-  pub fn with_auth(mut self, auth: impl Into<String>) -> Self {
-    self.auth = Some(auth.into());
-    self
-  }
-
-  /// Attaches an explicit market ID list (up to 500 markets for bare `market_stats` / `spot_market_stats`).
-  #[must_use]
-  #[inline]
-  pub fn with_market_ids(mut self, market_ids: Vec<MarketId>) -> Self {
-    self.market_ids = Some(market_ids);
-    self
-  }
-
-  /// Enables or disables partial diff updates (`market_stats/all` or multi-market `market_stats`).
-  #[must_use]
-  #[inline]
-  pub const fn with_partial(mut self, partial: bool) -> Self {
-    self.partial = Some(partial);
-    self
-  }
-
-  /// Returns the target channel name.
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns the optional authentication token.
-  #[inline]
-  pub fn auth(&self) -> Option<&str> {
-    self.auth.as_deref()
-  }
-
-  /// Returns the optional explicit market IDs list.
-  #[inline]
-  pub fn market_ids(&self) -> Option<&[MarketId]> {
-    self.market_ids.as_deref()
-  }
-
-  /// Returns the optional partial-updates flag.
-  #[inline]
-  pub const fn partial(&self) -> Option<bool> {
-    self.partial
+    Self::new(subscription.channel_name())
   }
 }
 
 /// Payload of a client `"unsubscribe"` WebSocket frame.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct UnsubscribeRequest {
+  /// The target channel name.
+  #[view(new(into))]
   channel: String,
+  /// The optional market IDs subset to remove from a multi-market `market_stats` subscription.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(attrs(inline))
+  )]
   market_ids: Option<Vec<MarketId>>,
 }
 
@@ -100,74 +70,50 @@ impl UnsubscribeRequest {
   /// Creates an unsubscribe request from a typed [`Subscription`].
   #[inline]
   pub fn from_subscription(subscription: &Subscription) -> Self {
-    Self {
-      channel: subscription.channel_name(),
-      market_ids: None,
-    }
-  }
-
-  /// Creates an unsubscribe request from a raw slash-delimited channel string.
-  #[inline]
-  pub fn new(channel: impl Into<String>) -> Self {
-    Self {
-      channel: channel.into(),
-      market_ids: None,
-    }
-  }
-
-  /// Removes only the specified markets from a multi-market `market_stats` subscription.
-  #[must_use]
-  #[inline]
-  pub fn with_market_ids(mut self, market_ids: Vec<MarketId>) -> Self {
-    self.market_ids = Some(market_ids);
-    self
-  }
-
-  /// Returns the target channel name.
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns the optional market IDs subset to remove.
-  #[inline]
-  pub fn market_ids(&self) -> Option<&[MarketId]> {
-    self.market_ids.as_deref()
+    Self::new(subscription.channel_name())
   }
 }
 
 /// Payload of an in-band connection `"auth"` frame (`{"type":"auth","auth":"..."}`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct AuthRequest {
+  /// The authentication token.
+  #[view(new(into))]
   auth: String,
 }
 
-impl AuthRequest {
-  /// Creates a new connection-level authentication frame.
-  #[inline]
-  pub fn new(auth: impl Into<String>) -> Self {
-    Self { auth: auth.into() }
-  }
-
-  /// Returns the authentication token.
-  #[inline]
-  pub fn auth(&self) -> &str {
-    self.auth.as_str()
-  }
-}
-
 /// Payload of `"type": "jsonapi/sendtx"` WebSocket transaction submission.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsSendTxData {
+  /// The optional client correlation ID echoed in the response.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    get(const = false),
+    with(into, attrs(inline))
+  )]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   id: Option<SmolStr>,
+  /// The transaction type.
   tx_type: TxType,
+  /// The JSON-encoded signed transaction payload.
+  #[view(new(into))]
   tx_info: String,
+  /// The optional price-protection flag.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
@@ -175,115 +121,36 @@ pub struct WsSendTxData {
   price_protection: Option<bool>,
 }
 
-impl WsSendTxData {
-  /// Creates a WebSocket `sendtx` payload.
-  #[inline]
-  pub fn new(tx_type: TxType, tx_info: impl Into<String>) -> Self {
-    Self {
-      id: None,
-      tx_type,
-      tx_info: tx_info.into(),
-      price_protection: None,
-    }
-  }
-
-  /// Attaches an optional client correlation ID echoed in the response.
-  #[must_use]
-  #[inline]
-  pub fn with_id(mut self, id: impl Into<SmolStr>) -> Self {
-    self.id = Some(id.into());
-    self
-  }
-
-  /// Configures optional `price_protection`.
-  #[must_use]
-  #[inline]
-  pub const fn with_price_protection(mut self, enabled: bool) -> Self {
-    self.price_protection = Some(enabled);
-    self
-  }
-
-  /// Returns the optional client correlation ID.
-  #[inline]
-  pub fn id(&self) -> Option<&str> {
-    self.id.as_deref()
-  }
-
-  /// Returns the transaction type.
-  #[inline]
-  pub const fn tx_type(&self) -> TxType {
-    self.tx_type
-  }
-
-  /// Returns the JSON-encoded signed transaction payload.
-  #[inline]
-  pub fn tx_info(&self) -> &str {
-    self.tx_info.as_str()
-  }
-
-  /// Returns the optional price-protection flag.
-  #[inline]
-  pub const fn price_protection(&self) -> Option<bool> {
-    self.price_protection
-  }
-}
-
 /// Payload of `"type": "jsonapi/sendtxbatch"` WebSocket batch submission (up to 50 txs).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsSendTxBatchData {
+  /// The optional client correlation ID echoed in the response.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    get(const = false),
+    with(into, attrs(inline))
+  )]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   id: Option<SmolStr>,
+  /// The JSON-encoded transaction types array string.
+  #[view(new(into))]
   tx_types: String,
+  /// The JSON-encoded transaction infos array string.
+  #[view(new(into))]
   tx_infos: String,
 }
 
-impl WsSendTxBatchData {
-  /// Creates a WebSocket `sendtxbatch` payload from JSON-encoded `tx_types` and `tx_infos` arrays.
-  #[inline]
-  pub fn new(tx_types: impl Into<String>, tx_infos: impl Into<String>) -> Self {
-    Self {
-      id: None,
-      tx_types: tx_types.into(),
-      tx_infos: tx_infos.into(),
-    }
-  }
-
-  /// Attaches an optional client correlation ID echoed in the response.
-  #[must_use]
-  #[inline]
-  pub fn with_id(mut self, id: impl Into<SmolStr>) -> Self {
-    self.id = Some(id.into());
-    self
-  }
-
-  /// Returns the optional client correlation ID.
-  #[inline]
-  pub fn id(&self) -> Option<&str> {
-    self.id.as_deref()
-  }
-
-  /// Returns the JSON-encoded transaction types array string.
-  #[inline]
-  pub fn tx_types(&self) -> &str {
-    self.tx_types.as_str()
-  }
-
-  /// Returns the JSON-encoded transaction infos array string.
-  #[inline]
-  pub fn tx_infos(&self) -> &str {
-    self.tx_infos.as_str()
-  }
-}
-
 /// Outbound client-to-server Lighter WebSocket JSON frame.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, IsVariant, TryUnwrap, Unwrap)]
-#[unwrap(ref, ref_mut)]
-#[try_unwrap(ref, ref_mut)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(is(attrs(inline)), unwrap(attrs(inline)), try_unwrap(attrs(inline)))]
 #[non_exhaustive]
 pub enum WsRequest {
   /// Subscribe to a public or private channel (`"type": "subscribe"`).

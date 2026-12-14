@@ -1,10 +1,10 @@
 use std::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 
-use derive_more::{IsVariant, TryUnwrap, Unwrap};
 use jiff::Timestamp;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
+use vitrina::View;
 
 use crate::{
   Decimal,
@@ -22,10 +22,12 @@ use crate::{
 };
 
 /// Initial connection greeting payload (`{"session_id": "...", "type": "connected"}`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(get(attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsConnected {
+  /// The server-assigned WebSocket session UUID, if present.
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
@@ -33,486 +35,219 @@ pub struct WsConnected {
   session_id: Option<SmolStr>,
 }
 
-impl WsConnected {
-  /// Returns the server-assigned WebSocket session UUID, if present.
-  #[inline]
-  pub fn session_id(&self) -> Option<&str> {
-    self.session_id.as_deref()
-  }
-}
-
 /// Graceful shutdown warning sent before the server closes with WebSocket code `1012`.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsShutdown {
+  /// The remaining milliseconds before the server closes the connection.
   close_in_ms: i64,
 }
 
-impl WsShutdown {
-  /// Returns the remaining milliseconds before the server closes the connection.
-  #[inline]
-  pub const fn close_in_ms(&self) -> i64 {
-    self.close_in_ms
-  }
-}
-
 /// Server-reported WebSocket error envelope (`{"error": {"code": ..., "message": ...}}`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsErrorEnvelope {
+  /// The optional error frame type tag.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(rename = "type", default, skip_serializing_if = "Option::is_none")
   )]
   kind: Option<SmolStr>,
+  /// The optional client request correlation ID.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   id: Option<SmolStr>,
+  /// The Lighter API error code and message.
   error: ApiError,
 }
 
-impl WsErrorEnvelope {
-  /// Returns the optional client request correlation ID.
-  #[inline]
-  pub fn id(&self) -> Option<&str> {
-    self.id.as_deref()
-  }
-
-  /// Returns the Lighter API error code and message.
-  #[inline]
-  pub const fn error(&self) -> &ApiError {
-    &self.error
-  }
-
-  /// Returns the optional `kind` string.
-  #[inline]
-  pub fn kind(&self) -> Option<&str> {
-    self.kind.as_deref()
-  }
-}
-
 /// Price/size level inside WebSocket `order_book` and `ticker` messages.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsOrderBookLevel {
+  /// The level price.
   price: Decimal,
+  /// The aggregated level size (`0` deletes the level in incremental updates).
   size: Decimal,
 }
 
-impl WsOrderBookLevel {
-  /// Creates a new level from price and size.
-  #[inline]
-  pub const fn new(price: Decimal, size: Decimal) -> Self {
-    Self { price, size }
-  }
-
-  /// Returns the level price.
-  #[inline]
-  pub const fn price(&self) -> Decimal {
-    self.price
-  }
-
-  /// Returns the aggregated level size (`0` deletes the level in incremental updates).
-  #[inline]
-  pub const fn size(&self) -> Decimal {
-    self.size
-  }
-}
-
 /// Inner `order_book` payload inside [`WsOrderBookUpdate`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsOrderBook {
+  /// The nested status code (`0`).
   code: ErrorCode,
+  /// Ask levels in this snapshot or delta.
   asks: Vec<WsOrderBookLevel>,
+  /// Bid levels in this snapshot or delta.
   bids: Vec<WsOrderBookLevel>,
+  /// The API-server monotonic offset.
   offset: i64,
+  /// The matching-engine ending nonce of this batch.
   nonce: Nonce,
+  /// The last update timestamp in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   last_updated_at: Option<i64>,
+  /// The starting matching-engine nonce (must equal the previous update's `nonce`).
   #[cfg_attr(feature = "serde", serde(default))]
   begin_nonce: Option<Nonce>,
 }
 
-impl WsOrderBook {
-  /// Returns the nested status code (`0`).
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns ask levels in this snapshot or delta.
-  #[inline]
-  pub fn asks(&self) -> &[WsOrderBookLevel] {
-    &self.asks
-  }
-
-  /// Returns bid levels in this snapshot or delta.
-  #[inline]
-  pub fn bids(&self) -> &[WsOrderBookLevel] {
-    &self.bids
-  }
-
-  /// Returns the API-server monotonic offset.
-  #[inline]
-  pub const fn offset(&self) -> i64 {
-    self.offset
-  }
-
-  /// Returns the matching-engine ending nonce of this batch.
-  #[inline]
-  pub const fn nonce(&self) -> Nonce {
-    self.nonce
-  }
-
-  /// Returns the last update timestamp in Unix microseconds, if present.
-  #[inline]
-  pub const fn last_updated_at(&self) -> Option<i64> {
-    self.last_updated_at
-  }
-
-  /// Returns the starting matching-engine nonce (must equal the previous update's `nonce`).
-  #[inline]
-  pub const fn begin_nonce(&self) -> Option<Nonce> {
-    self.begin_nonce
-  }
-}
-
 /// Order-book snapshot or incremental delta (`subscribed/order_book` or `update/order_book`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsOrderBookUpdate {
+  /// The colon-delimited channel name (`"order_book:{market_id}"`).
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// The update timestamp in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   last_updated_at: Option<i64>,
+  /// The API-server offset.
   offset: i64,
+  /// The inner order-book state or delta.
   order_book: WsOrderBook,
+  /// The server message timestamp in Unix milliseconds.
   timestamp: i64,
-}
-
-impl WsOrderBookUpdate {
-  /// Returns the colon-delimited channel name (`"order_book:{market_id}"`).
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns the API-server offset.
-  #[inline]
-  pub const fn offset(&self) -> i64 {
-    self.offset
-  }
-
-  /// Returns the update timestamp in Unix microseconds, if present.
-  #[inline]
-  pub const fn last_updated_at(&self) -> Option<i64> {
-    self.last_updated_at
-  }
-
-  /// Returns the inner order-book state or delta.
-  #[inline]
-  pub const fn order_book(&self) -> &WsOrderBook {
-    &self.order_book
-  }
-
-  /// Returns the server message timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
 }
 
 /// Inner best bid/offer object inside [`WsTickerUpdate`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsTicker {
+  /// The market symbol (`s`).
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(rename = "s"))]
   symbol: SmolStr,
+  /// The best ask level (`a`), if present.
   #[cfg_attr(feature = "serde", serde(rename = "a", default))]
   best_ask: Option<WsOrderBookLevel>,
+  /// The best bid level (`b`), if present.
   #[cfg_attr(feature = "serde", serde(rename = "b", default))]
   best_bid: Option<WsOrderBookLevel>,
+  /// The update timestamp in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   last_updated_at: Option<i64>,
-}
-
-impl WsTicker {
-  /// Returns the market symbol (`s`).
-  #[inline]
-  pub fn symbol(&self) -> &str {
-    self.symbol.as_str()
-  }
-
-  /// Returns the best ask level (`a`), if present.
-  #[inline]
-  pub const fn best_ask(&self) -> Option<WsOrderBookLevel> {
-    self.best_ask
-  }
-
-  /// Returns the best bid level (`b`), if present.
-  #[inline]
-  pub const fn best_bid(&self) -> Option<WsOrderBookLevel> {
-    self.best_bid
-  }
-
-  /// Returns the update timestamp in Unix microseconds, if present.
-  #[inline]
-  pub const fn last_updated_at(&self) -> Option<i64> {
-    self.last_updated_at
-  }
 }
 
 /// Best bid/offer message (`subscribed/ticker` or `update/ticker`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsTickerUpdate {
+  /// The channel name (`"ticker:{market_id}"`).
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// The update timestamp in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   last_updated_at: Option<i64>,
+  /// The matching-engine nonce.
   nonce: Nonce,
+  /// The best bid/offer payload.
   ticker: WsTicker,
+  /// The server timestamp in Unix milliseconds.
   timestamp: i64,
-}
-
-impl WsTickerUpdate {
-  /// Returns the channel name (`"ticker:{market_id}"`).
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns the matching-engine nonce.
-  #[inline]
-  pub const fn nonce(&self) -> Nonce {
-    self.nonce
-  }
-
-  /// Returns the update timestamp in Unix microseconds, if present.
-  #[inline]
-  pub const fn last_updated_at(&self) -> Option<i64> {
-    self.last_updated_at
-  }
-
-  /// Returns the best bid/offer payload.
-  #[inline]
-  pub const fn ticker(&self) -> &WsTicker {
-    &self.ticker
-  }
-
-  /// Returns the server timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
 }
 
 /// Perpetual market statistics entry (`market_stats` channel).
 ///
 /// Fields beyond `market_id` are optional to support `"partial": true` incremental updates.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsMarketStats {
+  /// The market symbol, if present.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   symbol: Option<SmolStr>,
+  /// The market ID.
   market_id: MarketId,
+  /// The index price, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   index_price: Option<Decimal>,
+  /// The mark price, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   mark_price: Option<Decimal>,
+  /// The mid price, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   mid_price: Option<Decimal>,
+  /// The best ask price, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   best_ask_price: Option<Decimal>,
+  /// The best bid price, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   best_bid_price: Option<Decimal>,
+  /// Current open interest in base units, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   open_interest: Option<Decimal>,
+  /// Open interest limit, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   open_interest_limit: Option<Decimal>,
+  /// Open interest in USD, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   open_interest_usd: Option<Decimal>,
+  /// Small funding rate clamp, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   funding_clamp_small: Option<Decimal>,
+  /// Large funding rate clamp, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   funding_clamp_big: Option<Decimal>,
+  /// Last trade price, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   last_trade_price: Option<Decimal>,
+  /// The upcoming estimated funding rate, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   current_funding_rate: Option<Decimal>,
+  /// The last settled funding rate, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   funding_rate: Option<Decimal>,
+  /// Next funding settlement timestamp in Unix milliseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   funding_timestamp: Option<i64>,
+  /// 24-hour base volume, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   daily_base_token_volume: Option<f64>,
+  /// 24-hour quote volume, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   daily_quote_token_volume: Option<f64>,
+  /// 24-hour low price, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   daily_price_low: Option<f64>,
+  /// 24-hour high price, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   daily_price_high: Option<f64>,
+  /// 24-hour percentage price change, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   daily_price_change: Option<f64>,
+  /// Base interest rate component of funding, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   base_interest_rate: Option<Decimal>,
+  /// Funding premium component, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   premium: Option<Decimal>,
 }
 
-impl WsMarketStats {
-  /// Returns the market symbol, if present.
-  #[inline]
-  pub fn symbol(&self) -> Option<&str> {
-    self.symbol.as_deref()
-  }
-
-  /// Returns the market ID.
-  #[inline]
-  pub const fn market_id(&self) -> MarketId {
-    self.market_id
-  }
-
-  /// Returns the index price, if present.
-  #[inline]
-  pub const fn index_price(&self) -> Option<Decimal> {
-    self.index_price
-  }
-
-  /// Returns the mark price, if present.
-  #[inline]
-  pub const fn mark_price(&self) -> Option<Decimal> {
-    self.mark_price
-  }
-
-  /// Returns the mid price, if present.
-  #[inline]
-  pub const fn mid_price(&self) -> Option<Decimal> {
-    self.mid_price
-  }
-
-  /// Returns the upcoming estimated funding rate, if present.
-  #[inline]
-  pub const fn current_funding_rate(&self) -> Option<Decimal> {
-    self.current_funding_rate
-  }
-
-  /// Returns the last settled funding rate, if present.
-  #[inline]
-  pub const fn funding_rate(&self) -> Option<Decimal> {
-    self.funding_rate
-  }
-
-  /// Returns open interest in USD, if present.
-  #[inline]
-  pub const fn open_interest_usd(&self) -> Option<Decimal> {
-    self.open_interest_usd
-  }
-
-  /// Returns the optional `best_ask_price` value.
-  #[inline]
-  pub const fn best_ask_price(&self) -> Option<Decimal> {
-    self.best_ask_price
-  }
-
-  /// Returns the optional `best_bid_price` value.
-  #[inline]
-  pub const fn best_bid_price(&self) -> Option<Decimal> {
-    self.best_bid_price
-  }
-
-  /// Returns the optional `open_interest` value.
-  #[inline]
-  pub const fn open_interest(&self) -> Option<Decimal> {
-    self.open_interest
-  }
-
-  /// Returns the optional `open_interest_limit` value.
-  #[inline]
-  pub const fn open_interest_limit(&self) -> Option<Decimal> {
-    self.open_interest_limit
-  }
-
-  /// Returns the optional `funding_clamp_small` value.
-  #[inline]
-  pub const fn funding_clamp_small(&self) -> Option<Decimal> {
-    self.funding_clamp_small
-  }
-
-  /// Returns the optional `funding_clamp_big` value.
-  #[inline]
-  pub const fn funding_clamp_big(&self) -> Option<Decimal> {
-    self.funding_clamp_big
-  }
-
-  /// Returns the optional `last_trade_price` value.
-  #[inline]
-  pub const fn last_trade_price(&self) -> Option<Decimal> {
-    self.last_trade_price
-  }
-
-  /// Returns the optional `funding_timestamp` value.
-  #[inline]
-  pub const fn funding_timestamp(&self) -> Option<i64> {
-    self.funding_timestamp
-  }
-
-  /// Returns the optional `daily_base_token_volume` value.
-  #[inline]
-  pub const fn daily_base_token_volume(&self) -> Option<f64> {
-    self.daily_base_token_volume
-  }
-
-  /// Returns the optional `daily_quote_token_volume` value.
-  #[inline]
-  pub const fn daily_quote_token_volume(&self) -> Option<f64> {
-    self.daily_quote_token_volume
-  }
-
-  /// Returns the optional `daily_price_low` value.
-  #[inline]
-  pub const fn daily_price_low(&self) -> Option<f64> {
-    self.daily_price_low
-  }
-
-  /// Returns the optional `daily_price_high` value.
-  #[inline]
-  pub const fn daily_price_high(&self) -> Option<f64> {
-    self.daily_price_high
-  }
-
-  /// Returns the optional `daily_price_change` value.
-  #[inline]
-  pub const fn daily_price_change(&self) -> Option<f64> {
-    self.daily_price_change
-  }
-
-  /// Returns the optional `base_interest_rate` value.
-  #[inline]
-  pub const fn base_interest_rate(&self) -> Option<Decimal> {
-    self.base_interest_rate
-  }
-
-  /// Returns the optional `premium` value.
-  #[inline]
-  pub const fn premium(&self) -> Option<Decimal> {
-    self.premium
-  }
-}
-
 /// Polymorphic `market_stats` payload: single object for `market_stats:{id}` or map for `all`/batch.
-#[derive(Debug, Clone, PartialEq, IsVariant, TryUnwrap, Unwrap)]
-#[unwrap(ref, ref_mut)]
-#[try_unwrap(ref, ref_mut)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(is(attrs(inline)), unwrap(attrs(inline)), try_unwrap(attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(untagged))]
 pub enum WsMarketStatsPayload {
@@ -523,144 +258,68 @@ pub enum WsMarketStatsPayload {
 }
 
 /// Perpetual market statistics update (`subscribed/market_stats` or `update/market_stats`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsMarketStatsUpdate {
+  /// The channel name.
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// The single-market or multi-market stats payload.
   market_stats: WsMarketStatsPayload,
+  /// The server timestamp in Unix milliseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   timestamp: Option<i64>,
 }
 
-impl WsMarketStatsUpdate {
-  /// Returns the channel name.
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns the single-market or multi-market stats payload.
-  #[inline]
-  pub const fn market_stats(&self) -> &WsMarketStatsPayload {
-    &self.market_stats
-  }
-
-  /// Returns the server timestamp in Unix milliseconds, if present.
-  #[inline]
-  pub const fn timestamp(&self) -> Option<i64> {
-    self.timestamp
-  }
-}
-
 /// Spot market statistics entry (`spot_market_stats` channel).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsSpotMarketStats {
+  /// The spot pair symbol, if present.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   symbol: Option<SmolStr>,
+  /// The market ID.
   market_id: MarketId,
+  /// Oracle index price, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   index_price: Option<Decimal>,
+  /// The mid price, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   mid_price: Option<Decimal>,
+  /// The best ask price, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   best_ask_price: Option<Decimal>,
+  /// The best bid price, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   best_bid_price: Option<Decimal>,
+  /// Last trade price, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   last_trade_price: Option<Decimal>,
+  /// 24-hour base volume, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   daily_base_token_volume: Option<f64>,
+  /// 24-hour quote volume, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   daily_quote_token_volume: Option<f64>,
+  /// 24-hour low price, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   daily_price_low: Option<f64>,
+  /// 24-hour high price, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   daily_price_high: Option<f64>,
+  /// 24-hour percentage price change, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   daily_price_change: Option<f64>,
 }
 
-impl WsSpotMarketStats {
-  /// Returns the spot pair symbol, if present.
-  #[inline]
-  pub fn symbol(&self) -> Option<&str> {
-    self.symbol.as_deref()
-  }
-
-  /// Returns the market ID.
-  #[inline]
-  pub const fn market_id(&self) -> MarketId {
-    self.market_id
-  }
-
-  /// Returns the mid price, if present.
-  #[inline]
-  pub const fn mid_price(&self) -> Option<Decimal> {
-    self.mid_price
-  }
-
-  /// Returns the best ask price, if present.
-  #[inline]
-  pub const fn best_ask_price(&self) -> Option<Decimal> {
-    self.best_ask_price
-  }
-
-  /// Returns the best bid price, if present.
-  #[inline]
-  pub const fn best_bid_price(&self) -> Option<Decimal> {
-    self.best_bid_price
-  }
-
-  /// Returns the optional `index_price` value.
-  #[inline]
-  pub const fn index_price(&self) -> Option<Decimal> {
-    self.index_price
-  }
-
-  /// Returns the optional `last_trade_price` value.
-  #[inline]
-  pub const fn last_trade_price(&self) -> Option<Decimal> {
-    self.last_trade_price
-  }
-
-  /// Returns the optional `daily_base_token_volume` value.
-  #[inline]
-  pub const fn daily_base_token_volume(&self) -> Option<f64> {
-    self.daily_base_token_volume
-  }
-
-  /// Returns the optional `daily_quote_token_volume` value.
-  #[inline]
-  pub const fn daily_quote_token_volume(&self) -> Option<f64> {
-    self.daily_quote_token_volume
-  }
-
-  /// Returns the optional `daily_price_low` value.
-  #[inline]
-  pub const fn daily_price_low(&self) -> Option<f64> {
-    self.daily_price_low
-  }
-
-  /// Returns the optional `daily_price_high` value.
-  #[inline]
-  pub const fn daily_price_high(&self) -> Option<f64> {
-    self.daily_price_high
-  }
-
-  /// Returns the optional `daily_price_change` value.
-  #[inline]
-  pub const fn daily_price_change(&self) -> Option<f64> {
-    self.daily_price_change
-  }
-}
-
 /// Polymorphic `spot_market_stats` payload: single object or map keyed by market ID.
-#[derive(Debug, Clone, PartialEq, IsVariant, TryUnwrap, Unwrap)]
-#[unwrap(ref, ref_mut)]
-#[try_unwrap(ref, ref_mut)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(is(attrs(inline)), unwrap(attrs(inline)), try_unwrap(attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(untagged))]
 pub enum WsSpotMarketStatsPayload {
@@ -671,1089 +330,495 @@ pub enum WsSpotMarketStatsPayload {
 }
 
 /// Spot market statistics update (`subscribed/spot_market_stats` or `update/spot_market_stats`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsSpotMarketStatsUpdate {
+  /// The channel name.
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// The spot stats payload.
   spot_market_stats: WsSpotMarketStatsPayload,
+  /// The server timestamp in Unix milliseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   timestamp: Option<i64>,
-}
-
-impl WsSpotMarketStatsUpdate {
-  /// Returns the channel name.
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns the spot stats payload.
-  #[inline]
-  pub const fn spot_market_stats(&self) -> &WsSpotMarketStatsPayload {
-    &self.spot_market_stats
-  }
-
-  /// Returns the server timestamp in Unix milliseconds, if present.
-  #[inline]
-  pub const fn timestamp(&self) -> Option<i64> {
-    self.timestamp
-  }
 }
 
 /// Public trade batch update (`subscribed/trade` or `update/trade`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsTradeUpdate {
+  /// The channel name (`"trade:{market_id}"`).
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// Liquidation trade fills.
   #[cfg_attr(feature = "serde", serde(default))]
   liquidation_trades: Vec<Trade>,
+  /// The matching-engine nonce, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   nonce: Option<Nonce>,
+  /// Regular trade fills.
   #[cfg_attr(feature = "serde", serde(default))]
   trades: Vec<Trade>,
 }
 
-impl WsTradeUpdate {
-  /// Returns the channel name (`"trade:{market_id}"`).
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns regular trade fills.
-  #[inline]
-  pub fn trades(&self) -> &[Trade] {
-    &self.trades
-  }
-
-  /// Returns liquidation trade fills.
-  #[inline]
-  pub fn liquidation_trades(&self) -> &[Trade] {
-    &self.liquidation_trades
-  }
-
-  /// Returns the matching-engine nonce, if present.
-  #[inline]
-  pub const fn nonce(&self) -> Option<Nonce> {
-    self.nonce
-  }
-}
-
 /// Live trade candlestick update (`subscribed/candle` or `update/candle`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsCandleUpdate {
+  /// The channel name (`"candle:{market_id}:{resolution}"`).
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// The server timestamp in Unix milliseconds.
   timestamp: i64,
+  /// Up to 2 live/just-closed candlesticks.
   candles: Vec<Candle>,
 }
 
-impl WsCandleUpdate {
-  /// Returns the channel name (`"candle:{market_id}:{resolution}"`).
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns the server timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
-
-  /// Returns up to 2 live/just-closed candlesticks.
-  #[inline]
-  pub fn candles(&self) -> &[Candle] {
-    &self.candles
-  }
-}
-
 /// Live mark-price candlestick update (`subscribed/mark_price_candle` or `update/mark_price_candle`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsMarkPriceCandleUpdate {
+  /// The channel name (`"mark_price_candle:{market_id}:{resolution}"`).
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// The server timestamp in Unix milliseconds.
   timestamp: i64,
+  /// Mark-price candlesticks.
   candles: Vec<MarkPriceCandle>,
 }
 
-impl WsMarkPriceCandleUpdate {
-  /// Returns the channel name (`"mark_price_candle:{market_id}:{resolution}"`).
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns the server timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
-
-  /// Returns mark-price candlesticks.
-  #[inline]
-  pub fn candles(&self) -> &[MarkPriceCandle] {
-    &self.candles
-  }
-}
-
 /// Rollup block height update (`subscribed/height` or `update/height`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsHeightUpdate {
+  /// The channel name (`"height"`).
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// The current L2 block height.
   height: BlockHeight,
+  /// The optional server timestamp in Unix milliseconds.
   #[cfg_attr(feature = "serde", serde(default))]
   timestamp: Option<i64>,
 }
 
-impl WsHeightUpdate {
-  /// Returns the channel name (`"height"`).
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns the current L2 block height.
-  #[inline]
-  pub const fn height(&self) -> BlockHeight {
-    self.height
-  }
-
-  /// Returns the optional server timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn timestamp(&self) -> Option<i64> {
-    self.timestamp
-  }
-}
-
 /// Unified account snapshot or delta (`subscribed/account_all` or `update/account_all`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAccountAll {
+  /// The account index.
   account: AccountIndex,
+  /// Updated spot/collateral assets (`None` when unchanged/null on deltas).
   #[cfg_attr(feature = "serde", serde(default))]
   assets: Option<BTreeMap<SmolStr, AccountAsset>>,
+  /// Binary-options positions keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
   bo_positions: BTreeMap<SmolStr, AccountBinaryOptionsPosition>,
+  /// The channel name (`"account_all:{account_id}"`).
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// 24-hour trade count, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   daily_trades_count: Option<i64>,
+  /// 24-hour trading volume, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   daily_volume: Option<f64>,
+  /// 7-day trade count, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   weekly_trades_count: Option<i64>,
+  /// 7-day trading volume, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   weekly_volume: Option<f64>,
+  /// 30-day trade count, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   monthly_trades_count: Option<i64>,
+  /// 30-day trading volume, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   monthly_volume: Option<f64>,
+  /// Cumulative trade count, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   total_trades_count: Option<i64>,
+  /// Cumulative trading volume, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   total_volume: Option<f64>,
+  /// Funding payments keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
   funding_histories: BTreeMap<SmolStr, Vec<PositionFunding>>,
+  /// Perpetual positions keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
   positions: BTreeMap<SmolStr, AccountPosition>,
+  /// Pool shares held by the account.
   #[cfg_attr(feature = "serde", serde(default))]
   shares: Vec<PublicPoolShare>,
+  /// Trade fills keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
   trades: BTreeMap<SmolStr, Vec<Trade>>,
+  /// The transaction execution time in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   transaction_time: Option<i64>,
-}
-
-impl WsAccountAll {
-  /// Returns the account index.
-  #[inline]
-  pub const fn account(&self) -> AccountIndex {
-    self.account
-  }
-
-  /// Returns the channel name (`"account_all:{account_id}"`).
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns updated spot/collateral assets (`None` when unchanged/null on deltas).
-  #[inline]
-  pub const fn assets(&self) -> Option<&BTreeMap<SmolStr, AccountAsset>> {
-    self.assets.as_ref()
-  }
-
-  /// Returns perpetual positions keyed by market ID string.
-  #[inline]
-  pub const fn positions(&self) -> &BTreeMap<SmolStr, AccountPosition> {
-    &self.positions
-  }
-
-  /// Returns binary-options positions keyed by market ID string.
-  #[inline]
-  pub const fn bo_positions(&self) -> &BTreeMap<SmolStr, AccountBinaryOptionsPosition> {
-    &self.bo_positions
-  }
-
-  /// Returns pool shares held by the account.
-  #[inline]
-  pub fn shares(&self) -> &[PublicPoolShare] {
-    &self.shares
-  }
-
-  /// Returns trade fills keyed by market ID string.
-  #[inline]
-  pub const fn trades(&self) -> &BTreeMap<SmolStr, Vec<Trade>> {
-    &self.trades
-  }
-
-  /// Returns funding payments keyed by market ID string.
-  #[inline]
-  pub const fn funding_histories(&self) -> &BTreeMap<SmolStr, Vec<PositionFunding>> {
-    &self.funding_histories
-  }
-
-  /// Returns the transaction execution time in Unix microseconds, if present.
-  #[inline]
-  pub const fn transaction_time(&self) -> Option<i64> {
-    self.transaction_time
-  }
-
-  /// Returns the optional `daily_trades_count` value.
-  #[inline]
-  pub const fn daily_trades_count(&self) -> Option<i64> {
-    self.daily_trades_count
-  }
-
-  /// Returns the optional `daily_volume` value.
-  #[inline]
-  pub const fn daily_volume(&self) -> Option<f64> {
-    self.daily_volume
-  }
-
-  /// Returns the optional `weekly_trades_count` value.
-  #[inline]
-  pub const fn weekly_trades_count(&self) -> Option<i64> {
-    self.weekly_trades_count
-  }
-
-  /// Returns the optional `weekly_volume` value.
-  #[inline]
-  pub const fn weekly_volume(&self) -> Option<f64> {
-    self.weekly_volume
-  }
-
-  /// Returns the optional `monthly_trades_count` value.
-  #[inline]
-  pub const fn monthly_trades_count(&self) -> Option<i64> {
-    self.monthly_trades_count
-  }
-
-  /// Returns the optional `monthly_volume` value.
-  #[inline]
-  pub const fn monthly_volume(&self) -> Option<f64> {
-    self.monthly_volume
-  }
-
-  /// Returns the optional `total_trades_count` value.
-  #[inline]
-  pub const fn total_trades_count(&self) -> Option<i64> {
-    self.total_trades_count
-  }
-
-  /// Returns the optional `total_volume` value.
-  #[inline]
-  pub const fn total_volume(&self) -> Option<f64> {
-    self.total_volume
-  }
 }
 
 /// Single-market account snapshot or delta (`subscribed/account_market` or `update/account_market`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAccountMarket {
+  /// The account index.
   account: AccountIndex,
+  /// Updated spot/collateral assets keyed by asset ID string, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   assets: Option<BTreeMap<SmolStr, AccountAsset>>,
+  /// The channel name (`"account_market:{market_id}:{account_id}"`).
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// Funding history records on this market, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   funding_history: Option<Vec<PositionFunding>>,
+  /// Orders on this market.
   #[cfg_attr(feature = "serde", serde(default))]
   orders: Vec<Order>,
+  /// The perpetual position on this market, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   position: Option<AccountPosition>,
+  /// The binary-options position on this market, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   bo_position: Option<AccountBinaryOptionsPosition>,
+  /// Trades on this market.
   #[cfg_attr(feature = "serde", serde(default))]
   trades: Vec<Trade>,
+  /// Transaction execution time in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   transaction_time: Option<i64>,
 }
 
-impl WsAccountMarket {
-  /// Returns the account index.
-  #[inline]
-  pub const fn account(&self) -> AccountIndex {
-    self.account
-  }
-
-  /// Returns the channel name (`"account_market:{market_id}:{account_id}"`).
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns orders on this market.
-  #[inline]
-  pub fn orders(&self) -> &[Order] {
-    &self.orders
-  }
-
-  /// Returns the perpetual position on this market, if present.
-  #[inline]
-  pub const fn position(&self) -> Option<&AccountPosition> {
-    self.position.as_ref()
-  }
-
-  /// Returns trades on this market.
-  #[inline]
-  pub fn trades(&self) -> &[Trade] {
-    &self.trades
-  }
-
-  /// Returns the optional `assets` value.
-  #[inline]
-  pub const fn assets(&self) -> Option<&BTreeMap<SmolStr, AccountAsset>> {
-    self.assets.as_ref()
-  }
-
-  /// Returns the optional `funding_history` slice.
-  #[inline]
-  pub fn funding_history(&self) -> Option<&[PositionFunding]> {
-    self.funding_history.as_deref()
-  }
-
-  /// Returns the optional `bo_position` value.
-  #[inline]
-  pub const fn bo_position(&self) -> Option<&AccountBinaryOptionsPosition> {
-    self.bo_position.as_ref()
-  }
-
-  /// Returns the optional `transaction_time` value.
-  #[inline]
-  pub const fn transaction_time(&self) -> Option<i64> {
-    self.transaction_time
-  }
-}
-
 /// Margin/balance summary block (`cross_stats` / `total_stats`) inside [`WsUserStats`].
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsUserStatsGroup {
+  /// Collateral value.
   collateral: Decimal,
+  /// Total portfolio value.
   portfolio_value: Decimal,
+  /// Effective leverage.
   leverage: Decimal,
+  /// Available balance.
   available_balance: Decimal,
+  /// Margin usage ratio.
   margin_usage: Decimal,
+  /// Buying power.
   buying_power: Decimal,
-}
-
-impl WsUserStatsGroup {
-  /// Returns collateral value.
-  #[inline]
-  pub const fn collateral(&self) -> Decimal {
-    self.collateral
-  }
-
-  /// Returns total portfolio value.
-  #[inline]
-  pub const fn portfolio_value(&self) -> Decimal {
-    self.portfolio_value
-  }
-
-  /// Returns effective leverage.
-  #[inline]
-  pub const fn leverage(&self) -> Decimal {
-    self.leverage
-  }
-
-  /// Returns available balance.
-  #[inline]
-  pub const fn available_balance(&self) -> Decimal {
-    self.available_balance
-  }
-
-  /// Returns margin usage ratio.
-  #[inline]
-  pub const fn margin_usage(&self) -> Decimal {
-    self.margin_usage
-  }
-
-  /// Returns buying power.
-  #[inline]
-  pub const fn buying_power(&self) -> Decimal {
-    self.buying_power
-  }
 }
 
 /// Account financial health payload inside [`WsUserStatsUpdate`].
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsUserStats {
+  /// Collateral value.
   collateral: Decimal,
+  /// Portfolio value.
   portfolio_value: Decimal,
+  /// Effective leverage.
   leverage: Decimal,
+  /// Available balance.
   available_balance: Decimal,
+  /// Margin usage ratio.
   margin_usage: Decimal,
+  /// Buying power.
   buying_power: Decimal,
+  /// The account trading mode, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   account_trading_mode: Option<AccountTradingMode>,
+  /// Cross-margin sub-stats, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   cross_stats: Option<WsUserStatsGroup>,
+  /// Total-account sub-stats, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   total_stats: Option<WsUserStatsGroup>,
 }
 
-impl WsUserStats {
-  /// Returns collateral value.
-  #[inline]
-  pub const fn collateral(&self) -> Decimal {
-    self.collateral
-  }
-
-  /// Returns portfolio value.
-  #[inline]
-  pub const fn portfolio_value(&self) -> Decimal {
-    self.portfolio_value
-  }
-
-  /// Returns available balance.
-  #[inline]
-  pub const fn available_balance(&self) -> Decimal {
-    self.available_balance
-  }
-
-  /// Returns the account trading mode, if present.
-  #[inline]
-  pub const fn account_trading_mode(&self) -> Option<AccountTradingMode> {
-    self.account_trading_mode
-  }
-
-  /// Returns cross-margin sub-stats, if present.
-  #[inline]
-  pub const fn cross_stats(&self) -> Option<&WsUserStatsGroup> {
-    self.cross_stats.as_ref()
-  }
-
-  /// Returns total-account sub-stats, if present.
-  #[inline]
-  pub const fn total_stats(&self) -> Option<&WsUserStatsGroup> {
-    self.total_stats.as_ref()
-  }
-
-  /// Returns the `leverage` field (`leverage`).
-  #[inline]
-  pub const fn leverage(&self) -> Decimal {
-    self.leverage
-  }
-
-  /// Returns the `margin_usage` field (`margin usage`).
-  #[inline]
-  pub const fn margin_usage(&self) -> Decimal {
-    self.margin_usage
-  }
-
-  /// Returns the `buying_power` field (`buying power`).
-  #[inline]
-  pub const fn buying_power(&self) -> Decimal {
-    self.buying_power
-  }
-}
-
 /// Account statistics message (`subscribed/user_stats` or `update/user_stats`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsUserStatsUpdate {
+  /// The channel name (`"user_stats:{account_id}"`).
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// Account margin/balance statistics.
   stats: WsUserStats,
+  /// The server timestamp in Unix milliseconds.
   timestamp: i64,
 }
 
-impl WsUserStatsUpdate {
-  /// Returns the channel name (`"user_stats:{account_id}"`).
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns account margin/balance statistics.
-  #[inline]
-  pub const fn stats(&self) -> &WsUserStats {
-    &self.stats
-  }
-
-  /// Returns the server timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
-}
-
 /// Account transaction execution/rejection batch (`subscribed/account_tx` or `update/account_tx`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAccountTx {
+  /// The channel name (`"account_tx:{account_id}"`).
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// Transactions in this update.
   txs: Vec<EnrichedTx>,
 }
 
-impl WsAccountTx {
-  /// Returns the channel name (`"account_tx:{account_id}"`).
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns transactions in this update.
-  #[inline]
-  pub fn txs(&self) -> &[EnrichedTx] {
-    &self.txs
-  }
-}
-
 /// Account orders across all markets (`subscribed/account_all_orders` or `update/account_all_orders`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAccountAllOrders {
+  /// The channel name.
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// Orders keyed by market ID string.
   orders: BTreeMap<SmolStr, Vec<Order>>,
-}
-
-impl WsAccountAllOrders {
-  /// Returns the channel name.
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns orders keyed by market ID string.
-  #[inline]
-  pub const fn orders(&self) -> &BTreeMap<SmolStr, Vec<Order>> {
-    &self.orders
-  }
 }
 
 /// Account orders on a single market (`subscribed/account_orders` or `update/account_orders`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAccountOrders {
+  /// The account index.
   account: AccountIndex,
+  /// The channel name.
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// The update nonce.
   nonce: Nonce,
+  /// Orders keyed by market ID string.
   orders: BTreeMap<SmolStr, Vec<Order>>,
 }
 
-impl WsAccountOrders {
-  /// Returns the account index.
-  #[inline]
-  pub const fn account(&self) -> AccountIndex {
-    self.account
-  }
-
-  /// Returns the channel name.
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns the update nonce.
-  #[inline]
-  pub const fn nonce(&self) -> Nonce {
-    self.nonce
-  }
-
-  /// Returns orders keyed by market ID string.
-  #[inline]
-  pub const fn orders(&self) -> &BTreeMap<SmolStr, Vec<Order>> {
-    &self.orders
-  }
-}
-
 /// Account trades stream (`subscribed/account_all_trades` or `update/account_all_trades`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAccountAllTrades {
+  /// The channel name.
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// Trades keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
   trades: BTreeMap<SmolStr, Vec<Trade>>,
+  /// Cumulative trading volume, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   total_volume: Option<f64>,
+  /// 30-day trading volume, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   monthly_volume: Option<f64>,
+  /// 7-day trading volume, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   weekly_volume: Option<f64>,
+  /// 24-hour trading volume, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   daily_volume: Option<f64>,
 }
 
-impl WsAccountAllTrades {
-  /// Returns the channel name.
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns trades keyed by market ID string.
-  #[inline]
-  pub const fn trades(&self) -> &BTreeMap<SmolStr, Vec<Trade>> {
-    &self.trades
-  }
-
-  /// Returns the optional `total_volume` value.
-  #[inline]
-  pub const fn total_volume(&self) -> Option<f64> {
-    self.total_volume
-  }
-
-  /// Returns the optional `monthly_volume` value.
-  #[inline]
-  pub const fn monthly_volume(&self) -> Option<f64> {
-    self.monthly_volume
-  }
-
-  /// Returns the optional `weekly_volume` value.
-  #[inline]
-  pub const fn weekly_volume(&self) -> Option<f64> {
-    self.weekly_volume
-  }
-
-  /// Returns the optional `daily_volume` value.
-  #[inline]
-  pub const fn daily_volume(&self) -> Option<f64> {
-    self.daily_volume
-  }
-}
-
 /// Account positions stream (`subscribed/account_all_positions` or `update/account_all_positions`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAccountAllPositions {
+  /// Binary-options positions keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
   bo_positions: BTreeMap<SmolStr, AccountBinaryOptionsPosition>,
+  /// The channel name.
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// Perpetual positions keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
   positions: BTreeMap<SmolStr, AccountPosition>,
+  /// Pool shares.
   #[cfg_attr(feature = "serde", serde(default))]
   shares: Vec<PublicPoolShare>,
+  /// Most recent funding payment per market, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   last_funding_round: Option<BTreeMap<SmolStr, Decimal>>,
+  /// Most recent funding discount per market, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   last_funding_discount: Option<BTreeMap<SmolStr, Decimal>>,
+  /// Transaction execution time in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   transaction_time: Option<i64>,
-}
-
-impl WsAccountAllPositions {
-  /// Returns the channel name.
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns perpetual positions keyed by market ID string.
-  #[inline]
-  pub const fn positions(&self) -> &BTreeMap<SmolStr, AccountPosition> {
-    &self.positions
-  }
-
-  /// Returns pool shares.
-  #[inline]
-  pub fn shares(&self) -> &[PublicPoolShare] {
-    &self.shares
-  }
-
-  /// Returns the `bo_positions` value.
-  #[inline]
-  pub const fn bo_positions(&self) -> &BTreeMap<SmolStr, AccountBinaryOptionsPosition> {
-    &self.bo_positions
-  }
-
-  /// Returns the optional `last_funding_round` value.
-  #[inline]
-  pub const fn last_funding_round(&self) -> Option<&BTreeMap<SmolStr, Decimal>> {
-    self.last_funding_round.as_ref()
-  }
-
-  /// Returns the optional `last_funding_discount` value.
-  #[inline]
-  pub const fn last_funding_discount(&self) -> Option<&BTreeMap<SmolStr, Decimal>> {
-    self.last_funding_discount.as_ref()
-  }
-
-  /// Returns the optional `transaction_time` value.
-  #[inline]
-  pub const fn transaction_time(&self) -> Option<i64> {
-    self.transaction_time
-  }
 }
 
 /// Account spot asset balances stream (`subscribed/account_all_assets` or `update/account_all_assets`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAccountAllAssets {
+  /// Assets keyed by asset ID string.
   assets: BTreeMap<SmolStr, AccountAsset>,
+  /// The channel name.
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// The server timestamp in Unix milliseconds.
   timestamp: i64,
+  /// Transaction execution time in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   transaction_time: Option<i64>,
 }
 
-impl WsAccountAllAssets {
-  /// Returns the channel name.
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns assets keyed by asset ID string.
-  #[inline]
-  pub const fn assets(&self) -> &BTreeMap<SmolStr, AccountAsset> {
-    &self.assets
-  }
-
-  /// Returns the server timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
-
-  /// Returns the optional `transaction_time` value.
-  #[inline]
-  pub const fn transaction_time(&self) -> Option<i64> {
-    self.transaction_time
-  }
-}
-
 /// Per-asset spot average entry price entry inside [`WsAccountSpotAvgEntryPrices`].
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAvgEntryPrice {
+  /// The asset ID.
   asset_id: u16,
+  /// The average entry price.
   avg_entry_price: Decimal,
+  /// The asset balance size.
   asset_size: Decimal,
+  /// The last trade ID incorporated into this average price.
   last_trade_id: TradeId,
 }
 
-impl WsAvgEntryPrice {
-  /// Returns the asset ID.
-  #[inline]
-  pub const fn asset_id(&self) -> u16 {
-    self.asset_id
-  }
-
-  /// Returns the average entry price.
-  #[inline]
-  pub const fn avg_entry_price(&self) -> Decimal {
-    self.avg_entry_price
-  }
-
-  /// Returns the asset balance size.
-  #[inline]
-  pub const fn asset_size(&self) -> Decimal {
-    self.asset_size
-  }
-
-  /// Returns the last trade ID incorporated into this average price.
-  #[inline]
-  pub const fn last_trade_id(&self) -> TradeId {
-    self.last_trade_id
-  }
-}
-
 /// Spot average entry prices message (`account_spot_avg_entry_prices`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAccountSpotAvgEntryPrices {
+  /// Average entry prices keyed by asset ID string.
   avg_entry_prices: BTreeMap<SmolStr, WsAvgEntryPrice>,
+  /// The channel name.
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// The server timestamp in Unix milliseconds.
   timestamp: i64,
 }
 
-impl WsAccountSpotAvgEntryPrices {
-  /// Returns the channel name.
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns average entry prices keyed by asset ID string.
-  #[inline]
-  pub const fn avg_entry_prices(&self) -> &BTreeMap<SmolStr, WsAvgEntryPrice> {
-    &self.avg_entry_prices
-  }
-
-  /// Returns the server timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
-}
-
 /// Public pool data update (`subscribed/pool_data` or `update/pool_data`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsPoolData {
+  /// The channel name.
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// The pool account index.
   account: AccountIndex,
+  /// Pool trade fills keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
   trades: BTreeMap<SmolStr, Vec<Trade>>,
+  /// Pool orders keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
   orders: BTreeMap<SmolStr, Vec<Order>>,
+  /// Pool positions keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
   positions: BTreeMap<SmolStr, Vec<AccountPosition>>,
+  /// Pool share holdings.
   #[cfg_attr(feature = "serde", serde(default))]
   shares: Vec<PublicPoolShare>,
+  /// Pool funding histories keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
   funding_histories: BTreeMap<SmolStr, Vec<PositionFunding>>,
 }
 
-impl WsPoolData {
-  /// Returns the channel name.
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns the pool account index.
-  #[inline]
-  pub const fn account(&self) -> AccountIndex {
-    self.account
-  }
-
-  /// Returns the `trades` value.
-  #[inline]
-  pub const fn trades(&self) -> &BTreeMap<SmolStr, Vec<Trade>> {
-    &self.trades
-  }
-
-  /// Returns the `orders` value.
-  #[inline]
-  pub const fn orders(&self) -> &BTreeMap<SmolStr, Vec<Order>> {
-    &self.orders
-  }
-
-  /// Returns the `positions` value.
-  #[inline]
-  pub const fn positions(&self) -> &BTreeMap<SmolStr, Vec<AccountPosition>> {
-    &self.positions
-  }
-
-  /// Returns the `shares` items.
-  #[inline]
-  pub fn shares(&self) -> &[PublicPoolShare] {
-    &self.shares
-  }
-
-  /// Returns the `funding_histories` value.
-  #[inline]
-  pub const fn funding_histories(&self) -> &BTreeMap<SmolStr, Vec<PositionFunding>> {
-    &self.funding_histories
-  }
-}
-
 /// Public pool info update (`subscribed/pool_info` or `update/pool_info`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsPoolInfoUpdate {
+  /// The channel name.
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// The pool performance metrics.
   pool_info: PublicPoolInfo,
 }
 
-impl WsPoolInfoUpdate {
-  /// Returns the channel name.
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns the pool performance metrics.
-  #[inline]
-  pub const fn pool_info(&self) -> &PublicPoolInfo {
-    &self.pool_info
-  }
-}
-
 /// Liquidation notification body inside [`WsNotificationContent::Liquidation`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsLiquidationNotification {
+  /// The notification ID.
+  #[view(get(const = false))]
   id: SmolStr,
+  /// Whether the liquidated side was ask.
   is_ask: bool,
+  /// USDC notional amount liquidated.
   usdc_amount: Decimal,
+  /// The liquidated size.
   size: Decimal,
+  /// The market ID.
   market_index: MarketId,
+  /// The liquidation price.
   price: Decimal,
+  /// The liquidation timestamp.
   timestamp: i64,
+  /// The average fill price.
   avg_price: Decimal,
 }
 
-impl WsLiquidationNotification {
-  /// Returns the notification ID.
-  #[inline]
-  pub fn id(&self) -> &str {
-    self.id.as_str()
-  }
-
-  /// Returns the market ID.
-  #[inline]
-  pub const fn market_index(&self) -> MarketId {
-    self.market_index
-  }
-
-  /// Returns the liquidated size.
-  #[inline]
-  pub const fn size(&self) -> Decimal {
-    self.size
-  }
-
-  /// Returns the liquidation price.
-  #[inline]
-  pub const fn price(&self) -> Decimal {
-    self.price
-  }
-
-  /// Returns the `is_ask` field (`is ask`).
-  #[inline]
-  pub const fn is_ask(&self) -> bool {
-    self.is_ask
-  }
-
-  /// Returns the `usdc_amount` field (`usdc amount`).
-  #[inline]
-  pub const fn usdc_amount(&self) -> Decimal {
-    self.usdc_amount
-  }
-
-  /// Returns the `timestamp` field (`timestamp`).
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
-
-  /// Returns the `avg_price` field (`avg price`).
-  #[inline]
-  pub const fn avg_price(&self) -> Decimal {
-    self.avg_price
-  }
-}
-
 /// Deleverage notification body inside [`WsNotificationContent::Deleverage`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsDeleverageNotification {
+  /// The notification ID.
+  #[view(get(const = false))]
   id: SmolStr,
+  /// USDC notional amount deleveraged.
   usdc_amount: Decimal,
+  /// The deleveraged size.
   size: Decimal,
+  /// The market ID.
   market_index: MarketId,
+  /// The settlement price.
   settlement_price: Decimal,
+  /// The deleverage timestamp.
   timestamp: i64,
 }
 
-impl WsDeleverageNotification {
-  /// Returns the notification ID.
-  #[inline]
-  pub fn id(&self) -> &str {
-    self.id.as_str()
-  }
-
-  /// Returns the market ID.
-  #[inline]
-  pub const fn market_index(&self) -> MarketId {
-    self.market_index
-  }
-
-  /// Returns the deleveraged size.
-  #[inline]
-  pub const fn size(&self) -> Decimal {
-    self.size
-  }
-
-  /// Returns the settlement price.
-  #[inline]
-  pub const fn settlement_price(&self) -> Decimal {
-    self.settlement_price
-  }
-
-  /// Returns the `usdc_amount` field (`usdc amount`).
-  #[inline]
-  pub const fn usdc_amount(&self) -> Decimal {
-    self.usdc_amount
-  }
-
-  /// Returns the `timestamp` field (`timestamp`).
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
-}
-
 /// Announcement notification body inside [`WsNotificationContent::Announcement`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAnnouncementNotification {
+  /// The announcement title.
+  #[view(get(const = false))]
   title: SmolStr,
+  /// The announcement body text.
   content: String,
+  /// The creation timestamp in Unix seconds.
   created_at: i64,
 }
 
-impl WsAnnouncementNotification {
-  /// Returns the announcement title.
-  #[inline]
-  pub fn title(&self) -> &str {
-    self.title.as_str()
-  }
-
-  /// Returns the announcement body text.
-  #[inline]
-  pub fn content(&self) -> &str {
-    self.content.as_str()
-  }
-
-  /// Returns the creation timestamp in Unix seconds.
-  #[inline]
-  pub const fn created_at(&self) -> i64 {
-    self.created_at
-  }
-}
-
 /// Discriminated content payload inside [`WsNotification`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash, IsVariant, TryUnwrap, Unwrap)]
-#[unwrap(ref, ref_mut)]
-#[try_unwrap(ref, ref_mut)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(is(attrs(inline)), unwrap(attrs(inline)), try_unwrap(attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(untagged))]
 pub enum WsNotificationContent {
@@ -1766,121 +831,64 @@ pub enum WsNotificationContent {
 }
 
 /// Single notification record inside [`WsNotificationsUpdate`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsNotification {
+  /// The notification ID.
+  #[view(get(const = false))]
   id: SmolStr,
+  /// Notification creation timestamp.
+  #[view(get(by = copy))]
   created_at: Timestamp,
+  /// Notification last-update timestamp.
+  #[view(get(by = copy))]
   updated_at: Timestamp,
+  /// The notification kind string (`"liquidation"`, `"deleverage"`, `"announcement"`).
+  #[view(get(const = false))]
   kind: SmolStr,
+  /// The target account index.
   account_index: AccountIndex,
+  /// The typed notification content.
   content: WsNotificationContent,
+  /// Whether the notification has been acknowledged.
   ack: bool,
+  /// The acknowledgement timestamp, if acknowledged.
+  #[view(get(by = copy))]
   #[cfg_attr(feature = "serde", serde(default))]
   acked_at: Option<Timestamp>,
 }
 
-impl WsNotification {
-  /// Returns the notification ID.
-  #[inline]
-  pub fn id(&self) -> &str {
-    self.id.as_str()
-  }
-
-  /// Returns the notification kind string (`"liquidation"`, `"deleverage"`, `"announcement"`).
-  #[inline]
-  pub fn kind(&self) -> &str {
-    self.kind.as_str()
-  }
-
-  /// Returns the target account index.
-  #[inline]
-  pub const fn account_index(&self) -> AccountIndex {
-    self.account_index
-  }
-
-  /// Returns the typed notification content.
-  #[inline]
-  pub const fn content(&self) -> &WsNotificationContent {
-    &self.content
-  }
-
-  /// Returns whether the notification has been acknowledged.
-  #[inline]
-  pub const fn ack(&self) -> bool {
-    self.ack
-  }
-
-  /// Returns the acknowledgement timestamp, if acknowledged.
-  #[inline]
-  pub const fn acked_at(&self) -> Option<Timestamp> {
-    self.acked_at
-  }
-
-  /// Returns the `created_at` field (`created at`).
-  #[inline]
-  pub const fn created_at(&self) -> Timestamp {
-    self.created_at
-  }
-
-  /// Returns the `updated_at` field (`updated at`).
-  #[inline]
-  pub const fn updated_at(&self) -> Timestamp {
-    self.updated_at
-  }
-}
-
 /// Notifications batch message (`subscribed/notification` or `update/notification`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsNotificationsUpdate {
+  /// The channel name.
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// The notifications in this batch.
   notifs: Vec<WsNotification>,
 }
 
-impl WsNotificationsUpdate {
-  /// Returns the channel name.
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns the notifications in this batch.
-  #[inline]
-  pub fn notifs(&self) -> &[WsNotification] {
-    &self.notifs
-  }
-}
-
 /// Live points message on Lighter Robinhood Chain (`subscribed/live_points` or `update/live_points`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsLivePoints {
+  /// The channel name (`"live_points:{account_id}"`).
+  #[view(get(const = false))]
   channel: SmolStr,
+  /// The accrued live points total.
   total_live_points: f64,
 }
 
-impl WsLivePoints {
-  /// Returns the channel name (`"live_points:{account_id}"`).
-  #[inline]
-  pub fn channel(&self) -> &str {
-    self.channel.as_str()
-  }
-
-  /// Returns the accrued live points total.
-  #[inline]
-  pub const fn total_live_points(&self) -> f64 {
-    self.total_live_points
-  }
-}
-
 /// Server-to-client WebSocket JSON envelope from `wss://mainnet.zklighter.elliot.ai/stream`.
-#[derive(Debug, Clone, PartialEq, IsVariant, TryUnwrap, Unwrap)]
-#[unwrap(ref, ref_mut)]
-#[try_unwrap(ref, ref_mut)]
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(is(attrs(inline)), unwrap(attrs(inline)), try_unwrap(attrs(inline)))]
 #[non_exhaustive]
 pub enum WsMessage {
   /// Initial connection greeting (`"type": "connected"`).

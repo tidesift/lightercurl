@@ -3,6 +3,7 @@
 use derive_more::{Display, From, Into};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use vitrina::View;
 
 use crate::error::{
   InvalidAccountIndexError, InvalidApiKeyIndexError, InvalidMarketIdError, InvalidNonceError,
@@ -64,22 +65,21 @@ pub const MARGIN_FRACTION_TICK: i64 = 10_000;
 /// Market IDs are not range-partitioned by market type; inspect market metadata (`market_type`)
 /// rather than inferring perpetual vs. spot vs. binary options from the numeric value.
 #[derive(
-  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into,
+  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into, View,
 )]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 #[repr(transparent)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(transparent))]
-pub struct MarketId(i64);
+pub struct MarketId(
+  /// The raw integer market ID.
+  #[view(rename = value, get(rename = get))]
+  i64,
+);
 
 impl MarketId {
   /// Sentinel nil market ID (`255`).
   pub const NIL: Self = Self(NIL_MARKET_INDEX);
-
-  /// Creates a `MarketId` without range validation.
-  #[inline]
-  pub const fn new(value: i64) -> Self {
-    Self(value)
-  }
 
   /// Validates and constructs a tradeable `MarketId` (`0..=MAX_MARKET_INDEX`, excluding `255`).
   #[inline]
@@ -89,12 +89,6 @@ impl MarketId {
     } else {
       Ok(Self(value))
     }
-  }
-
-  /// Returns the raw integer market ID.
-  #[inline]
-  pub const fn get(self) -> i64 {
-    self.0
   }
 
   /// Returns `true` if this equals the sentinel [`NIL_MARKET_INDEX`] (`255`).
@@ -109,12 +103,17 @@ impl MarketId {
 /// Master accounts count upward from `0`; sub-accounts and pools count downward from
 /// [`MAX_ACCOUNT_INDEX`] (`281_474_976_710_654`).
 #[derive(
-  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into,
+  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into, View,
 )]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 #[repr(transparent)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(transparent))]
-pub struct AccountIndex(i64);
+pub struct AccountIndex(
+  /// The raw integer account index.
+  #[view(rename = value, get(rename = get))]
+  i64,
+);
 
 impl AccountIndex {
   /// System treasury account index (`0`).
@@ -126,12 +125,6 @@ impl AccountIndex {
   /// Lighter Liquidity Pool (LLP) account index (`2^48 - 2`).
   pub const LLP: Self = Self(MAX_ACCOUNT_INDEX);
 
-  /// Creates an `AccountIndex` without range validation.
-  #[inline]
-  pub const fn new(value: i64) -> Self {
-    Self(value)
-  }
-
   /// Validates and constructs an `AccountIndex` in `0..=MAX_ACCOUNT_INDEX`.
   #[inline]
   pub const fn try_new(value: i64) -> Result<Self, InvalidAccountIndexError> {
@@ -140,12 +133,6 @@ impl AccountIndex {
     } else {
       Ok(Self(value))
     }
-  }
-
-  /// Returns the raw integer account index.
-  #[inline]
-  pub const fn get(self) -> i64 {
-    self.0
   }
 
   /// Returns `true` if this index falls in the master-account range (`0..=2^47 - 1`).
@@ -166,22 +153,21 @@ impl AccountIndex {
 /// Indices `0..=3` are reserved for Lighter's first-party applications (and `157` on Robinhood
 /// Chain); programmatic integrations allocate indices from `4..=254`.
 #[derive(
-  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into,
+  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into, View,
 )]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 #[repr(transparent)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(transparent))]
-pub struct ApiKeyIndex(u8);
+pub struct ApiKeyIndex(
+  /// The raw `u8` API key index.
+  #[view(rename = value, get(rename = get))]
+  u8,
+);
 
 impl ApiKeyIndex {
   /// Sentinel wildcard / nil API key index (`255`).
   pub const NIL: Self = Self(NIL_API_KEY_INDEX);
-
-  /// Creates an `ApiKeyIndex` without range validation.
-  #[inline]
-  pub const fn new(value: u8) -> Self {
-    Self(value)
-  }
 
   /// Validates and constructs an assignable `ApiKeyIndex` in `0..=254`.
   #[inline]
@@ -191,12 +177,6 @@ impl ApiKeyIndex {
     } else {
       Ok(Self(value))
     }
-  }
-
-  /// Returns the raw `u8` API key index.
-  #[inline]
-  pub const fn get(self) -> u8 {
-    self.0
   }
 
   /// Returns `true` if this is the sentinel nil/wildcard index (`255`).
@@ -220,12 +200,17 @@ impl ApiKeyIndex {
 
 /// Lighter asset identifier (`0` = nil/perp sentinel, `1` = ETH, `2` = LIT, `3` = USDC).
 #[derive(
-  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into,
+  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into, View,
 )]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 #[repr(transparent)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(transparent))]
-pub struct AssetId(u16);
+pub struct AssetId(
+  /// The raw integer asset ID.
+  #[view(rename = value, get(rename = get))]
+  u16,
+);
 
 impl AssetId {
   /// Nil asset sentinel (`0`), used on perpetual markets where margin is USDC-denominated.
@@ -239,90 +224,63 @@ impl AssetId {
 
   /// USDC collateral asset index (`3`).
   pub const USDC: Self = Self(3);
-
-  /// Creates an `AssetId`.
-  #[inline]
-  pub const fn new(value: u16) -> Self {
-    Self(value)
-  }
-
-  /// Returns the raw integer asset ID.
-  #[inline]
-  pub const fn get(self) -> u16 {
-    self.0
-  }
 }
 
 /// Exchange-assigned order index (`order_index`).
 #[derive(
-  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into,
+  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into, View,
 )]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 #[repr(transparent)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(transparent))]
-pub struct OrderIndex(i64);
+pub struct OrderIndex(
+  /// The raw integer order index.
+  #[view(rename = value, get(rename = get))]
+  i64,
+);
 
 impl OrderIndex {
   /// Sentinel nil order index (`0`).
   pub const NIL: Self = Self(0);
-
-  /// Creates an `OrderIndex`.
-  #[inline]
-  pub const fn new(value: i64) -> Self {
-    Self(value)
-  }
-
-  /// Returns the raw integer order index.
-  #[inline]
-  pub const fn get(self) -> i64 {
-    self.0
-  }
 }
 
 /// Client-assigned order index (`client_order_index`, `0` for auto/nil, `1..=(2^48 - 1)` otherwise).
 #[derive(
-  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into,
+  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into, View,
 )]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 #[repr(transparent)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(transparent))]
-pub struct ClientOrderIndex(i64);
+pub struct ClientOrderIndex(
+  /// The raw integer client order index.
+  #[view(rename = value, get(rename = get))]
+  i64,
+);
 
 impl ClientOrderIndex {
   /// Sentinel nil client order index (`0`).
   pub const NIL: Self = Self(0);
-
-  /// Creates a `ClientOrderIndex`.
-  #[inline]
-  pub const fn new(value: i64) -> Self {
-    Self(value)
-  }
-
-  /// Returns the raw integer client order index.
-  #[inline]
-  pub const fn get(self) -> i64 {
-    self.0
-  }
 }
 
 /// Per-API-key transaction nonce (`0..=(2^48 - 1)`, or `-1` on internal non-user transactions).
 #[derive(
-  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into,
+  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into, View,
 )]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 #[repr(transparent)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(transparent))]
-pub struct Nonce(i64);
+pub struct Nonce(
+  /// The raw `i64` nonce value.
+  #[view(rename = value, get(rename = get))]
+  i64,
+);
 
 impl Nonce {
   /// Sentinel nil nonce (`-1`), emitted on sequencer-generated internal transactions.
   pub const NIL: Self = Self(-1);
-
-  /// Creates a `Nonce` without range validation.
-  #[inline]
-  pub const fn new(value: i64) -> Self {
-    Self(value)
-  }
 
   /// Validates and constructs a user-signable `Nonce` in `0..=MAX_NONCE`.
   #[inline]
@@ -334,12 +292,6 @@ impl Nonce {
     }
   }
 
-  /// Returns the raw `i64` nonce value.
-  #[inline]
-  pub const fn get(self) -> i64 {
-    self.0
-  }
-
   /// Returns `true` if the nonce is negative (sentinel on internal transactions).
   #[inline]
   pub const fn is_nil(self) -> bool {
@@ -349,82 +301,60 @@ impl Nonce {
 
 /// Rollup block height.
 #[derive(
-  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into,
+  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into, View,
 )]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 #[repr(transparent)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(transparent))]
-pub struct BlockHeight(i64);
-
-impl BlockHeight {
-  /// Creates a `BlockHeight`.
-  #[inline]
-  pub const fn new(value: i64) -> Self {
-    Self(value)
-  }
-
-  /// Returns the raw integer block height.
-  #[inline]
-  pub const fn get(self) -> i64 {
-    self.0
-  }
-}
+pub struct BlockHeight(
+  /// The raw integer block height.
+  #[view(rename = value, get(rename = get))]
+  i64,
+);
 
 /// Rollup batch sequence number.
 #[derive(
-  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into,
+  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into, View,
 )]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 #[repr(transparent)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(transparent))]
-pub struct BatchNumber(i64);
-
-impl BatchNumber {
-  /// Creates a `BatchNumber`.
-  #[inline]
-  pub const fn new(value: i64) -> Self {
-    Self(value)
-  }
-
-  /// Returns the raw integer batch number.
-  #[inline]
-  pub const fn get(self) -> i64 {
-    self.0
-  }
-}
+pub struct BatchNumber(
+  /// The raw integer batch number.
+  #[view(rename = value, get(rename = get))]
+  i64,
+);
 
 /// Unique exchange trade identifier (`trade_id`).
 #[derive(
-  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into,
+  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into, View,
 )]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 #[repr(transparent)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(transparent))]
-pub struct TradeId(i64);
-
-impl TradeId {
-  /// Creates a `TradeId`.
-  #[inline]
-  pub const fn new(value: i64) -> Self {
-    Self(value)
-  }
-
-  /// Returns the raw integer trade ID.
-  #[inline]
-  pub const fn get(self) -> i64 {
-    self.0
-  }
-}
+pub struct TradeId(
+  /// The raw integer trade ID.
+  #[view(rename = value, get(rename = get))]
+  i64,
+);
 
 /// Lighter L2 chain ID included in Poseidon2 transaction hash preimages.
 ///
 /// Note that Lighter testnet and Lighter on Robinhood Chain testnet both use chain ID `300`;
 /// distinguish environments by pairing `ChainId` with the target endpoint URL.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Display, From, Into)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Display, From, Into, View)]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 #[repr(transparent)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(transparent))]
-pub struct ChainId(u32);
+pub struct ChainId(
+  /// The raw `u32` chain ID.
+  #[view(rename = value, get(rename = get))]
+  u32,
+);
 
 impl ChainId {
   /// Lighter Ethereum mainnet (`304`).
@@ -438,16 +368,4 @@ impl ChainId {
 
   /// Lighter on Robinhood Chain testnet (`300`).
   pub const ROBINHOOD_TESTNET: Self = Self(300);
-
-  /// Creates a `ChainId`.
-  #[inline]
-  pub const fn new(value: u32) -> Self {
-    Self(value)
-  }
-
-  /// Returns the raw `u32` chain ID.
-  #[inline]
-  pub const fn get(self) -> u32 {
-    self.0
-  }
 }
