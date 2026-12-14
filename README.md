@@ -1,19 +1,21 @@
 <div align="center">
+
 <h1>lightercurl</h1>
+
+[![GitHub][github-badge]][github-url]
+[![Crates.io][crates-badge]][crates-url]
+[![Docs.rs][docs-badge]][docs-url]
+[![CI][ci-badge]][ci-url]
+[![Coverage][codecov-badge]][codecov-url]
+[![License][license-badge]](#license)
+
+**A Sans-I/O Lighter API client family for Rust.**
+
+Pure wire data models, transport-blind protocol & signing cores, pluggable HTTP/WebSocket drivers, and a CLI for Lighter's ZK rollup CLOB on Ethereum.
+
 </div>
-<div align="center">
 
-A Sans-I/O **Lighter API** client family for Rust — pure wire data models, transport-blind protocol & signing cores, pluggable HTTP/WebSocket drivers, and a CLI for Lighter's ZK rollup CLOB on Ethereum.
-
-[<img alt="github" src="https://img.shields.io/badge/github-tidesift/lightercurl-8da0cb?style=for-the-badge&logo=Github" height="22">][Github-url]
-[<img alt="Build" src="https://img.shields.io/github/actions/workflow/status/tidesift/lightercurl/ci.yml?logo=Github-Actions&style=for-the-badge" height="22">][CI-url]
-[<img alt="codecov" src="https://img.shields.io/codecov/c/gh/tidesift/lightercurl?style=for-the-badge&logo=codecov" height="22">][codecov-url]
-
-[<img alt="docs.rs" src="https://img.shields.io/badge/docs.rs-lightercurl-66c2a5?style=for-the-badge&labelColor=555555&logo=docs.rs" height="20">][doc-url]
-[<img alt="crates.io" src="https://img.shields.io/crates/v/lightercurl?style=for-the-badge&logo=rust" height="22">][crates-url]
-<img alt="license" src="https://img.shields.io/badge/License-Apache%202.0/MIT-blue.svg?style=for-the-badge" height="22">
-
-</div>
+---
 
 ## Introduction
 
@@ -57,8 +59,15 @@ Copyright (c) 2026 TideSift Authors.
 [`lightercurl`]: https://crates.io/crates/lightercurl
 [`lightercurl-proto`]: https://crates.io/crates/lightercurl-proto
 [`lightercurl-types`]: https://crates.io/crates/lightercurl-types
-[Github-url]: https://github.com/tidesift/lightercurl/
-[CI-url]: https://github.com/tidesift/lightercurl/actions/workflows/ci.yml
-[codecov-url]: https://app.codecov.io/gh/tidesift/lightercurl/
-[doc-url]: https://docs.rs/lightercurl
+[github-badge]: https://img.shields.io/badge/github-tidesift%2Flightercurl-312E81?style=flat-square&logo=github&logoColor=A5B4FC&labelColor=0E0E17
+[crates-badge]: https://img.shields.io/crates/v/lightercurl?style=flat-square&logo=rust&logoColor=A5B4FC&label=crates.io&labelColor=0E0E17&color=4F46E5
+[docs-badge]: https://img.shields.io/docsrs/lightercurl?style=flat-square&logo=docsdotrs&logoColor=A5B4FC&label=docs.rs&labelColor=0E0E17&color=4338CA
+[ci-badge]: https://img.shields.io/github/actions/workflow/status/tidesift/lightercurl/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=A5B4FC&label=ci&labelColor=0E0E17
+[codecov-badge]: https://img.shields.io/codecov/c/github/tidesift/lightercurl?style=flat-square&logo=codecov&logoColor=818CF8&label=coverage&labelColor=0E0E17
+[license-badge]: https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-2E2A4A?style=flat-square&labelColor=0E0E17
+
+[github-url]: https://github.com/tidesift/lightercurl
 [crates-url]: https://crates.io/crates/lightercurl
+[docs-url]: https://docs.rs/lightercurl
+[ci-url]: https://github.com/tidesift/lightercurl/actions/workflows/ci.yml
+[codecov-url]: https://app.codecov.io/gh/tidesift/lightercurl
