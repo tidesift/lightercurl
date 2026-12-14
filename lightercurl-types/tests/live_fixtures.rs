@@ -193,7 +193,7 @@ fn rest_account_and_tx_live_fixtures() {
   let tx: EnrichedTx = decode(include_str!("fixtures/tx_by_hash.json"));
   assert_eq!(tx.code(), Some(ErrorCode::OK));
   assert_eq!(tx.tx_type(), TxType::InternalClaimOrder);
-  assert_eq!(tx.status(), TxStatus::Executed);
+  assert_eq!(tx.status(), TxStatus::PendingFinalState);
   assert!(tx.nonce().is_nil());
   assert!(tx.api_key_index().is_nil());
 
@@ -537,6 +537,10 @@ fn strict_serde_rejects_unknown_fields_and_tx_types() {
       .is_err()
   );
   assert!(serde_json::from_str::<WsRequest>(r#"{"type":"ping","extra":1}"#).is_err());
+  assert!(serde_json::from_str::<WsRequest>(r#"{"type":"pong","extra":1}"#).is_err());
+  assert!(serde_json::from_str::<WsMessage>(r#"{"type":"ping","extra":1}"#).is_err());
+  assert!(serde_json::from_str::<WsMessage>(r#"{"type":"pong","extra":1}"#).is_err());
+  assert!(serde_json::from_str::<WsMessage>(r#"{"type":"authenticated","extra":1}"#).is_err());
   assert!(serde_json::from_str::<TxType>("200").is_err());
 }
 
@@ -545,6 +549,10 @@ fn strict_serde_rejects_unknown_fields_and_tx_types() {
 fn non_strict_serde_tolerates_unknown_fields_and_tx_types() {
   let status: Status = decode(r#"{"status":200,"network_id":1,"timestamp":1,"extra":true}"#);
   assert_eq!(status.status(), 200);
+  let req: WsRequest = decode(r#"{"type":"ping","extra":1}"#);
+  assert!(req.is_ping());
+  let msg: WsMessage = decode(r#"{"type":"pong","extra":1}"#);
+  assert!(msg.is_pong());
   let tx_type: TxType = decode("200");
   assert_eq!(tx_type, TxType::Unknown(200));
 }

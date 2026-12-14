@@ -1060,15 +1060,16 @@ mod serde_impls {
 
   #[derive(Serialize, Deserialize)]
   #[serde(tag = "type")]
+  #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
   enum TypedWsMessage {
     #[serde(rename = "connected")]
     Connected(WsConnected),
     #[serde(rename = "authenticated")]
-    Authenticated,
+    Authenticated {},
     #[serde(rename = "ping")]
-    Ping,
+    Ping {},
     #[serde(rename = "pong")]
-    Pong,
+    Pong {},
     #[serde(rename = "shutdown")]
     Shutdown(WsShutdown),
     #[serde(rename = "subscribed/order_book")]
@@ -1178,9 +1179,9 @@ mod serde_impls {
         other => {
           let typed = match other {
             Self::Connected(v) => TypedWsMessage::Connected(v.clone()),
-            Self::Authenticated => TypedWsMessage::Authenticated,
-            Self::Ping => TypedWsMessage::Ping,
-            Self::Pong => TypedWsMessage::Pong,
+            Self::Authenticated => TypedWsMessage::Authenticated {},
+            Self::Ping => TypedWsMessage::Ping {},
+            Self::Pong => TypedWsMessage::Pong {},
             Self::Shutdown(v) => TypedWsMessage::Shutdown(*v),
             Self::Error(_) => unreachable!(),
             Self::SubscribedOrderBook(v) => TypedWsMessage::SubscribedOrderBook(v.clone()),
@@ -1261,9 +1262,9 @@ mod serde_impls {
         WsMessageWire::Error(err) => Ok(Self::Error(err)),
         WsMessageWire::Typed(typed) => Ok(match typed {
           TypedWsMessage::Connected(v) => Self::Connected(v),
-          TypedWsMessage::Authenticated => Self::Authenticated,
-          TypedWsMessage::Ping => Self::Ping,
-          TypedWsMessage::Pong => Self::Pong,
+          TypedWsMessage::Authenticated {} => Self::Authenticated,
+          TypedWsMessage::Ping {} => Self::Ping,
+          TypedWsMessage::Pong {} => Self::Pong,
           TypedWsMessage::Shutdown(v) => Self::Shutdown(v),
           TypedWsMessage::SubscribedOrderBook(v) => Self::SubscribedOrderBook(v),
           TypedWsMessage::UpdateOrderBook(v) => Self::UpdateOrderBook(v),

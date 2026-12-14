@@ -229,9 +229,9 @@ mod serde_impls {
     #[serde(rename = "auth")]
     Auth { auth: String },
     #[serde(rename = "ping")]
-    Ping,
+    Ping {},
     #[serde(rename = "pong")]
-    Pong,
+    Pong {},
     #[serde(rename = "jsonapi/sendtx")]
     SendTx { data: WsSendTxData },
     #[serde(rename = "jsonapi/sendtxbatch")]
@@ -292,8 +292,8 @@ mod serde_impls {
           market_ids,
         }),
         WsRequestWire::Auth { auth } => Self::Auth(AuthRequest { auth }),
-        WsRequestWire::Ping => Self::Ping,
-        WsRequestWire::Pong => Self::Pong,
+        WsRequestWire::Ping {} => Self::Ping,
+        WsRequestWire::Pong {} => Self::Pong,
         WsRequestWire::SendTx { data } => Self::SendTx(data),
         WsRequestWire::SendTxBatch { data } => Self::SendTxBatch(data),
       })
