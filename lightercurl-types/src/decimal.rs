@@ -6,6 +6,7 @@ use core::{
 
 #[cfg(any(feature = "std", feature = "alloc"))]
 use smol_str::SmolStr;
+use vitrina::View;
 
 use crate::error::ParseDecimalError;
 
@@ -13,7 +14,8 @@ use crate::error::ParseDecimalError;
 ///
 /// Wraps `rust_decimal::Decimal` so callers remain independent of the underlying decimal
 /// implementation while preserving trailing fractional zeros for lossless wire round-trips.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, View)]
+#[view(skip, view = copy)]
 #[repr(transparent)]
 pub struct Decimal(rust_decimal::Decimal);
 

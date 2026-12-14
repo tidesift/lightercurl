@@ -1,9 +1,9 @@
 //! Error types for parsing, identifier validation, and Lighter API error payloads.
 
 use derive_more::Into;
-
 #[cfg(any(feature = "std", feature = "alloc"))]
 use smol_str::SmolStr;
+use vitrina::View;
 
 #[cfg(any(feature = "std", feature = "alloc"))]
 use crate::enums::ErrorCode;
@@ -14,24 +14,12 @@ use crate::enums::ErrorCode;
 pub struct ParseDecimalError(pub(crate) rust_decimal::Error);
 
 /// Error returned when parsing a Lighter protocol enum from a string or integer fails.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, thiserror::Error)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, thiserror::Error, View)]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 #[error("invalid `{type_name}` value")]
 pub struct ParseEnumError {
+  /// The Rust type name that failed to parse.
   type_name: &'static str,
-}
-
-impl ParseEnumError {
-  /// Creates a new `ParseEnumError` naming the target enum type.
-  #[inline]
-  pub const fn new(type_name: &'static str) -> Self {
-    Self { type_name }
-  }
-
-  /// Returns the Rust type name that failed to parse.
-  #[inline]
-  pub const fn type_name(&self) -> &'static str {
-    self.type_name
-  }
 }
 
 /// Error returned when an [`ApiKeyIndex`](crate::ids::ApiKeyIndex) is outside `0..=254`.
@@ -67,36 +55,16 @@ pub struct InvalidBaseAmountError(pub(crate) i64);
 /// Application-level error payload returned by Lighter REST or WebSocket endpoints.
 #[cfg(any(feature = "std", feature = "alloc"))]
 #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
-#[derive(Debug, Clone, PartialEq, Eq, Hash, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, thiserror::Error, View)]
+#[view(new(attrs(inline)), get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 #[error("Lighter API error {code}: {message}")]
 pub struct ApiError {
+  /// The Lighter numeric error code.
   code: ErrorCode,
+  /// The human-readable error message from the server.
+  #[view(new(into), get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   message: SmolStr,
-}
-
-#[cfg(any(feature = "std", feature = "alloc"))]
-impl ApiError {
-  /// Creates a new `ApiError` from a numeric error code and message.
-  #[inline]
-  pub fn new(code: ErrorCode, message: impl Into<SmolStr>) -> Self {
-    Self {
-      code,
-      message: message.into(),
-    }
-  }
-
-  /// Returns the Lighter numeric error code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the human-readable error message from the server.
-  #[inline]
-  pub fn message(&self) -> &str {
-    self.message.as_str()
-  }
 }

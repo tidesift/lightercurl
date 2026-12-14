@@ -3,6 +3,7 @@ use std::{collections::BTreeMap, string::String, vec::Vec};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
+use vitrina::View;
 
 use crate::{
   Decimal,
@@ -16,12 +17,23 @@ use crate::{
 };
 
 /// Request body fields for `POST /api/v1/sendTx`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct ReqSendTx {
+  /// The transaction type.
   tx_type: TxType,
+  /// The JSON-encoded signed transaction payload.
+  #[view(new(into))]
   tx_info: String,
+  /// The optional price-protection flag.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
@@ -29,397 +41,167 @@ pub struct ReqSendTx {
   price_protection: Option<bool>,
 }
 
-impl ReqSendTx {
-  /// Creates a new `sendTx` request from a signed transaction type and JSON-encoded `tx_info`.
-  #[inline]
-  pub fn new(tx_type: TxType, tx_info: impl Into<String>) -> Self {
-    Self {
-      tx_type,
-      tx_info: tx_info.into(),
-      price_protection: None,
-    }
-  }
-
-  /// Configures the optional `price_protection` flag.
-  #[must_use]
-  #[inline]
-  pub const fn with_price_protection(mut self, enabled: bool) -> Self {
-    self.price_protection = Some(enabled);
-    self
-  }
-
-  /// Returns the transaction type.
-  #[inline]
-  pub const fn tx_type(&self) -> TxType {
-    self.tx_type
-  }
-
-  /// Returns the JSON-encoded signed transaction payload.
-  #[inline]
-  pub fn tx_info(&self) -> &str {
-    self.tx_info.as_str()
-  }
-
-  /// Returns the optional price-protection flag.
-  #[inline]
-  pub const fn price_protection(&self) -> Option<bool> {
-    self.price_protection
-  }
-}
-
 /// Request body fields for `POST /api/v1/sendTxBatch` (up to 50 transactions).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct ReqSendTxBatch {
+  /// The JSON-encoded transaction types array string.
+  #[view(new(into))]
   tx_types: String,
+  /// The JSON-encoded transaction infos array string.
+  #[view(new(into))]
   tx_infos: String,
-}
-
-impl ReqSendTxBatch {
-  /// Creates a new `sendTxBatch` request from JSON-encoded `tx_types` and `tx_infos` arrays.
-  #[inline]
-  pub fn new(tx_types: impl Into<String>, tx_infos: impl Into<String>) -> Self {
-    Self {
-      tx_types: tx_types.into(),
-      tx_infos: tx_infos.into(),
-    }
-  }
-
-  /// Returns the JSON-encoded transaction types array string.
-  #[inline]
-  pub fn tx_types(&self) -> &str {
-    self.tx_types.as_str()
-  }
-
-  /// Returns the JSON-encoded transaction infos array string.
-  #[inline]
-  pub fn tx_infos(&self) -> &str {
-    self.tx_infos.as_str()
-  }
 }
 
 /// Sequencer acceptance response returned by `POST /api/v1/sendTx`.
 ///
 /// A `code == 200` response indicates acceptance into the sequencer pool, not final execution.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct RespSendTx {
+  /// The response status code (`200` on acceptance).
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// The L2 transaction hash.
+  #[view(get(const = false))]
   tx_hash: SmolStr,
+  /// The predicted execution timestamp in Unix milliseconds.
   predicted_execution_time_ms: i64,
+  /// Remaining volume quota, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   volume_quota_remaining: Option<i64>,
+  /// Remaining `sendTx` quota in the current window, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   remaining_send_tx: Option<i64>,
-}
-
-impl RespSendTx {
-  /// Returns the response status code (`200` on acceptance).
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the optional response message.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-
-  /// Returns the L2 transaction hash.
-  #[inline]
-  pub fn tx_hash(&self) -> &str {
-    self.tx_hash.as_str()
-  }
-
-  /// Returns the predicted execution timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn predicted_execution_time_ms(&self) -> i64 {
-    self.predicted_execution_time_ms
-  }
-
-  /// Returns remaining volume quota, if reported.
-  #[inline]
-  pub const fn volume_quota_remaining(&self) -> Option<i64> {
-    self.volume_quota_remaining
-  }
-
-  /// Returns remaining `sendTx` quota in the current window, if reported.
-  #[inline]
-  pub const fn remaining_send_tx(&self) -> Option<i64> {
-    self.remaining_send_tx
-  }
 }
 
 /// Sequencer acceptance response returned by `POST /api/v1/sendTxBatch`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct RespSendTxBatch {
+  /// The response status code (`200` on acceptance).
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// The L2 transaction hashes in batch submission order.
   tx_hash: Vec<SmolStr>,
+  /// The predicted execution timestamp in Unix milliseconds.
   predicted_execution_time_ms: i64,
+  /// Remaining volume quota, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   volume_quota_remaining: Option<i64>,
+  /// Remaining `sendTx` quota in the current window, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   remaining_send_tx: Option<i64>,
 }
 
-impl RespSendTxBatch {
-  /// Returns the response status code (`200` on acceptance).
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the optional response message.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-
-  /// Returns the L2 transaction hashes in batch submission order.
-  #[inline]
-  pub fn tx_hash(&self) -> &[SmolStr] {
-    &self.tx_hash
-  }
-
-  /// Returns the predicted execution timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn predicted_execution_time_ms(&self) -> i64 {
-    self.predicted_execution_time_ms
-  }
-
-  /// Returns remaining volume quota, if reported.
-  #[inline]
-  pub const fn volume_quota_remaining(&self) -> Option<i64> {
-    self.volume_quota_remaining
-  }
-
-  /// Returns remaining `sendTx` quota, if reported.
-  #[inline]
-  pub const fn remaining_send_tx(&self) -> Option<i64> {
-    self.remaining_send_tx
-  }
-}
-
 /// Transaction hash wrapper returned by endpoints such as `POST /api/v1/fastwithdraw`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct TxHash {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// The transaction hash.
+  #[view(get(const = false))]
   tx_hash: SmolStr,
-}
-
-impl TxHash {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the transaction hash.
-  #[inline]
-  pub fn tx_hash(&self) -> &str {
-    self.tx_hash.as_str()
-  }
-
-  /// Returns the optional `message` string.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
 }
 
 /// Executed or pending L2 transaction record (`GET /api/v1/tx`, `GET /api/v1/txFromL1TxHash`,
 /// and `account_tx` WebSocket updates).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct EnrichedTx {
+  /// The REST envelope status code (`None` inside WebSocket `account_tx` frames).
   #[cfg_attr(feature = "serde", serde(default))]
   code: Option<ErrorCode>,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// The L2 transaction hash.
+  #[view(get(const = false))]
   hash: SmolStr,
+  /// The transaction type discriminant.
   #[cfg_attr(feature = "serde", serde(rename = "type"))]
   tx_type: TxType,
+  /// The JSON-encoded transaction info string (`Sig` and `L1Sig` are stripped by the server).
   info: String,
+  /// The JSON-encoded execution event info string.
   event_info: String,
+  /// The transaction execution status (`Failed`, `Pending`, `Executed`, `PendingFinalState`).
   status: TxStatus,
+  /// The index within the block.
   transaction_index: i64,
+  /// The owning L1 address string.
+  #[view(get(const = false))]
   l1_address: SmolStr,
+  /// The owning account index.
   account_index: AccountIndex,
+  /// The transaction nonce (`Nonce::NIL` = `-1` on sequencer internal txs).
   nonce: Nonce,
+  /// The expiration timestamp in Unix milliseconds.
   expire_at: i64,
+  /// The L2 block height.
   block_height: BlockHeight,
+  /// The queue timestamp in Unix milliseconds.
   queued_at: i64,
+  /// The execution timestamp in Unix milliseconds.
   executed_at: i64,
+  /// The global sequencer index.
   sequence_index: i64,
+  /// The parent transaction hash, if any.
+  #[view(get(const = false))]
   parent_hash: SmolStr,
+  /// The signing API key index (`ApiKeyIndex::NIL` = `255` on internal txs).
   api_key_index: ApiKeyIndex,
+  /// The execution timestamp in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   transaction_time: Option<i64>,
+  /// The L1 commitment timestamp (`0` if uncommitted).
   #[cfg_attr(feature = "serde", serde(default))]
   committed_at: Option<i64>,
+  /// The L1 verification timestamp (`0` if unverified).
   #[cfg_attr(feature = "serde", serde(default))]
   verified_at: Option<i64>,
-}
-
-impl EnrichedTx {
-  /// Returns the REST envelope status code (`None` inside WebSocket `account_tx` frames).
-  #[inline]
-  pub const fn code(&self) -> Option<ErrorCode> {
-    self.code
-  }
-
-  /// Returns the L2 transaction hash.
-  #[inline]
-  pub fn hash(&self) -> &str {
-    self.hash.as_str()
-  }
-
-  /// Returns the transaction type discriminant.
-  #[inline]
-  pub const fn tx_type(&self) -> TxType {
-    self.tx_type
-  }
-
-  /// Returns the JSON-encoded transaction info string (`Sig` and `L1Sig` are stripped by the server).
-  #[inline]
-  pub fn info(&self) -> &str {
-    self.info.as_str()
-  }
-
-  /// Returns the JSON-encoded execution event info string.
-  #[inline]
-  pub fn event_info(&self) -> &str {
-    self.event_info.as_str()
-  }
-
-  /// Returns the transaction execution status (`Failed`, `Pending`, `Executed`, `PendingFinalState`).
-  #[inline]
-  pub const fn status(&self) -> TxStatus {
-    self.status
-  }
-
-  /// Returns the index within the block.
-  #[inline]
-  pub const fn transaction_index(&self) -> i64 {
-    self.transaction_index
-  }
-
-  /// Returns the owning L1 address string.
-  #[inline]
-  pub fn l1_address(&self) -> &str {
-    self.l1_address.as_str()
-  }
-
-  /// Returns the owning account index.
-  #[inline]
-  pub const fn account_index(&self) -> AccountIndex {
-    self.account_index
-  }
-
-  /// Returns the transaction nonce (`Nonce::NIL` = `-1` on sequencer internal txs).
-  #[inline]
-  pub const fn nonce(&self) -> Nonce {
-    self.nonce
-  }
-
-  /// Returns the expiration timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn expire_at(&self) -> i64 {
-    self.expire_at
-  }
-
-  /// Returns the L2 block height.
-  #[inline]
-  pub const fn block_height(&self) -> BlockHeight {
-    self.block_height
-  }
-
-  /// Returns the queue timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn queued_at(&self) -> i64 {
-    self.queued_at
-  }
-
-  /// Returns the execution timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn executed_at(&self) -> i64 {
-    self.executed_at
-  }
-
-  /// Returns the global sequencer index.
-  #[inline]
-  pub const fn sequence_index(&self) -> i64 {
-    self.sequence_index
-  }
-
-  /// Returns the parent transaction hash, if any.
-  #[inline]
-  pub fn parent_hash(&self) -> &str {
-    self.parent_hash.as_str()
-  }
-
-  /// Returns the signing API key index (`ApiKeyIndex::NIL` = `255` on internal txs).
-  #[inline]
-  pub const fn api_key_index(&self) -> ApiKeyIndex {
-    self.api_key_index
-  }
-
-  /// Returns the execution timestamp in Unix microseconds, if present.
-  #[inline]
-  pub const fn transaction_time(&self) -> Option<i64> {
-    self.transaction_time
-  }
-
-  /// Returns the L1 commitment timestamp (`0` if uncommitted).
-  #[inline]
-  pub const fn committed_at(&self) -> Option<i64> {
-    self.committed_at
-  }
-
-  /// Returns the L1 verification timestamp (`0` if unverified).
-  #[inline]
-  pub const fn verified_at(&self) -> Option<i64> {
-    self.verified_at
-  }
-
-  /// Returns the optional `message` string.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
 }
 
 /// Optional key-value attribute map attached to signed L2 transactions (`L2TxAttributes`).
 ///
 /// Up to 4 non-nil attributes from [`L2TxAttributeType`] (`1..=9`) may be present. Keys serialize as
 /// base-10 string integers matching Go's `map[uint8]int64` JSON encoding.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(skip)]
 #[repr(transparent)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(transparent))]
@@ -464,28 +246,46 @@ impl L2TxAttributes {
 }
 
 /// Signed `L2CreateOrder` (`tx_type = 14`) JSON wire payload (`tx_info`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct CreateOrderTxInfo {
+  /// The account index.
   account_index: AccountIndex,
+  /// The API key index.
   api_key_index: ApiKeyIndex,
+  /// The market index.
   market_index: MarketId,
+  /// The client order index.
   client_order_index: ClientOrderIndex,
+  /// The integer scaled base amount.
   base_amount: i64,
+  /// The integer scaled price.
   price: u32,
+  #[view(skip)]
   is_ask: u8,
+  /// The numeric order type code (`0..=6`).
   #[cfg_attr(feature = "serde", serde(rename = "Type"))]
   order_type: u8,
+  /// The numeric time-in-force code (`0..=2`).
   time_in_force: u8,
+  #[view(skip)]
   reduce_only: u8,
+  /// The integer scaled trigger price (`0` if unused).
   trigger_price: u32,
+  /// The order expiry in Unix milliseconds (`0` for IOC/market).
   order_expiry: i64,
+  /// The transaction expiration timestamp in Unix milliseconds.
   expired_at: i64,
+  /// The transaction nonce.
   nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   sig: SmolStr,
+  /// Optional L2 transaction attributes.
   #[cfg_attr(
     feature = "serde",
     serde(
@@ -498,58 +298,10 @@ pub struct CreateOrderTxInfo {
 }
 
 impl CreateOrderTxInfo {
-  /// Returns the account index.
-  #[inline]
-  pub const fn account_index(&self) -> AccountIndex {
-    self.account_index
-  }
-
-  /// Returns the API key index.
-  #[inline]
-  pub const fn api_key_index(&self) -> ApiKeyIndex {
-    self.api_key_index
-  }
-
-  /// Returns the market index.
-  #[inline]
-  pub const fn market_index(&self) -> MarketId {
-    self.market_index
-  }
-
-  /// Returns the client order index.
-  #[inline]
-  pub const fn client_order_index(&self) -> ClientOrderIndex {
-    self.client_order_index
-  }
-
-  /// Returns the integer scaled base amount.
-  #[inline]
-  pub const fn base_amount(&self) -> i64 {
-    self.base_amount
-  }
-
-  /// Returns the integer scaled price.
-  #[inline]
-  pub const fn price(&self) -> u32 {
-    self.price
-  }
-
   /// Returns `true` if `is_ask == 1`.
   #[inline]
   pub const fn is_ask(&self) -> bool {
     self.is_ask != 0
-  }
-
-  /// Returns the numeric order type code (`0..=6`).
-  #[inline]
-  pub const fn order_type(&self) -> u8 {
-    self.order_type
-  }
-
-  /// Returns the numeric time-in-force code (`0..=2`).
-  #[inline]
-  pub const fn time_in_force(&self) -> u8 {
-    self.time_in_force
   }
 
   /// Returns `true` if `reduce_only == 1`.
@@ -557,58 +309,32 @@ impl CreateOrderTxInfo {
   pub const fn reduce_only(&self) -> bool {
     self.reduce_only != 0
   }
-
-  /// Returns the integer scaled trigger price (`0` if unused).
-  #[inline]
-  pub const fn trigger_price(&self) -> u32 {
-    self.trigger_price
-  }
-
-  /// Returns the order expiry in Unix milliseconds (`0` for IOC/market).
-  #[inline]
-  pub const fn order_expiry(&self) -> i64 {
-    self.order_expiry
-  }
-
-  /// Returns the transaction expiration timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn expired_at(&self) -> i64 {
-    self.expired_at
-  }
-
-  /// Returns the transaction nonce.
-  #[inline]
-  pub const fn nonce(&self) -> Nonce {
-    self.nonce
-  }
-
-  /// Returns the base64-encoded signature string.
-  #[inline]
-  pub fn sig(&self) -> &str {
-    self.sig.as_str()
-  }
-
-  /// Returns optional L2 transaction attributes.
-  #[inline]
-  pub const fn attributes(&self) -> &L2TxAttributes {
-    &self.attributes
-  }
 }
 
 /// Signed `L2CancelOrder` (`tx_type = 15`) JSON wire payload (`tx_info`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct CancelOrderTxInfo {
+  /// The account index.
   account_index: AccountIndex,
+  /// The API key index.
   api_key_index: ApiKeyIndex,
+  /// The market index.
   market_index: MarketId,
+  /// The order index or client order index to cancel.
   index: OrderIndex,
+  /// The transaction expiration timestamp in Unix milliseconds.
   expired_at: i64,
+  /// The transaction nonce.
   nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   sig: SmolStr,
+  /// Optional L2 transaction attributes.
   #[cfg_attr(
     feature = "serde",
     serde(
@@ -620,70 +346,30 @@ pub struct CancelOrderTxInfo {
   attributes: L2TxAttributes,
 }
 
-impl CancelOrderTxInfo {
-  /// Returns the account index.
-  #[inline]
-  pub const fn account_index(&self) -> AccountIndex {
-    self.account_index
-  }
-
-  /// Returns the API key index.
-  #[inline]
-  pub const fn api_key_index(&self) -> ApiKeyIndex {
-    self.api_key_index
-  }
-
-  /// Returns the market index.
-  #[inline]
-  pub const fn market_index(&self) -> MarketId {
-    self.market_index
-  }
-
-  /// Returns the order index or client order index to cancel.
-  #[inline]
-  pub const fn index(&self) -> OrderIndex {
-    self.index
-  }
-
-  /// Returns the transaction expiration timestamp in Unix milliseconds.
-  #[inline]
-  pub const fn expired_at(&self) -> i64 {
-    self.expired_at
-  }
-
-  /// Returns the transaction nonce.
-  #[inline]
-  pub const fn nonce(&self) -> Nonce {
-    self.nonce
-  }
-
-  /// Returns the base64-encoded signature string.
-  #[inline]
-  pub fn sig(&self) -> &str {
-    self.sig.as_str()
-  }
-
-  /// Returns optional L2 transaction attributes.
-  #[inline]
-  pub const fn attributes(&self) -> &L2TxAttributes {
-    &self.attributes
-  }
-}
-
 /// Signed `L2CancelAllOrders` (`tx_type = 16`) JSON wire payload (`tx_info`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct CancelAllOrdersTxInfo {
+  /// The account index.
   account_index: AccountIndex,
+  /// The API key index.
   api_key_index: ApiKeyIndex,
+  /// The cancel-all scheduling mode.
   time_in_force: CancelAllTimeInForce,
+  /// The scheduled cancel timestamp in Unix milliseconds (`0` for immediate/abort).
   time: i64,
+  /// The transaction expiration timestamp in Unix milliseconds.
   expired_at: i64,
+  /// The transaction nonce.
   nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   sig: SmolStr,
+  /// Optional L2 transaction attributes.
   #[cfg_attr(
     feature = "serde",
     serde(
@@ -695,73 +381,36 @@ pub struct CancelAllOrdersTxInfo {
   attributes: L2TxAttributes,
 }
 
-impl CancelAllOrdersTxInfo {
-  /// Returns the account index.
-  #[inline]
-  pub const fn account_index(&self) -> AccountIndex {
-    self.account_index
-  }
-
-  /// Returns the cancel-all scheduling mode.
-  #[inline]
-  pub const fn time_in_force(&self) -> CancelAllTimeInForce {
-    self.time_in_force
-  }
-
-  /// Returns the scheduled cancel timestamp in Unix milliseconds (`0` for immediate/abort).
-  #[inline]
-  pub const fn time(&self) -> i64 {
-    self.time
-  }
-
-  /// Returns the transaction nonce.
-  #[inline]
-  pub const fn nonce(&self) -> Nonce {
-    self.nonce
-  }
-
-  /// Returns the `api_key_index` field (`api key index`).
-  #[inline]
-  pub const fn api_key_index(&self) -> ApiKeyIndex {
-    self.api_key_index
-  }
-
-  /// Returns the `expired_at` field (`expired at`).
-  #[inline]
-  pub const fn expired_at(&self) -> i64 {
-    self.expired_at
-  }
-
-  /// Returns the `sig` string.
-  #[inline]
-  pub fn sig(&self) -> &str {
-    self.sig.as_str()
-  }
-
-  /// Returns the `attributes` value.
-  #[inline]
-  pub const fn attributes(&self) -> &L2TxAttributes {
-    &self.attributes
-  }
-}
-
 /// Signed `L2ModifyOrder` (`tx_type = 17`) JSON wire payload (`tx_info`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct ModifyOrderTxInfo {
+  /// The account index.
   account_index: AccountIndex,
+  /// The API key index.
   api_key_index: ApiKeyIndex,
+  /// The market index.
   market_index: MarketId,
+  /// The target order index.
   index: OrderIndex,
+  /// The new scaled base amount.
   base_amount: i64,
+  /// The new scaled price.
   price: u32,
+  /// The new scaled trigger price.
   trigger_price: u32,
+  /// The transaction expiration timestamp in Unix milliseconds.
   expired_at: i64,
+  /// The transaction nonce.
   nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   sig: SmolStr,
+  /// Optional L2 transaction attributes.
   #[cfg_attr(
     feature = "serde",
     serde(
@@ -773,134 +422,41 @@ pub struct ModifyOrderTxInfo {
   attributes: L2TxAttributes,
 }
 
-impl ModifyOrderTxInfo {
-  /// Returns the market index.
-  #[inline]
-  pub const fn market_index(&self) -> MarketId {
-    self.market_index
-  }
-
-  /// Returns the target order index.
-  #[inline]
-  pub const fn index(&self) -> OrderIndex {
-    self.index
-  }
-
-  /// Returns the new scaled base amount.
-  #[inline]
-  pub const fn base_amount(&self) -> i64 {
-    self.base_amount
-  }
-
-  /// Returns the new scaled price.
-  #[inline]
-  pub const fn price(&self) -> u32 {
-    self.price
-  }
-
-  /// Returns the new scaled trigger price.
-  #[inline]
-  pub const fn trigger_price(&self) -> u32 {
-    self.trigger_price
-  }
-
-  /// Returns the `account_index` field (`account index`).
-  #[inline]
-  pub const fn account_index(&self) -> AccountIndex {
-    self.account_index
-  }
-
-  /// Returns the `api_key_index` field (`api key index`).
-  #[inline]
-  pub const fn api_key_index(&self) -> ApiKeyIndex {
-    self.api_key_index
-  }
-
-  /// Returns the `expired_at` field (`expired at`).
-  #[inline]
-  pub const fn expired_at(&self) -> i64 {
-    self.expired_at
-  }
-
-  /// Returns the `nonce` field (`nonce`).
-  #[inline]
-  pub const fn nonce(&self) -> Nonce {
-    self.nonce
-  }
-
-  /// Returns the `sig` string.
-  #[inline]
-  pub fn sig(&self) -> &str {
-    self.sig.as_str()
-  }
-
-  /// Returns the `attributes` value.
-  #[inline]
-  pub const fn attributes(&self) -> &L2TxAttributes {
-    &self.attributes
-  }
-}
-
 /// Inner order entry inside [`CreateGroupedOrdersTxInfo`].
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct GroupedOrderLeg {
+  /// The market index.
   market_index: MarketId,
+  /// The client order index.
   client_order_index: ClientOrderIndex,
+  /// The scaled base amount.
   base_amount: i64,
+  /// The scaled price.
   price: u32,
+  #[view(skip)]
   is_ask: u8,
+  /// The numeric order type code.
   #[cfg_attr(feature = "serde", serde(rename = "Type"))]
   order_type: u8,
+  /// The numeric time-in-force code.
   time_in_force: u8,
+  #[view(skip)]
   reduce_only: u8,
+  /// The scaled trigger price.
   trigger_price: u32,
+  /// The order expiry in Unix milliseconds.
   order_expiry: i64,
 }
 
 impl GroupedOrderLeg {
-  /// Returns the market index.
-  #[inline]
-  pub const fn market_index(&self) -> MarketId {
-    self.market_index
-  }
-
-  /// Returns the scaled base amount.
-  #[inline]
-  pub const fn base_amount(&self) -> i64 {
-    self.base_amount
-  }
-
-  /// Returns the scaled price.
-  #[inline]
-  pub const fn price(&self) -> u32 {
-    self.price
-  }
-
-  /// Returns the `client_order_index` field (`client order index`).
-  #[inline]
-  pub const fn client_order_index(&self) -> ClientOrderIndex {
-    self.client_order_index
-  }
-
   /// Returns `true` if `is_ask` is non-zero.
   #[inline]
   pub const fn is_ask(&self) -> bool {
     self.is_ask != 0
-  }
-
-  /// Returns the `order_type` field (`order type`).
-  #[inline]
-  pub const fn order_type(&self) -> u8 {
-    self.order_type
-  }
-
-  /// Returns the `time_in_force` field (`time in force`).
-  #[inline]
-  pub const fn time_in_force(&self) -> u8 {
-    self.time_in_force
   }
 
   /// Returns `true` if `reduce_only` is non-zero.
@@ -908,34 +464,32 @@ impl GroupedOrderLeg {
   pub const fn reduce_only(&self) -> bool {
     self.reduce_only != 0
   }
-
-  /// Returns the `trigger_price` field (`trigger price`).
-  #[inline]
-  pub const fn trigger_price(&self) -> u32 {
-    self.trigger_price
-  }
-
-  /// Returns the `order_expiry` field (`order expiry`).
-  #[inline]
-  pub const fn order_expiry(&self) -> i64 {
-    self.order_expiry
-  }
 }
 
 /// Signed `L2CreateGroupedOrders` (`tx_type = 28`) JSON wire payload (`tx_info`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct CreateGroupedOrdersTxInfo {
+  /// The account index.
   account_index: AccountIndex,
+  /// The API key index.
   api_key_index: ApiKeyIndex,
+  /// The grouping mode (OTO / OCO / OTOCO).
   grouping_type: GroupingType,
+  /// The constituent order legs (up to 3).
   orders: Vec<GroupedOrderLeg>,
+  /// The transaction expiration timestamp in Unix milliseconds.
   expired_at: i64,
+  /// The transaction nonce.
   nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   sig: SmolStr,
+  /// Optional L2 transaction attributes.
   #[cfg_attr(
     feature = "serde",
     serde(
@@ -947,71 +501,32 @@ pub struct CreateGroupedOrdersTxInfo {
   attributes: L2TxAttributes,
 }
 
-impl CreateGroupedOrdersTxInfo {
-  /// Returns the grouping mode (OTO / OCO / OTOCO).
-  #[inline]
-  pub const fn grouping_type(&self) -> GroupingType {
-    self.grouping_type
-  }
-
-  /// Returns the constituent order legs (up to 3).
-  #[inline]
-  pub fn orders(&self) -> &[GroupedOrderLeg] {
-    &self.orders
-  }
-
-  /// Returns the `account_index` field (`account index`).
-  #[inline]
-  pub const fn account_index(&self) -> AccountIndex {
-    self.account_index
-  }
-
-  /// Returns the `api_key_index` field (`api key index`).
-  #[inline]
-  pub const fn api_key_index(&self) -> ApiKeyIndex {
-    self.api_key_index
-  }
-
-  /// Returns the `expired_at` field (`expired at`).
-  #[inline]
-  pub const fn expired_at(&self) -> i64 {
-    self.expired_at
-  }
-
-  /// Returns the `nonce` field (`nonce`).
-  #[inline]
-  pub const fn nonce(&self) -> Nonce {
-    self.nonce
-  }
-
-  /// Returns the `sig` string.
-  #[inline]
-  pub fn sig(&self) -> &str {
-    self.sig.as_str()
-  }
-
-  /// Returns the `attributes` value.
-  #[inline]
-  pub const fn attributes(&self) -> &L2TxAttributes {
-    &self.attributes
-  }
-}
-
 /// Signed `L2UpdateLeverage` (`tx_type = 20`) JSON wire payload (`tx_info`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct UpdateLeverageTxInfo {
+  /// The account index.
   account_index: AccountIndex,
+  /// The API key index.
   api_key_index: ApiKeyIndex,
+  /// The target market index.
   market_index: MarketId,
+  /// The new initial margin fraction in 1/10_000 ticks.
   initial_margin_fraction: u16,
+  /// The target margin mode.
   margin_mode: MarginMode,
+  /// The transaction expiration timestamp in Unix milliseconds.
   expired_at: i64,
+  /// The transaction nonce.
   nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   sig: SmolStr,
+  /// Optional L2 transaction attributes.
   #[cfg_attr(
     feature = "serde",
     serde(
@@ -1023,78 +538,33 @@ pub struct UpdateLeverageTxInfo {
   attributes: L2TxAttributes,
 }
 
-impl UpdateLeverageTxInfo {
-  /// Returns the target market index.
-  #[inline]
-  pub const fn market_index(&self) -> MarketId {
-    self.market_index
-  }
-
-  /// Returns the new initial margin fraction in 1/10_000 ticks.
-  #[inline]
-  pub const fn initial_margin_fraction(&self) -> u16 {
-    self.initial_margin_fraction
-  }
-
-  /// Returns the target margin mode.
-  #[inline]
-  pub const fn margin_mode(&self) -> MarginMode {
-    self.margin_mode
-  }
-
-  /// Returns the `account_index` field (`account index`).
-  #[inline]
-  pub const fn account_index(&self) -> AccountIndex {
-    self.account_index
-  }
-
-  /// Returns the `api_key_index` field (`api key index`).
-  #[inline]
-  pub const fn api_key_index(&self) -> ApiKeyIndex {
-    self.api_key_index
-  }
-
-  /// Returns the `expired_at` field (`expired at`).
-  #[inline]
-  pub const fn expired_at(&self) -> i64 {
-    self.expired_at
-  }
-
-  /// Returns the `nonce` field (`nonce`).
-  #[inline]
-  pub const fn nonce(&self) -> Nonce {
-    self.nonce
-  }
-
-  /// Returns the `sig` string.
-  #[inline]
-  pub fn sig(&self) -> &str {
-    self.sig.as_str()
-  }
-
-  /// Returns the `attributes` value.
-  #[inline]
-  pub const fn attributes(&self) -> &L2TxAttributes {
-    &self.attributes
-  }
-}
-
 /// Signed `L2UpdateMargin` (`tx_type = 29`) JSON wire payload (`tx_info`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct UpdateMarginTxInfo {
+  /// The account index.
   account_index: AccountIndex,
+  /// The API key index.
   api_key_index: ApiKeyIndex,
+  /// The target market index.
   market_index: MarketId,
+  /// The scaled USDC amount (6 decimals).
   #[cfg_attr(feature = "serde", serde(rename = "USDCAmount"))]
   usdc_amount: i64,
+  /// Whether margin is being added or removed.
   direction: MarginUpdateDirection,
+  /// The transaction expiration timestamp in Unix milliseconds.
   expired_at: i64,
+  /// The transaction nonce.
   nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   sig: SmolStr,
+  /// Optional L2 transaction attributes.
   #[cfg_attr(
     feature = "serde",
     serde(
@@ -1106,567 +576,246 @@ pub struct UpdateMarginTxInfo {
   attributes: L2TxAttributes,
 }
 
-impl UpdateMarginTxInfo {
-  /// Returns the target market index.
-  #[inline]
-  pub const fn market_index(&self) -> MarketId {
-    self.market_index
-  }
-
-  /// Returns the scaled USDC amount (6 decimals).
-  #[inline]
-  pub const fn usdc_amount(&self) -> i64 {
-    self.usdc_amount
-  }
-
-  /// Returns whether margin is being added or removed.
-  #[inline]
-  pub const fn direction(&self) -> MarginUpdateDirection {
-    self.direction
-  }
-
-  /// Returns the `account_index` field (`account index`).
-  #[inline]
-  pub const fn account_index(&self) -> AccountIndex {
-    self.account_index
-  }
-
-  /// Returns the `api_key_index` field (`api key index`).
-  #[inline]
-  pub const fn api_key_index(&self) -> ApiKeyIndex {
-    self.api_key_index
-  }
-
-  /// Returns the `expired_at` field (`expired at`).
-  #[inline]
-  pub const fn expired_at(&self) -> i64 {
-    self.expired_at
-  }
-
-  /// Returns the `nonce` field (`nonce`).
-  #[inline]
-  pub const fn nonce(&self) -> Nonce {
-    self.nonce
-  }
-
-  /// Returns the `sig` string.
-  #[inline]
-  pub fn sig(&self) -> &str {
-    self.sig.as_str()
-  }
-
-  /// Returns the `attributes` value.
-  #[inline]
-  pub const fn attributes(&self) -> &L2TxAttributes {
-    &self.attributes
-  }
-}
-
 /// Deposit history item (`GET /api/v1/deposit/history`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct DepositHistoryItem {
+  /// The deposit identifier.
+  #[view(get(const = false))]
   id: SmolStr,
+  /// The deposited amount.
   amount: Decimal,
+  /// The deposit timestamp.
   timestamp: i64,
+  /// The deposit status.
   status: DepositStatus,
+  /// The L1 transaction hash.
+  #[view(get(const = false))]
   l1_tx_hash: SmolStr,
+  /// The deposited asset ID.
   asset_id: AssetId,
 }
 
-impl DepositHistoryItem {
-  /// Returns the deposit identifier.
-  #[inline]
-  pub fn id(&self) -> &str {
-    self.id.as_str()
-  }
-
-  /// Returns the deposited amount.
-  #[inline]
-  pub const fn amount(&self) -> Decimal {
-    self.amount
-  }
-
-  /// Returns the deposit timestamp.
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
-
-  /// Returns the deposit status.
-  #[inline]
-  pub const fn status(&self) -> DepositStatus {
-    self.status
-  }
-
-  /// Returns the L1 transaction hash.
-  #[inline]
-  pub fn l1_tx_hash(&self) -> &str {
-    self.l1_tx_hash.as_str()
-  }
-
-  /// Returns the deposited asset ID.
-  #[inline]
-  pub const fn asset_id(&self) -> AssetId {
-    self.asset_id
-  }
-}
-
 /// Response envelope returned by `GET /api/v1/deposit/history`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct DepositHistory {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// Deposit history entries.
   deposits: Vec<DepositHistoryItem>,
+  /// The pagination cursor.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   cursor: SmolStr,
 }
 
-impl DepositHistory {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns deposit history entries.
-  #[inline]
-  pub fn deposits(&self) -> &[DepositHistoryItem] {
-    &self.deposits
-  }
-
-  /// Returns the pagination cursor.
-  #[inline]
-  pub fn cursor(&self) -> &str {
-    self.cursor.as_str()
-  }
-
-  /// Returns the optional `message` string.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-}
-
 /// Withdrawal history item (`GET /api/v1/withdraw/history`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WithdrawHistoryItem {
+  /// The withdrawal identifier.
+  #[view(get(const = false))]
   id: SmolStr,
+  /// The withdrawn amount.
   amount: Decimal,
+  /// The withdrawal timestamp.
   timestamp: i64,
+  /// The withdrawal status.
   status: WithdrawStatus,
+  /// Whether this was a `Secure` or `Fast` withdrawal.
   #[cfg_attr(feature = "serde", serde(rename = "type"))]
   withdraw_type: WithdrawType,
+  /// The L1 transaction hash.
+  #[view(get(const = false))]
   l1_tx_hash: SmolStr,
+  /// The L2 transaction hash.
+  #[view(get(const = false))]
   l2_tx_hash: SmolStr,
+  /// The L1 claim transaction hash, if claimed.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   l1_claim_tx_hash: SmolStr,
+  /// The claimed L1 amount, if non-empty.
   #[cfg_attr(
     feature = "serde",
     serde(default, with = "crate::utils::serde_helpers::empty_str_decimal")
   )]
   l1_claim_amount: Option<Decimal>,
+  /// The asset ID.
   asset_id: AssetId,
-}
-
-impl WithdrawHistoryItem {
-  /// Returns the withdrawal identifier.
-  #[inline]
-  pub fn id(&self) -> &str {
-    self.id.as_str()
-  }
-
-  /// Returns the withdrawn amount.
-  #[inline]
-  pub const fn amount(&self) -> Decimal {
-    self.amount
-  }
-
-  /// Returns the withdrawal status.
-  #[inline]
-  pub const fn status(&self) -> WithdrawStatus {
-    self.status
-  }
-
-  /// Returns whether this was a `Secure` or `Fast` withdrawal.
-  #[inline]
-  pub const fn withdraw_type(&self) -> WithdrawType {
-    self.withdraw_type
-  }
-
-  /// Returns the L2 transaction hash.
-  #[inline]
-  pub fn l2_tx_hash(&self) -> &str {
-    self.l2_tx_hash.as_str()
-  }
-
-  /// Returns the asset ID.
-  #[inline]
-  pub const fn asset_id(&self) -> AssetId {
-    self.asset_id
-  }
-
-  /// Returns the `timestamp` field (`timestamp`).
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
-
-  /// Returns the `l1_tx_hash` string.
-  #[inline]
-  pub fn l1_tx_hash(&self) -> &str {
-    self.l1_tx_hash.as_str()
-  }
-
-  /// Returns the `l1_claim_tx_hash` string.
-  #[inline]
-  pub fn l1_claim_tx_hash(&self) -> &str {
-    self.l1_claim_tx_hash.as_str()
-  }
-
-  /// Returns the optional `l1_claim_amount` value.
-  #[inline]
-  pub const fn l1_claim_amount(&self) -> Option<Decimal> {
-    self.l1_claim_amount
-  }
 }
 
 /// Response envelope returned by `GET /api/v1/withdraw/history`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WithdrawHistory {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// Withdrawal history entries.
   withdraws: Vec<WithdrawHistoryItem>,
+  /// The pagination cursor.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   cursor: SmolStr,
-}
-
-impl WithdrawHistory {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns withdrawal history entries.
-  #[inline]
-  pub fn withdraws(&self) -> &[WithdrawHistoryItem] {
-    &self.withdraws
-  }
-
-  /// Returns the pagination cursor.
-  #[inline]
-  pub fn cursor(&self) -> &str {
-    self.cursor.as_str()
-  }
-
-  /// Returns the optional `message` string.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
 }
 
 /// Internal transfer / share / staking ledger item (`GET /api/v1/transfer/history`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct TransferHistoryItem {
+  /// The transfer identifier.
+  #[view(get(const = false))]
   id: SmolStr,
+  /// The transfer amount.
   amount: Decimal,
+  /// The transfer timestamp.
   timestamp: i64,
+  /// The transfer kind string (for example `"L2TransferInflow"`).
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(rename = "type"))]
   kind: SmolStr,
+  /// The sender L1 address string.
+  #[view(get(const = false))]
   from_l1_address: SmolStr,
+  /// The recipient L1 address string.
+  #[view(get(const = false))]
   to_l1_address: SmolStr,
+  /// The sender account index.
   from_account_index: AccountIndex,
+  /// The recipient account index.
   to_account_index: AccountIndex,
+  /// The L2 transaction hash.
+  #[view(get(const = false))]
   tx_hash: SmolStr,
+  /// The transferred asset ID.
   asset_id: AssetId,
+  /// The transfer fee.
   fee: Decimal,
+  /// The source balance route (`spot` or `perps`).
   from_route: TransferRoute,
+  /// The destination balance route (`spot` or `perps`).
   to_route: TransferRoute,
 }
 
-impl TransferHistoryItem {
-  /// Returns the transfer identifier.
-  #[inline]
-  pub fn id(&self) -> &str {
-    self.id.as_str()
-  }
-
-  /// Returns the transfer amount.
-  #[inline]
-  pub const fn amount(&self) -> Decimal {
-    self.amount
-  }
-
-  /// Returns the transfer kind string (for example `"L2TransferInflow"`).
-  #[inline]
-  pub fn kind(&self) -> &str {
-    self.kind.as_str()
-  }
-
-  /// Returns the sender account index.
-  #[inline]
-  pub const fn from_account_index(&self) -> AccountIndex {
-    self.from_account_index
-  }
-
-  /// Returns the recipient account index.
-  #[inline]
-  pub const fn to_account_index(&self) -> AccountIndex {
-    self.to_account_index
-  }
-
-  /// Returns the transfer fee.
-  #[inline]
-  pub const fn fee(&self) -> Decimal {
-    self.fee
-  }
-
-  /// Returns the source balance route (`spot` or `perps`).
-  #[inline]
-  pub const fn from_route(&self) -> TransferRoute {
-    self.from_route
-  }
-
-  /// Returns the destination balance route (`spot` or `perps`).
-  #[inline]
-  pub const fn to_route(&self) -> TransferRoute {
-    self.to_route
-  }
-
-  /// Returns the `timestamp` field (`timestamp`).
-  #[inline]
-  pub const fn timestamp(&self) -> i64 {
-    self.timestamp
-  }
-
-  /// Returns the `from_l1_address` string.
-  #[inline]
-  pub fn from_l1_address(&self) -> &str {
-    self.from_l1_address.as_str()
-  }
-
-  /// Returns the `to_l1_address` string.
-  #[inline]
-  pub fn to_l1_address(&self) -> &str {
-    self.to_l1_address.as_str()
-  }
-
-  /// Returns the `tx_hash` string.
-  #[inline]
-  pub fn tx_hash(&self) -> &str {
-    self.tx_hash.as_str()
-  }
-
-  /// Returns the `asset_id` field (`asset id`).
-  #[inline]
-  pub const fn asset_id(&self) -> AssetId {
-    self.asset_id
-  }
-}
-
 /// Response envelope returned by `GET /api/v1/transfer/history`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct TransferHistory {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// Transfer history entries.
   transfers: Vec<TransferHistoryItem>,
+  /// The pagination cursor.
+  #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   cursor: SmolStr,
 }
 
-impl TransferHistory {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns transfer history entries.
-  #[inline]
-  pub fn transfers(&self) -> &[TransferHistoryItem] {
-    &self.transfers
-  }
-
-  /// Returns the pagination cursor.
-  #[inline]
-  pub fn cursor(&self) -> &str {
-    self.cursor.as_str()
-  }
-
-  /// Returns the optional `message` string.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-}
-
 /// Supported L1/L2 bridge network entry (`GET /api/v1/deposit/networks`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct BridgeSupportedNetwork {
+  /// The human-readable chain name (for example `"Arbitrum One"`).
   name: SmolStr,
+  /// The decimal chain ID string (for example `"42161"`).
   chain_id: SmolStr,
+  /// The block explorer base URL.
   explorer: SmolStr,
 }
 
-impl BridgeSupportedNetwork {
-  /// Returns the human-readable chain name (for example `"Arbitrum One"`).
-  #[inline]
-  pub fn name(&self) -> &str {
-    self.name.as_str()
-  }
-
-  /// Returns the decimal chain ID string (for example `"42161"`).
-  #[inline]
-  pub fn chain_id(&self) -> &str {
-    self.chain_id.as_str()
-  }
-
-  /// Returns the block explorer base URL.
-  #[inline]
-  pub fn explorer(&self) -> &str {
-    self.explorer.as_str()
-  }
-}
-
 /// Response envelope returned by `GET /api/v1/deposit/networks`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct BridgeSupportedNetworks {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// Supported bridge deposit networks.
   networks: Vec<BridgeSupportedNetwork>,
 }
 
-impl BridgeSupportedNetworks {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns supported bridge deposit networks.
-  #[inline]
-  pub fn networks(&self) -> &[BridgeSupportedNetwork] {
-    &self.networks
-  }
-
-  /// Returns the optional `message` string.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-}
-
 /// Fast-bridge deposit capacity returned by `GET /api/v1/fastbridge/info`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct RespGetFastBridgeInfo {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// The currently available fast-bridge USDC limit.
   fast_bridge_limit: Decimal,
 }
 
-impl RespGetFastBridgeInfo {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the currently available fast-bridge USDC limit.
-  #[inline]
-  pub const fn fast_bridge_limit(&self) -> Decimal {
-    self.fast_bridge_limit
-  }
-
-  /// Returns the optional `message` string.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
-}
-
 /// Fast-withdrawal capacity returned by `GET /api/v1/fastwithdraw/info`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct RespGetFastWithdrawalInfo {
+  /// The response status code.
   code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
   message: Option<SmolStr>,
+  /// The fast-withdraw liquidity provider account index.
   to_account_index: AccountIndex,
+  /// The remaining fast-withdraw pool limit.
   withdraw_limit: Decimal,
+  /// The maximum single fast withdrawal amount.
   max_withdrawal_amount: Decimal,
-}
-
-impl RespGetFastWithdrawalInfo {
-  /// Returns the response status code.
-  #[inline]
-  pub const fn code(&self) -> ErrorCode {
-    self.code
-  }
-
-  /// Returns the fast-withdraw liquidity provider account index.
-  #[inline]
-  pub const fn to_account_index(&self) -> AccountIndex {
-    self.to_account_index
-  }
-
-  /// Returns the remaining fast-withdraw pool limit.
-  #[inline]
-  pub const fn withdraw_limit(&self) -> Decimal {
-    self.withdraw_limit
-  }
-
-  /// Returns the maximum single fast withdrawal amount.
-  #[inline]
-  pub const fn max_withdrawal_amount(&self) -> Decimal {
-    self.max_withdrawal_amount
-  }
-
-  /// Returns the optional `message` string.
-  #[inline]
-  pub fn message(&self) -> Option<&str> {
-    self.message.as_deref()
-  }
 }

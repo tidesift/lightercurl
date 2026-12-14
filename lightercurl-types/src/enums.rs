@@ -2,9 +2,10 @@
 
 use core::{fmt, str::FromStr};
 
-use derive_more::{Display, From, Into, IsVariant, TryUnwrap, Unwrap};
+use derive_more::{Display, From, Into};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use vitrina::View;
 
 use crate::error::ParseEnumError;
 
@@ -66,12 +67,17 @@ macro_rules! impl_int_enum_serde {
 /// `20001..=71006` identify business and restriction errors. Match on numeric constants rather than
 /// message strings because wording can vary across deployments.
 #[derive(
-  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into,
+  Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Display, From, Into, View,
 )]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 #[repr(transparent)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(transparent))]
-pub struct ErrorCode(i32);
+pub struct ErrorCode(
+  /// The raw numeric code.
+  #[view(rename = code, get(rename = get))]
+  i32,
+);
 
 impl ErrorCode {
   /// Nested item default code (`0`).
@@ -129,18 +135,6 @@ impl ErrorCode {
   /// API key restriction: IP address not allowed (`71006`).
   pub const API_KEY_IP_NOT_ALLOWED: Self = Self(71006);
 
-  /// Creates an `ErrorCode` from a raw `i32`.
-  #[inline]
-  pub const fn new(code: i32) -> Self {
-    Self(code)
-  }
-
-  /// Returns the raw numeric code.
-  #[inline]
-  pub const fn get(self) -> i32 {
-    self.0
-  }
-
   /// Returns `true` if `self == ErrorCode::OK` (`200`).
   #[inline]
   pub const fn is_ok(self) -> bool {
@@ -149,9 +143,13 @@ impl ErrorCode {
 }
 
 /// Lighter transaction type discriminant (`tx_type` in `sendTx`, `EnrichedTx`, and `account_tx`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, TryUnwrap, Unwrap)]
-#[unwrap(ref, ref_mut)]
-#[try_unwrap(ref, ref_mut)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  is(attrs(inline)),
+  unwrap(attrs(inline)),
+  try_unwrap(attrs(inline))
+)]
 #[non_exhaustive]
 pub enum TxType {
   /// Empty placeholder transaction (`0`).
@@ -443,7 +441,8 @@ mod tx_type_serde {
 }
 
 /// Execution status of an L2 transaction (`status` in `EnrichedTx` and `account_tx`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, is(attrs(inline)))]
 pub enum TxStatus {
   /// Transaction failed (`0`).
   Failed,
@@ -487,7 +486,8 @@ impl TryFrom<i32> for TxStatus {
 impl_int_enum_serde!(TxStatus, i32, "a Lighter transaction status (0..=3)");
 
 /// Cryptographic key algorithm registered for an API key slot (`key_type`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, is(attrs(inline)))]
 pub enum KeyType {
   /// Legacy 40-byte ECgFp5 Schnorr API key (`0`).
   Schnorr,
@@ -527,7 +527,8 @@ impl_int_enum_serde!(
 );
 
 /// Position margin mode (`margin_mode` integer in positions and `UpdateLeverage`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, is(attrs(inline)))]
 pub enum MarginMode {
   /// Cross margin (`0`).
   Cross,
@@ -567,7 +568,8 @@ impl_int_enum_serde!(
 );
 
 /// Direction of an isolated-margin adjustment (`UpdateMargin`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, is(attrs(inline)))]
 pub enum MarginUpdateDirection {
   /// Remove USDC from isolated margin (`0`).
   Remove,
@@ -607,7 +609,8 @@ impl_int_enum_serde!(
 );
 
 /// Account trading mode (`account_trading_mode` integer).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, is(attrs(inline)))]
 pub enum AccountTradingMode {
   /// Classic / standard trading mode (`0`).
   Classic,
@@ -647,7 +650,8 @@ impl_int_enum_serde!(
 );
 
 /// Signed position direction (`sign` integer: `-1` for short / NO, `1` for long / YES).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, is(attrs(inline)))]
 pub enum PositionSign {
   /// Short perpetual position or NO/Down binary-options position (`-1`).
   Short,
@@ -683,7 +687,8 @@ impl TryFrom<i8> for PositionSign {
 impl_int_enum_serde!(PositionSign, i8, "a position sign (-1 or 1)");
 
 /// Grouped order execution type (`GroupingType` in `L2CreateGroupedOrders`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, is(attrs(inline)))]
 pub enum GroupingType {
   /// Single/ungrouped (`0`).
   None,
@@ -727,7 +732,8 @@ impl TryFrom<u8> for GroupingType {
 impl_int_enum_serde!(GroupingType, u8, "a grouping type (0..=3)");
 
 /// Time-in-force mode for `L2CancelAllOrders`.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, is(attrs(inline)))]
 pub enum CancelAllTimeInForce {
   /// Cancel all orders immediately (`0`).
   Immediate,
@@ -771,7 +777,8 @@ impl_int_enum_serde!(
 );
 
 /// Asset routing destination/source in L2 transfers and withdrawals.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, is(attrs(inline)))]
 pub enum AssetRouteType {
   /// Perpetual margin balance route (`0`).
   Perps,
@@ -811,7 +818,8 @@ impl_int_enum_serde!(
 );
 
 /// Self-trade prevention action (`AttributeTypeSelfTradeBehaviorMode = 6`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, is(attrs(inline)))]
 pub enum SelfTradeBehavior {
   /// Cancel the resting maker order (`0`).
   ExpireMaker,
@@ -855,7 +863,8 @@ impl TryFrom<u8> for SelfTradeBehavior {
 impl_int_enum_serde!(SelfTradeBehavior, u8, "a self-trade behavior mode (0..=3)");
 
 /// Self-trade account matching scope (`AttributeTypeSelfTradeEqualityMode = 7`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, is(attrs(inline)))]
 pub enum SelfTradeEquality {
   /// Prevent self-trades within the same account/sub-account (`0`).
   AccountIndex,
@@ -891,7 +900,8 @@ impl TryFrom<u8> for SelfTradeEquality {
 impl_int_enum_serde!(SelfTradeEquality, u8, "a self-trade equality mode (0 or 1)");
 
 /// Optional L2 transaction attribute key (`L2TxAttributes` map keys `1..=9`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, IsVariant)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, View)]
+#[view(view = copy, is(attrs(inline)))]
 pub enum L2TxAttributeType {
   /// Integrator fee collector account index (`1`).
   IntegratorAccountIndex,
@@ -959,7 +969,8 @@ impl_int_enum_serde!(
 );
 
 /// Binary-options settlement outcome (`outcome` integer).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, is(attrs(inline)))]
 pub enum MarketOutcome {
   /// Unsettled or refunded (`0`).
   None,
@@ -999,7 +1010,8 @@ impl TryFrom<i32> for MarketOutcome {
 impl_int_enum_serde!(MarketOutcome, i32, "a binary-options outcome (0..=2)");
 
 /// Binary-options settlement curve type (`settlement_type` integer).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, is(attrs(inline)))]
 pub enum SettlementType {
   /// Discrete payout (`0`).
   Discrete,
@@ -1035,7 +1047,8 @@ impl TryFrom<i32> for SettlementType {
 impl_int_enum_serde!(SettlementType, i32, "a settlement type (0 or 1)");
 
 /// RFQ trade direction (`-1` = redacted/hidden, `0` = sell, `1` = buy).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, is(attrs(inline)))]
 pub enum RfqDirection {
   /// Direction redacted from non-requester (`-1`).
   Hidden,
@@ -1075,10 +1088,16 @@ impl TryFrom<i16> for RfqDirection {
 impl_int_enum_serde!(RfqDirection, i16, "an RFQ direction (-1, 0, or 1)");
 
 /// Order type on Lighter (`type` string on REST/WS `Order`, plus numeric `tx_info` conversion).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "kebab-case",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "kebab-case"))]
-#[display("{}", self.as_str())]
 pub enum OrderType {
   /// Limit order (`"limit"`, tx code `0`).
   Limit,
@@ -1101,22 +1120,6 @@ pub enum OrderType {
 }
 
 impl OrderType {
-  /// Returns the canonical kebab-case wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Limit => "limit",
-      Self::Market => "market",
-      Self::StopLoss => "stop-loss",
-      Self::StopLossLimit => "stop-loss-limit",
-      Self::TakeProfit => "take-profit",
-      Self::TakeProfitLimit => "take-profit-limit",
-      Self::Twap => "twap",
-      Self::TwapSub => "twap-sub",
-      Self::Liquidation => "liquidation",
-    }
-  }
-
   /// Returns the numeric code used inside signed `L2CreateOrder` transactions (`0..=8`).
   #[inline]
   pub const fn as_tx_code(self) -> u8 {
@@ -1171,36 +1174,29 @@ impl FromStr for OrderType {
 }
 
 /// Order time-in-force (`time_in_force` string on REST/WS `Order`, plus numeric tx code).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, as_str(attrs(inline)), display, is(attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-#[display("{}", self.as_str())]
 pub enum TimeInForce {
   /// Immediate-or-Cancel (`"immediate-or-cancel"`, tx code `0`).
+  #[view(str = "immediate-or-cancel")]
   #[cfg_attr(feature = "serde", serde(rename = "immediate-or-cancel"))]
   ImmediateOrCancel,
   /// Good-Till-Time (`"good-till-time"`, tx code `1`).
+  #[view(str = "good-till-time")]
   #[cfg_attr(feature = "serde", serde(rename = "good-till-time"))]
   GoodTillTime,
   /// Post-Only maker limit (`"post-only"`, tx code `2`).
+  #[view(str = "post-only")]
   #[cfg_attr(feature = "serde", serde(rename = "post-only"))]
   PostOnly,
   /// Unknown time-in-force reported by the API (`"Unknown"`).
+  #[view(str = "Unknown")]
   #[cfg_attr(feature = "serde", serde(rename = "Unknown"))]
   Unknown,
 }
 
 impl TimeInForce {
-  /// Returns the wire string representation.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::ImmediateOrCancel => "immediate-or-cancel",
-      Self::GoodTillTime => "good-till-time",
-      Self::PostOnly => "post-only",
-      Self::Unknown => "Unknown",
-    }
-  }
-
   /// Returns the numeric code used inside signed `L2CreateOrder` transactions (`0..=2`), or `None` for `Unknown`.
   #[inline]
   pub const fn as_tx_code(self) -> Option<u8> {
@@ -1225,10 +1221,16 @@ impl TimeInForce {
 }
 
 /// Lifecycle status of an order (`status` on REST/WS `Order`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "kebab-case",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "kebab-case"))]
-#[display("{}", self.as_str())]
 pub enum OrderStatus {
   /// Order registered and in progress (`"in-progress"`).
   InProgress,
@@ -1266,37 +1268,17 @@ pub enum OrderStatus {
   CanceledInvalidBalance,
 }
 
-impl OrderStatus {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::InProgress => "in-progress",
-      Self::Pending => "pending",
-      Self::Open => "open",
-      Self::Filled => "filled",
-      Self::Canceled => "canceled",
-      Self::CanceledPostOnly => "canceled-post-only",
-      Self::CanceledReduceOnly => "canceled-reduce-only",
-      Self::CanceledPositionNotAllowed => "canceled-position-not-allowed",
-      Self::CanceledMarginNotAllowed => "canceled-margin-not-allowed",
-      Self::CanceledTooMuchSlippage => "canceled-too-much-slippage",
-      Self::CanceledNotEnoughLiquidity => "canceled-not-enough-liquidity",
-      Self::CanceledSelfTrade => "canceled-self-trade",
-      Self::CanceledExpired => "canceled-expired",
-      Self::CanceledOco => "canceled-oco",
-      Self::CanceledChild => "canceled-child",
-      Self::CanceledLiquidation => "canceled-liquidation",
-      Self::CanceledInvalidBalance => "canceled-invalid-balance",
-    }
-  }
-}
-
 /// Conditional trigger state of an order (`trigger_status`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "kebab-case",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "kebab-case"))]
-#[display("{}", self.as_str())]
 pub enum TriggerStatus {
   /// Not a conditional order (`"na"`).
   Na,
@@ -1310,25 +1292,17 @@ pub enum TriggerStatus {
   ParentOrder,
 }
 
-impl TriggerStatus {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Na => "na",
-      Self::Ready => "ready",
-      Self::MarkPrice => "mark-price",
-      Self::Twap => "twap",
-      Self::ParentOrder => "parent-order",
-    }
-  }
-}
-
 /// Market product category used in order-book metadata (`market_type`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[display("{}", self.as_str())]
 pub enum MarketType {
   /// Perpetual futures market (`"perp"`).
   Perp,
@@ -1338,25 +1312,19 @@ pub enum MarketType {
   BinaryOptions,
 }
 
-impl MarketType {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Perp => "perp",
-      Self::Spot => "spot",
-      Self::BinaryOptions => "binary_options",
-    }
-  }
-}
-
 /// Market product category used in `Order` and `Trade` payloads (`market_kind`).
 ///
 /// Differs from [`MarketType`] on the wire: `"perps"` / `"spot"` / `"bo"`.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[display("{}", self.as_str())]
 pub enum MarketKind {
   /// Perpetual futures market (`"perps"`).
   Perps,
@@ -1366,23 +1334,17 @@ pub enum MarketKind {
   Bo,
 }
 
-impl MarketKind {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Perps => "perps",
-      Self::Spot => "spot",
-      Self::Bo => "bo",
-    }
-  }
-}
-
 /// Lifecycle status of a market (`status` on `OrderBook` and details).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "kebab-case",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "kebab-case"))]
-#[display("{}", self.as_str())]
 pub enum MarketStatus {
   /// Market is inactive or delisted (`"inactive"`).
   Inactive,
@@ -1396,25 +1358,17 @@ pub enum MarketStatus {
   Settled,
 }
 
-impl MarketStatus {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Inactive => "inactive",
-      Self::Active => "active",
-      Self::WaitingForSettlement => "waiting-for-settlement",
-      Self::InSettlement => "in-settlement",
-      Self::Settled => "settled",
-    }
-  }
-}
-
 /// Multi-asset collateral margin eligibility (`margin_mode` string on `Asset` and `AccountAsset`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[display("{}", self.as_str())]
 pub enum AssetMarginMode {
   /// Not usable as margin (`"disabled"`).
   Disabled,
@@ -1424,23 +1378,17 @@ pub enum AssetMarginMode {
   PricedOnly,
 }
 
-impl AssetMarginMode {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Disabled => "disabled",
-      Self::Enabled => "enabled",
-      Self::PricedOnly => "priced_only",
-    }
-  }
-}
-
 /// Trade execution kind (`type` on `Trade`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "kebab-case",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "kebab-case"))]
-#[display("{}", self.as_str())]
 pub enum TradeType {
   /// Regular CLOB fill (`"trade"`).
   Trade,
@@ -1452,24 +1400,17 @@ pub enum TradeType {
   MarketSettlement,
 }
 
-impl TradeType {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Trade => "trade",
-      Self::Liquidation => "liquidation",
-      Self::Deleverage => "deleverage",
-      Self::MarketSettlement => "market-settlement",
-    }
-  }
-}
-
 /// Funding payment / position side (`direction` on `Funding`, `position_side` on `PositionFunding`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[display("{}", self.as_str())]
 pub enum FundingDirection {
   /// Long side (`"long"`).
   Long,
@@ -1477,67 +1418,47 @@ pub enum FundingDirection {
   Short,
 }
 
-impl FundingDirection {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Long => "long",
-      Self::Short => "short",
-    }
-  }
-}
-
 /// Candlestick and funding interval resolution.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, as_str(attrs(inline)), display, is(attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-#[display("{}", self.as_str())]
 pub enum CandleResolution {
   /// 1 minute (`"1m"`).
+  #[view(str = "1m")]
   #[cfg_attr(feature = "serde", serde(rename = "1m"))]
   OneMinute,
   /// 5 minutes (`"5m"`).
+  #[view(str = "5m")]
   #[cfg_attr(feature = "serde", serde(rename = "5m"))]
   FiveMinutes,
   /// 15 minutes (`"15m"`).
+  #[view(str = "15m")]
   #[cfg_attr(feature = "serde", serde(rename = "15m"))]
   FifteenMinutes,
   /// 30 minutes (`"30m"`).
+  #[view(str = "30m")]
   #[cfg_attr(feature = "serde", serde(rename = "30m"))]
   ThirtyMinutes,
   /// 1 hour (`"1h"`).
+  #[view(str = "1h")]
   #[cfg_attr(feature = "serde", serde(rename = "1h"))]
   OneHour,
   /// 4 hours (`"4h"`).
+  #[view(str = "4h")]
   #[cfg_attr(feature = "serde", serde(rename = "4h"))]
   FourHours,
   /// 12 hours (`"12h"`).
+  #[view(str = "12h")]
   #[cfg_attr(feature = "serde", serde(rename = "12h"))]
   TwelveHours,
   /// 1 day (`"1d"`).
+  #[view(str = "1d")]
   #[cfg_attr(feature = "serde", serde(rename = "1d"))]
   OneDay,
   /// 1 week (`"1w"`).
+  #[view(str = "1w")]
   #[cfg_attr(feature = "serde", serde(rename = "1w"))]
   OneWeek,
-}
-
-impl CandleResolution {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::OneMinute => "1m",
-      Self::FiveMinutes => "5m",
-      Self::FifteenMinutes => "15m",
-      Self::ThirtyMinutes => "30m",
-      Self::OneHour => "1h",
-      Self::FourHours => "4h",
-      Self::TwelveHours => "12h",
-      Self::OneDay => "1d",
-      Self::OneWeek => "1w",
-    }
-  }
 }
 
 impl FromStr for CandleResolution {
@@ -1560,10 +1481,16 @@ impl FromStr for CandleResolution {
 }
 
 /// Deposit history item status (`deposit/history`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[display("{}", self.as_str())]
 pub enum DepositStatus {
   /// Deposit failed (`"failed"`).
   Failed,
@@ -1575,24 +1502,17 @@ pub enum DepositStatus {
   Claimable,
 }
 
-impl DepositStatus {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Failed => "failed",
-      Self::Pending => "pending",
-      Self::Completed => "completed",
-      Self::Claimable => "claimable",
-    }
-  }
-}
-
 /// Withdrawal history item status (`withdraw/history`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[display("{}", self.as_str())]
 pub enum WithdrawStatus {
   /// Withdrawal failed (`"failed"`).
   Failed,
@@ -1606,25 +1526,17 @@ pub enum WithdrawStatus {
   Completed,
 }
 
-impl WithdrawStatus {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Failed => "failed",
-      Self::Pending => "pending",
-      Self::Claimable => "claimable",
-      Self::Refunded => "refunded",
-      Self::Completed => "completed",
-    }
-  }
-}
-
 /// Withdrawal settlement path (`withdraw/history`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[display("{}", self.as_str())]
 pub enum WithdrawType {
   /// Standard ZK-verified L1 withdrawal (`"secure"`).
   Secure,
@@ -1632,22 +1544,17 @@ pub enum WithdrawType {
   Fast,
 }
 
-impl WithdrawType {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Secure => "secure",
-      Self::Fast => "fast",
-    }
-  }
-}
-
 /// Route name used in transfer history items (`from_route`, `to_route`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[display("{}", self.as_str())]
 pub enum TransferRoute {
   /// Spot balance route (`"spot"`).
   Spot,
@@ -1655,22 +1562,17 @@ pub enum TransferRoute {
   Perps,
 }
 
-impl TransferRoute {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Spot => "spot",
-      Self::Perps => "perps",
-    }
-  }
-}
-
 /// Liquidation event kind (`type` on `Liquidation`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[display("{}", self.as_str())]
 pub enum LiquidationType {
   /// Partial liquidation (`"partial"`).
   Partial,
@@ -1678,22 +1580,17 @@ pub enum LiquidationType {
   Deleverage,
 }
 
-impl LiquidationType {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Partial => "partial",
-      Self::Deleverage => "deleverage",
-    }
-  }
-}
-
 /// L1 rollup proof batch lifecycle status reported by the Explorer API.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[display("{}", self.as_str())]
 pub enum BatchStatus {
   /// Batch data committed on L1 (`"committed"`).
   Committed,
@@ -1705,24 +1602,17 @@ pub enum BatchStatus {
   NothingToExecute,
 }
 
-impl BatchStatus {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Committed => "committed",
-      Self::Verified => "verified",
-      Self::Executed => "executed",
-      Self::NothingToExecute => "nothing_to_execute",
-    }
-  }
-}
-
 /// RFQ lifecycle status (`status` on `RfqEntry`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[display("{}", self.as_str())]
 pub enum RfqStatus {
   /// Open for quotes (`"opened"`).
   Opened,
@@ -1732,23 +1622,17 @@ pub enum RfqStatus {
   Closed,
 }
 
-impl RfqStatus {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Opened => "opened",
-      Self::OrderCreated => "order_created",
-      Self::Closed => "closed",
-    }
-  }
-}
-
 /// RFQ market-maker response status (`status` on `RfqResponseEntry`).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, IsVariant, Display)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[display("{}", self.as_str())]
 pub enum RfqResponseStatus {
   /// Market maker acknowledged the RFQ (`"acknowledged"`).
   Acknowledged,
@@ -1756,18 +1640,6 @@ pub enum RfqResponseStatus {
   LiquidityProvided,
   /// Market maker declined (`"not_interested"`).
   NotInterested,
-}
-
-impl RfqResponseStatus {
-  /// Returns the canonical wire string.
-  #[inline]
-  pub const fn as_str(self) -> &'static str {
-    match self {
-      Self::Acknowledged => "acknowledged",
-      Self::LiquidityProvided => "liquidity_provided",
-      Self::NotInterested => "not_interested",
-    }
-  }
 }
 
 impl fmt::Display for TxType {
