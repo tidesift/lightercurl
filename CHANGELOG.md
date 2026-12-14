@@ -13,3 +13,10 @@ request.
 
 - Initialize the three-crate `lightercurl` workspace (`lightercurl-types`, `lightercurl-proto`, `lightercurl`) with Edition 2024, MSRV 1.95, `no_std` / `alloc` / `std` feature tiers, `#![forbid(unsafe_code)]`, and CI workflows.
 - Add Layer 0 Lighter wire data models in `lightercurl-types` (`Decimal`, strongly-typed `ids`, wire `enums` and `ErrorCode` constants, `error`, REST/Explorer `rest::{system, market, account, tx, explorer}`, and WebSocket `ws::{Subscription, WsRequest, WsMessage}`) with `serde` / `strict-serde` support and 54 live mainnet JSON fixtures.
+
+### Changed
+
+- Adopt `vitrina` (`0.1`) across `lightercurl-types` (preserving pure `no_std` + independent `alloc` and `std` tiers) to derive constructors, getters, builders, `as_str`/`Display`, and enum helpers (`is_*`, `unwrap_*`, `try_unwrap_*`), dropping `is_variant`, `unwrap`, and `try_unwrap` from the workspace `derive_more` features.
+- `try_unwrap_*` enum helpers now return `Result<T, Self>` (`vitrina` convention) instead of `derive_more::TryUnwrapError<Self>`.
+- Digit-bearing enum variant helpers now use `heck` snake_case naming (for example `is_l1_deposit`, `is_l2_create_order`, and `is_revoke_pub_key_without_l1_signature` instead of `is_l_1_deposit`, `is_l_2_create_order`, and `is_revoke_pub_key_without_l_1_signature`).
+- Refresh workspace and crate README headers with single-row `flat-square` badges in the Obsidian Indigo palette.
