@@ -2,11 +2,10 @@ use std::{collections::BTreeMap, string::String, vec::Vec};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use smol_str::SmolStr;
 use vitrina::View;
 
 use crate::{
-  Decimal,
+  Decimal, Utf8Bytes,
   enums::{
     CancelAllTimeInForce, DepositStatus, ErrorCode, GroupingType, L2TxAttributeType, MarginMode,
     MarginUpdateDirection, TransferRoute, TxStatus, TxType, WithdrawStatus, WithdrawType,
@@ -71,10 +70,10 @@ pub struct RespSendTx {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The L2 transaction hash.
   #[view(get(const = false))]
-  tx_hash: SmolStr,
+  tx_hash: Utf8Bytes,
   /// The predicted execution timestamp in Unix milliseconds.
   predicted_execution_time_ms: i64,
   /// Remaining volume quota, if reported.
@@ -99,9 +98,9 @@ pub struct RespSendTxBatch {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The L2 transaction hashes in batch submission order.
-  tx_hash: Vec<SmolStr>,
+  tx_hash: Vec<Utf8Bytes>,
   /// The predicted execution timestamp in Unix milliseconds.
   predicted_execution_time_ms: i64,
   /// Remaining volume quota, if reported.
@@ -126,10 +125,10 @@ pub struct TxHash {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The transaction hash.
   #[view(get(const = false))]
-  tx_hash: SmolStr,
+  tx_hash: Utf8Bytes,
 }
 
 /// Executed or pending L2 transaction record (`GET /api/v1/tx`, `GET /api/v1/txFromL1TxHash`,
@@ -148,10 +147,10 @@ pub struct EnrichedTx {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The L2 transaction hash.
   #[view(get(const = false))]
-  hash: SmolStr,
+  hash: Utf8Bytes,
   /// The transaction type discriminant.
   #[cfg_attr(feature = "serde", serde(rename = "type"))]
   tx_type: TxType,
@@ -165,7 +164,7 @@ pub struct EnrichedTx {
   transaction_index: i64,
   /// The owning L1 address string.
   #[view(get(const = false))]
-  l1_address: SmolStr,
+  l1_address: Utf8Bytes,
   /// The owning account index.
   account_index: AccountIndex,
   /// The transaction nonce (`Nonce::NIL` = `-1` on sequencer internal txs).
@@ -182,7 +181,7 @@ pub struct EnrichedTx {
   sequence_index: i64,
   /// The parent transaction hash, if any.
   #[view(get(const = false))]
-  parent_hash: SmolStr,
+  parent_hash: Utf8Bytes,
   /// The signing API key index (`ApiKeyIndex::NIL` = `255` on internal txs).
   api_key_index: ApiKeyIndex,
   /// The execution timestamp in Unix microseconds, if present.
@@ -284,7 +283,7 @@ pub struct CreateOrderTxInfo {
   /// The base64-encoded signature string.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  sig: SmolStr,
+  sig: Utf8Bytes,
   /// Optional L2 transaction attributes.
   #[cfg_attr(
     feature = "serde",
@@ -333,7 +332,7 @@ pub struct CancelOrderTxInfo {
   /// The base64-encoded signature string.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  sig: SmolStr,
+  sig: Utf8Bytes,
   /// Optional L2 transaction attributes.
   #[cfg_attr(
     feature = "serde",
@@ -368,7 +367,7 @@ pub struct CancelAllOrdersTxInfo {
   /// The base64-encoded signature string.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  sig: SmolStr,
+  sig: Utf8Bytes,
   /// Optional L2 transaction attributes.
   #[cfg_attr(
     feature = "serde",
@@ -409,7 +408,7 @@ pub struct ModifyOrderTxInfo {
   /// The base64-encoded signature string.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  sig: SmolStr,
+  sig: Utf8Bytes,
   /// Optional L2 transaction attributes.
   #[cfg_attr(
     feature = "serde",
@@ -488,7 +487,7 @@ pub struct CreateGroupedOrdersTxInfo {
   /// The base64-encoded signature string.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  sig: SmolStr,
+  sig: Utf8Bytes,
   /// Optional L2 transaction attributes.
   #[cfg_attr(
     feature = "serde",
@@ -525,7 +524,7 @@ pub struct UpdateLeverageTxInfo {
   /// The base64-encoded signature string.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  sig: SmolStr,
+  sig: Utf8Bytes,
   /// Optional L2 transaction attributes.
   #[cfg_attr(
     feature = "serde",
@@ -563,7 +562,7 @@ pub struct UpdateMarginTxInfo {
   /// The base64-encoded signature string.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  sig: SmolStr,
+  sig: Utf8Bytes,
   /// Optional L2 transaction attributes.
   #[cfg_attr(
     feature = "serde",
@@ -584,7 +583,7 @@ pub struct UpdateMarginTxInfo {
 pub struct DepositHistoryItem {
   /// The deposit identifier.
   #[view(get(const = false))]
-  id: SmolStr,
+  id: Utf8Bytes,
   /// The deposited amount.
   amount: Decimal,
   /// The deposit timestamp.
@@ -593,7 +592,7 @@ pub struct DepositHistoryItem {
   status: DepositStatus,
   /// The L1 transaction hash.
   #[view(get(const = false))]
-  l1_tx_hash: SmolStr,
+  l1_tx_hash: Utf8Bytes,
   /// The deposited asset ID.
   asset_id: AssetId,
 }
@@ -612,13 +611,13 @@ pub struct DepositHistory {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// Deposit history entries.
   deposits: Vec<DepositHistoryItem>,
   /// The pagination cursor.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  cursor: SmolStr,
+  cursor: Utf8Bytes,
 }
 
 /// Withdrawal history item (`GET /api/v1/withdraw/history`).
@@ -629,7 +628,7 @@ pub struct DepositHistory {
 pub struct WithdrawHistoryItem {
   /// The withdrawal identifier.
   #[view(get(const = false))]
-  id: SmolStr,
+  id: Utf8Bytes,
   /// The withdrawn amount.
   amount: Decimal,
   /// The withdrawal timestamp.
@@ -641,14 +640,14 @@ pub struct WithdrawHistoryItem {
   withdraw_type: WithdrawType,
   /// The L1 transaction hash.
   #[view(get(const = false))]
-  l1_tx_hash: SmolStr,
+  l1_tx_hash: Utf8Bytes,
   /// The L2 transaction hash.
   #[view(get(const = false))]
-  l2_tx_hash: SmolStr,
+  l2_tx_hash: Utf8Bytes,
   /// The L1 claim transaction hash, if claimed.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  l1_claim_tx_hash: SmolStr,
+  l1_claim_tx_hash: Utf8Bytes,
   /// The claimed L1 amount, if non-empty.
   #[cfg_attr(
     feature = "serde",
@@ -673,13 +672,13 @@ pub struct WithdrawHistory {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// Withdrawal history entries.
   withdraws: Vec<WithdrawHistoryItem>,
   /// The pagination cursor.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  cursor: SmolStr,
+  cursor: Utf8Bytes,
 }
 
 /// Internal transfer / share / staking ledger item (`GET /api/v1/transfer/history`).
@@ -690,7 +689,7 @@ pub struct WithdrawHistory {
 pub struct TransferHistoryItem {
   /// The transfer identifier.
   #[view(get(const = false))]
-  id: SmolStr,
+  id: Utf8Bytes,
   /// The transfer amount.
   amount: Decimal,
   /// The transfer timestamp.
@@ -698,20 +697,20 @@ pub struct TransferHistoryItem {
   /// The transfer kind string (for example `"L2TransferInflow"`).
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(rename = "type"))]
-  kind: SmolStr,
+  kind: Utf8Bytes,
   /// The sender L1 address string.
   #[view(get(const = false))]
-  from_l1_address: SmolStr,
+  from_l1_address: Utf8Bytes,
   /// The recipient L1 address string.
   #[view(get(const = false))]
-  to_l1_address: SmolStr,
+  to_l1_address: Utf8Bytes,
   /// The sender account index.
   from_account_index: AccountIndex,
   /// The recipient account index.
   to_account_index: AccountIndex,
   /// The L2 transaction hash.
   #[view(get(const = false))]
-  tx_hash: SmolStr,
+  tx_hash: Utf8Bytes,
   /// The transferred asset ID.
   asset_id: AssetId,
   /// The transfer fee.
@@ -736,13 +735,13 @@ pub struct TransferHistory {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// Transfer history entries.
   transfers: Vec<TransferHistoryItem>,
   /// The pagination cursor.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  cursor: SmolStr,
+  cursor: Utf8Bytes,
 }
 
 /// Supported L1/L2 bridge network entry (`GET /api/v1/deposit/networks`).
@@ -752,11 +751,11 @@ pub struct TransferHistory {
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct BridgeSupportedNetwork {
   /// The human-readable chain name (for example `"Arbitrum One"`).
-  name: SmolStr,
+  name: Utf8Bytes,
   /// The decimal chain ID string (for example `"42161"`).
-  chain_id: SmolStr,
+  chain_id: Utf8Bytes,
   /// The block explorer base URL.
-  explorer: SmolStr,
+  explorer: Utf8Bytes,
 }
 
 /// Response envelope returned by `GET /api/v1/deposit/networks`.
@@ -773,7 +772,7 @@ pub struct BridgeSupportedNetworks {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// Supported bridge deposit networks.
   networks: Vec<BridgeSupportedNetwork>,
 }
@@ -792,7 +791,7 @@ pub struct RespGetFastBridgeInfo {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The currently available fast-bridge USDC limit.
   fast_bridge_limit: Decimal,
 }
@@ -811,7 +810,7 @@ pub struct RespGetFastWithdrawalInfo {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The fast-withdraw liquidity provider account index.
   to_account_index: AccountIndex,
   /// The remaining fast-withdraw pool limit.

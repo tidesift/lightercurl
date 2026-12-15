@@ -3,7 +3,7 @@
 use core::str::FromStr;
 
 use lightercurl_types::{
-  Decimal,
+  Decimal, Utf8Bytes,
   enums::{
     AccountTradingMode, BatchStatus, CancelAllTimeInForce, CandleResolution, ErrorCode,
     FundingDirection, GroupingType, KeyType, L2TxAttributeType, MarginMode, MarginUpdateDirection,
@@ -523,6 +523,11 @@ fn signed_tx_info_payloads_round_trip() {
     Decimal::from_str("0.000100").unwrap().to_string(),
     "0.000100"
   );
+
+  let long_hash = "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  let utf8 = Utf8Bytes::copy_from_str(long_hash);
+  let encoded = serde_json::to_string(&utf8).unwrap();
+  assert_eq!(decode::<Utf8Bytes>(&encoded), long_hash);
 }
 
 #[cfg(feature = "strict-serde")]

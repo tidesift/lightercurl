@@ -1,12 +1,10 @@
 //! Error types for parsing, identifier validation, and Lighter API error payloads.
 
 use derive_more::Into;
-#[cfg(any(feature = "std", feature = "alloc"))]
-use smol_str::SmolStr;
 use vitrina::View;
 
 #[cfg(any(feature = "std", feature = "alloc"))]
-use crate::enums::ErrorCode;
+use crate::{Utf8Bytes, enums::ErrorCode};
 
 /// Error returned when parsing a [`Decimal`](crate::Decimal) fails.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -66,5 +64,5 @@ pub struct ApiError {
   /// The human-readable error message from the server.
   #[view(new(into), get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  message: SmolStr,
+  message: Utf8Bytes,
 }

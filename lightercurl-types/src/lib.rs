@@ -16,6 +16,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 mod decimal;
 pub use decimal::Decimal;
+pub use packvec::Utf8Bytes;
 
 pub mod enums;
 pub mod error;
@@ -36,8 +37,10 @@ mod utils;
 mod tests {
   use core::str::FromStr;
 
+  use vitrina::Viewable;
+
   use super::{
-    Decimal, VERSION,
+    Decimal, Utf8Bytes, VERSION,
     enums::{CandleResolution, ErrorCode, KeyType, MarginMode, OrderType, TimeInForce, TxType},
     ids::{
       AccountIndex, ApiKeyIndex, ChainId, MAX_ACCOUNT_INDEX, MAX_API_KEY_INDEX, MAX_MARKET_INDEX,
@@ -136,5 +139,50 @@ mod tests {
     assert_eq!(MarginMode::try_from(0).unwrap(), MarginMode::Cross);
     assert!(ErrorCode::OK.is_ok());
     assert!(!ErrorCode::INVALID_NONCE.is_ok());
+  }
+
+  #[test]
+  fn utf8_bytes_core_and_view_round_trip() {
+    let empty = Utf8Bytes::new();
+    assert!(empty.is_empty());
+    assert_eq!(empty.as_str(), "");
+    assert_eq!(empty.view(), "");
+
+    let static_sym = Utf8Bytes::from_static("ETH/USDC");
+    assert_eq!(static_sym, "ETH/USDC");
+    assert_eq!(static_sym.as_str(), "ETH/USDC");
+    assert_eq!(static_sym.view(), "ETH/USDC");
+
+    let copied = Utf8Bytes::copy_from_str("ETH");
+    assert_eq!(copied, "ETH");
+    assert_eq!(Utf8Bytes::try_copy_from_str("LIT").unwrap(), "LIT");
+
+    let dec = Decimal::try_from(Utf8Bytes::from_static("1490.50")).unwrap();
+    assert_eq!(dec, Decimal::from_str("1490.50").unwrap());
+  }
+
+  #[cfg(all(any(feature = "std", feature = "alloc"), target_has_atomic = "ptr"))]
+  #[test]
+  fn utf8_bytes_heap_and_api_error() {
+    let long = std::string::String::from(
+      "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    );
+    let owned = Utf8Bytes::from(long.clone());
+    assert_eq!(owned.as_str(), long.as_str());
+    assert_eq!(owned.into_string(), long);
+
+    let err = super::error::ApiError::new(ErrorCode::INVALID_PARAM, "invalid parameter");
+    assert_eq!(err.code(), ErrorCode::INVALID_PARAM);
+    assert_eq!(err.message(), "invalid parameter");
+  }
+
+  #[cfg(feature = "serde")]
+  #[test]
+  fn utf8_bytes_serde_round_trip() {
+    let value = Utf8Bytes::from_static("ETH/USDC");
+    let json = serde_json::to_string(&value).unwrap();
+    assert_eq!(json, "\"ETH/USDC\"");
+    let decoded: Utf8Bytes = serde_json::from_str(&json).unwrap();
+    assert_eq!(decoded, value);
   }
 }

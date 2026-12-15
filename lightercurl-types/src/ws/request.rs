@@ -2,11 +2,10 @@ use std::{string::String, vec::Vec};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use smol_str::SmolStr;
 use vitrina::View;
 
 use super::Subscription;
-use crate::{enums::TxType, ids::MarketId};
+use crate::{Utf8Bytes, enums::TxType, ids::MarketId};
 
 /// Payload of a client `"subscribe"` WebSocket frame.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
@@ -101,7 +100,7 @@ pub struct WsSendTxData {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  id: Option<SmolStr>,
+  id: Option<Utf8Bytes>,
   /// The transaction type.
   tx_type: TxType,
   /// The JSON-encoded signed transaction payload.
@@ -139,7 +138,7 @@ pub struct WsSendTxBatchData {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  id: Option<SmolStr>,
+  id: Option<Utf8Bytes>,
   /// The JSON-encoded transaction types array string.
   #[view(new(into))]
   tx_types: String,

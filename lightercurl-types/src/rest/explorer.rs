@@ -1,11 +1,10 @@
 use jiff::Timestamp;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use smol_str::SmolStr;
 use vitrina::View;
 
 use crate::{
-  Decimal,
+  Decimal, Utf8Bytes,
   enums::BatchStatus,
   ids::{BatchNumber, BlockHeight, MarketId},
 };
@@ -18,13 +17,13 @@ use crate::{
 pub struct ExplorerBatchDetails {
   /// The Ethereum L1 batch commitment transaction hash, if committed.
   #[cfg_attr(feature = "serde", serde(default))]
-  commit_tx_hash: Option<SmolStr>,
+  commit_tx_hash: Option<Utf8Bytes>,
   /// The Ethereum L1 ZK proof verification transaction hash, if verified.
   #[cfg_attr(feature = "serde", serde(default))]
-  verify_tx_hash: Option<SmolStr>,
+  verify_tx_hash: Option<Utf8Bytes>,
   /// The Ethereum L1 batch execution transaction hash, if executed.
   #[cfg_attr(feature = "serde", serde(default))]
-  execute_tx_hash: Option<SmolStr>,
+  execute_tx_hash: Option<Utf8Bytes>,
 }
 
 /// Recent rollup block summary returned by Explorer `GET /blocks`.
@@ -79,7 +78,7 @@ pub struct ExplorerBatch {
 pub struct ExplorerMarket {
   /// The market symbol.
   #[view(get(const = false))]
-  symbol: SmolStr,
+  symbol: Utf8Bytes,
   /// The public market index.
   market_index: MarketId,
 }
@@ -118,13 +117,13 @@ pub struct ExplorerTradePubData {
   taker_fee: i32,
   /// The string-encoded taker account index.
   #[view(get(const = false))]
-  taker_account_index: SmolStr,
+  taker_account_index: Utf8Bytes,
   /// The string-encoded maker account index.
   #[view(get(const = false))]
-  maker_account_index: SmolStr,
+  maker_account_index: Utf8Bytes,
   /// The string-encoded fee collector account index.
   #[view(get(const = false))]
-  fee_account_index: SmolStr,
+  fee_account_index: Utf8Bytes,
   /// The execution price.
   price: Decimal,
   /// The execution size.
@@ -135,14 +134,14 @@ pub struct ExplorerTradePubData {
   /// The optional integrator maker fee collector index.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  integrator_maker_fee_collector_index: Option<SmolStr>,
+  integrator_maker_fee_collector_index: Option<Utf8Bytes>,
   /// The optional integrator taker fee in ticks.
   #[cfg_attr(feature = "serde", serde(default))]
   integrator_taker_fee: Option<i32>,
   /// The optional integrator taker fee collector index.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  integrator_taker_fee_collector_index: Option<SmolStr>,
+  integrator_taker_fee_collector_index: Option<Utf8Bytes>,
 }
 
 impl ExplorerTradePubData {
@@ -175,10 +174,10 @@ pub struct ExplorerTradePubDataEnvelope {
 pub struct ExplorerLog<P> {
   /// The symbolic transaction type name (for example `"InternalClaimOrder"`).
   #[view(get(const = false))]
-  tx_type: SmolStr,
+  tx_type: Utf8Bytes,
   /// The transaction hash.
   #[view(get(const = false))]
-  hash: SmolStr,
+  hash: Utf8Bytes,
   /// The RFC 3339 execution timestamp.
   #[view(get(by = copy))]
   time: Timestamp,
@@ -187,7 +186,7 @@ pub struct ExplorerLog<P> {
   pubdata: P,
   /// The pubdata type tag (for example `"Trade"`).
   #[view(get(const = false))]
-  pubdata_type: SmolStr,
+  pubdata_type: Utf8Bytes,
   /// The L2 block number containing this log.
   block_number: BlockHeight,
   /// The rollup batch number, if batched.
@@ -196,5 +195,5 @@ pub struct ExplorerLog<P> {
   /// The optional execution status string.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  status: Option<SmolStr>,
+  status: Option<Utf8Bytes>,
 }

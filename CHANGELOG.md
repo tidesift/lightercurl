@@ -20,3 +20,4 @@ request.
 - `try_unwrap_*` enum helpers now return `Result<T, Self>` (`vitrina` convention) instead of `derive_more::TryUnwrapError<Self>`.
 - Digit-bearing enum variant helpers now use `heck` snake_case naming (for example `is_l1_deposit`, `is_l2_create_order`, and `is_revoke_pub_key_without_l1_signature` instead of `is_l_1_deposit`, `is_l_2_create_order`, and `is_revoke_pub_key_without_l_1_signature`).
 - Refresh workspace and crate README headers with single-row `flat-square` badges in the Obsidian Indigo palette.
+- Migrate compact wire string fields and `Decimal` conversions to `packvec::Utf8Bytes` (`packvec` `0.1.1` with native `vitrina` support), re-exporting `Utf8Bytes` from `lightercurl-types` and `lightercurl` and enabling `TryFrom<Utf8Bytes> for Decimal` in pure `no_std`.

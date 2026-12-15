@@ -1,9 +1,9 @@
 use std::{format, string::String};
 
-use smol_str::SmolStr;
 use vitrina::View;
 
 use crate::{
+  Utf8Bytes,
   enums::CandleResolution,
   ids::{AccountIndex, MarketId},
 };
@@ -24,13 +24,13 @@ pub struct CandleSubscription {
 pub struct UpDownCandleSubscription {
   /// The underlying asset symbol.
   #[view(new(into))]
-  symbol: SmolStr,
+  symbol: Utf8Bytes,
   /// The series duration (for example `"15m"`).
   #[view(new(into))]
-  duration: SmolStr,
+  duration: Utf8Bytes,
   /// The candle resolution (`"1s"` or `"30s"`).
   #[view(new(into))]
-  resolution: SmolStr,
+  resolution: Utf8Bytes,
 }
 
 /// Parameters for [`Subscription::AccountMarket`] and [`Subscription::AccountOrders`].

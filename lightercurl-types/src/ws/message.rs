@@ -3,11 +3,10 @@ use std::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use jiff::Timestamp;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use smol_str::SmolStr;
 use vitrina::View;
 
 use crate::{
-  Decimal,
+  Decimal, Utf8Bytes,
   enums::{AccountTradingMode, ErrorCode},
   error::ApiError,
   ids::{AccountIndex, BlockHeight, MarketId, Nonce, TradeId},
@@ -32,7 +31,7 @@ pub struct WsConnected {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  session_id: Option<SmolStr>,
+  session_id: Option<Utf8Bytes>,
 }
 
 /// Graceful shutdown warning sent before the server closes with WebSocket code `1012`.
@@ -57,14 +56,14 @@ pub struct WsErrorEnvelope {
     feature = "serde",
     serde(rename = "type", default, skip_serializing_if = "Option::is_none")
   )]
-  kind: Option<SmolStr>,
+  kind: Option<Utf8Bytes>,
   /// The optional client request correlation ID.
   #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  id: Option<SmolStr>,
+  id: Option<Utf8Bytes>,
   /// The Lighter API error code and message.
   error: ApiError,
 }
@@ -113,7 +112,7 @@ pub struct WsOrderBook {
 pub struct WsOrderBookUpdate {
   /// The colon-delimited channel name (`"order_book:{market_id}"`).
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// The update timestamp in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   last_updated_at: Option<i64>,
@@ -134,7 +133,7 @@ pub struct WsTicker {
   /// The market symbol (`s`).
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(rename = "s"))]
-  symbol: SmolStr,
+  symbol: Utf8Bytes,
   /// The best ask level (`a`), if present.
   #[cfg_attr(feature = "serde", serde(rename = "a", default))]
   best_ask: Option<WsOrderBookLevel>,
@@ -154,7 +153,7 @@ pub struct WsTicker {
 pub struct WsTickerUpdate {
   /// The channel name (`"ticker:{market_id}"`).
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// The update timestamp in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   last_updated_at: Option<i64>,
@@ -177,7 +176,7 @@ pub struct WsMarketStats {
   /// The market symbol, if present.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  symbol: Option<SmolStr>,
+  symbol: Option<Utf8Bytes>,
   /// The market ID.
   market_id: MarketId,
   /// The index price, if present.
@@ -254,7 +253,7 @@ pub enum WsMarketStatsPayload {
   /// Single-market statistics object.
   Single(Box<WsMarketStats>),
   /// Map keyed by decimal market ID string.
-  Many(BTreeMap<SmolStr, WsMarketStats>),
+  Many(BTreeMap<Utf8Bytes, WsMarketStats>),
 }
 
 /// Perpetual market statistics update (`subscribed/market_stats` or `update/market_stats`).
@@ -265,7 +264,7 @@ pub enum WsMarketStatsPayload {
 pub struct WsMarketStatsUpdate {
   /// The channel name.
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// The single-market or multi-market stats payload.
   market_stats: WsMarketStatsPayload,
   /// The server timestamp in Unix milliseconds, if present.
@@ -282,7 +281,7 @@ pub struct WsSpotMarketStats {
   /// The spot pair symbol, if present.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  symbol: Option<SmolStr>,
+  symbol: Option<Utf8Bytes>,
   /// The market ID.
   market_id: MarketId,
   /// Oracle index price, if present.
@@ -326,7 +325,7 @@ pub enum WsSpotMarketStatsPayload {
   /// Single-market spot statistics object.
   Single(Box<WsSpotMarketStats>),
   /// Map keyed by decimal market ID string.
-  Many(BTreeMap<SmolStr, WsSpotMarketStats>),
+  Many(BTreeMap<Utf8Bytes, WsSpotMarketStats>),
 }
 
 /// Spot market statistics update (`subscribed/spot_market_stats` or `update/spot_market_stats`).
@@ -337,7 +336,7 @@ pub enum WsSpotMarketStatsPayload {
 pub struct WsSpotMarketStatsUpdate {
   /// The channel name.
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// The spot stats payload.
   spot_market_stats: WsSpotMarketStatsPayload,
   /// The server timestamp in Unix milliseconds, if present.
@@ -353,7 +352,7 @@ pub struct WsSpotMarketStatsUpdate {
 pub struct WsTradeUpdate {
   /// The channel name (`"trade:{market_id}"`).
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// Liquidation trade fills.
   #[cfg_attr(feature = "serde", serde(default))]
   liquidation_trades: Vec<Trade>,
@@ -373,7 +372,7 @@ pub struct WsTradeUpdate {
 pub struct WsCandleUpdate {
   /// The channel name (`"candle:{market_id}:{resolution}"`).
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// The server timestamp in Unix milliseconds.
   timestamp: i64,
   /// Up to 2 live/just-closed candlesticks.
@@ -388,7 +387,7 @@ pub struct WsCandleUpdate {
 pub struct WsMarkPriceCandleUpdate {
   /// The channel name (`"mark_price_candle:{market_id}:{resolution}"`).
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// The server timestamp in Unix milliseconds.
   timestamp: i64,
   /// Mark-price candlesticks.
@@ -403,7 +402,7 @@ pub struct WsMarkPriceCandleUpdate {
 pub struct WsHeightUpdate {
   /// The channel name (`"height"`).
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// The current L2 block height.
   height: BlockHeight,
   /// The optional server timestamp in Unix milliseconds.
@@ -421,13 +420,13 @@ pub struct WsAccountAll {
   account: AccountIndex,
   /// Updated spot/collateral assets (`None` when unchanged/null on deltas).
   #[cfg_attr(feature = "serde", serde(default))]
-  assets: Option<BTreeMap<SmolStr, AccountAsset>>,
+  assets: Option<BTreeMap<Utf8Bytes, AccountAsset>>,
   /// Binary-options positions keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
-  bo_positions: BTreeMap<SmolStr, AccountBinaryOptionsPosition>,
+  bo_positions: BTreeMap<Utf8Bytes, AccountBinaryOptionsPosition>,
   /// The channel name (`"account_all:{account_id}"`).
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// 24-hour trade count, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   daily_trades_count: Option<i64>,
@@ -454,16 +453,16 @@ pub struct WsAccountAll {
   total_volume: Option<f64>,
   /// Funding payments keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
-  funding_histories: BTreeMap<SmolStr, Vec<PositionFunding>>,
+  funding_histories: BTreeMap<Utf8Bytes, Vec<PositionFunding>>,
   /// Perpetual positions keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
-  positions: BTreeMap<SmolStr, AccountPosition>,
+  positions: BTreeMap<Utf8Bytes, AccountPosition>,
   /// Pool shares held by the account.
   #[cfg_attr(feature = "serde", serde(default))]
   shares: Vec<PublicPoolShare>,
   /// Trade fills keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
-  trades: BTreeMap<SmolStr, Vec<Trade>>,
+  trades: BTreeMap<Utf8Bytes, Vec<Trade>>,
   /// The transaction execution time in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   transaction_time: Option<i64>,
@@ -479,10 +478,10 @@ pub struct WsAccountMarket {
   account: AccountIndex,
   /// Updated spot/collateral assets keyed by asset ID string, if present.
   #[cfg_attr(feature = "serde", serde(default))]
-  assets: Option<BTreeMap<SmolStr, AccountAsset>>,
+  assets: Option<BTreeMap<Utf8Bytes, AccountAsset>>,
   /// The channel name (`"account_market:{market_id}:{account_id}"`).
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// Funding history records on this market, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   funding_history: Option<Vec<PositionFunding>>,
@@ -560,7 +559,7 @@ pub struct WsUserStats {
 pub struct WsUserStatsUpdate {
   /// The channel name (`"user_stats:{account_id}"`).
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// Account margin/balance statistics.
   stats: WsUserStats,
   /// The server timestamp in Unix milliseconds.
@@ -575,7 +574,7 @@ pub struct WsUserStatsUpdate {
 pub struct WsAccountTx {
   /// The channel name (`"account_tx:{account_id}"`).
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// Transactions in this update.
   txs: Vec<EnrichedTx>,
 }
@@ -588,9 +587,9 @@ pub struct WsAccountTx {
 pub struct WsAccountAllOrders {
   /// The channel name.
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// Orders keyed by market ID string.
-  orders: BTreeMap<SmolStr, Vec<Order>>,
+  orders: BTreeMap<Utf8Bytes, Vec<Order>>,
 }
 
 /// Account orders on a single market (`subscribed/account_orders` or `update/account_orders`).
@@ -603,11 +602,11 @@ pub struct WsAccountOrders {
   account: AccountIndex,
   /// The channel name.
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// The update nonce.
   nonce: Nonce,
   /// Orders keyed by market ID string.
-  orders: BTreeMap<SmolStr, Vec<Order>>,
+  orders: BTreeMap<Utf8Bytes, Vec<Order>>,
 }
 
 /// Account trades stream (`subscribed/account_all_trades` or `update/account_all_trades`).
@@ -618,10 +617,10 @@ pub struct WsAccountOrders {
 pub struct WsAccountAllTrades {
   /// The channel name.
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// Trades keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
-  trades: BTreeMap<SmolStr, Vec<Trade>>,
+  trades: BTreeMap<Utf8Bytes, Vec<Trade>>,
   /// Cumulative trading volume, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   total_volume: Option<f64>,
@@ -644,22 +643,22 @@ pub struct WsAccountAllTrades {
 pub struct WsAccountAllPositions {
   /// Binary-options positions keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
-  bo_positions: BTreeMap<SmolStr, AccountBinaryOptionsPosition>,
+  bo_positions: BTreeMap<Utf8Bytes, AccountBinaryOptionsPosition>,
   /// The channel name.
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// Perpetual positions keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
-  positions: BTreeMap<SmolStr, AccountPosition>,
+  positions: BTreeMap<Utf8Bytes, AccountPosition>,
   /// Pool shares.
   #[cfg_attr(feature = "serde", serde(default))]
   shares: Vec<PublicPoolShare>,
   /// Most recent funding payment per market, if present.
   #[cfg_attr(feature = "serde", serde(default))]
-  last_funding_round: Option<BTreeMap<SmolStr, Decimal>>,
+  last_funding_round: Option<BTreeMap<Utf8Bytes, Decimal>>,
   /// Most recent funding discount per market, if present.
   #[cfg_attr(feature = "serde", serde(default))]
-  last_funding_discount: Option<BTreeMap<SmolStr, Decimal>>,
+  last_funding_discount: Option<BTreeMap<Utf8Bytes, Decimal>>,
   /// Transaction execution time in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   transaction_time: Option<i64>,
@@ -672,10 +671,10 @@ pub struct WsAccountAllPositions {
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAccountAllAssets {
   /// Assets keyed by asset ID string.
-  assets: BTreeMap<SmolStr, AccountAsset>,
+  assets: BTreeMap<Utf8Bytes, AccountAsset>,
   /// The channel name.
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// The server timestamp in Unix milliseconds.
   timestamp: i64,
   /// Transaction execution time in Unix microseconds, if present.
@@ -706,10 +705,10 @@ pub struct WsAvgEntryPrice {
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAccountSpotAvgEntryPrices {
   /// Average entry prices keyed by asset ID string.
-  avg_entry_prices: BTreeMap<SmolStr, WsAvgEntryPrice>,
+  avg_entry_prices: BTreeMap<Utf8Bytes, WsAvgEntryPrice>,
   /// The channel name.
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// The server timestamp in Unix milliseconds.
   timestamp: i64,
 }
@@ -722,24 +721,24 @@ pub struct WsAccountSpotAvgEntryPrices {
 pub struct WsPoolData {
   /// The channel name.
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// The pool account index.
   account: AccountIndex,
   /// Pool trade fills keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
-  trades: BTreeMap<SmolStr, Vec<Trade>>,
+  trades: BTreeMap<Utf8Bytes, Vec<Trade>>,
   /// Pool orders keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
-  orders: BTreeMap<SmolStr, Vec<Order>>,
+  orders: BTreeMap<Utf8Bytes, Vec<Order>>,
   /// Pool positions keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
-  positions: BTreeMap<SmolStr, Vec<AccountPosition>>,
+  positions: BTreeMap<Utf8Bytes, Vec<AccountPosition>>,
   /// Pool share holdings.
   #[cfg_attr(feature = "serde", serde(default))]
   shares: Vec<PublicPoolShare>,
   /// Pool funding histories keyed by market ID string.
   #[cfg_attr(feature = "serde", serde(default))]
-  funding_histories: BTreeMap<SmolStr, Vec<PositionFunding>>,
+  funding_histories: BTreeMap<Utf8Bytes, Vec<PositionFunding>>,
 }
 
 /// Public pool info update (`subscribed/pool_info` or `update/pool_info`).
@@ -750,7 +749,7 @@ pub struct WsPoolData {
 pub struct WsPoolInfoUpdate {
   /// The channel name.
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// The pool performance metrics.
   pool_info: PublicPoolInfo,
 }
@@ -763,7 +762,7 @@ pub struct WsPoolInfoUpdate {
 pub struct WsLiquidationNotification {
   /// The notification ID.
   #[view(get(const = false))]
-  id: SmolStr,
+  id: Utf8Bytes,
   /// Whether the liquidated side was ask.
   is_ask: bool,
   /// USDC notional amount liquidated.
@@ -788,7 +787,7 @@ pub struct WsLiquidationNotification {
 pub struct WsDeleverageNotification {
   /// The notification ID.
   #[view(get(const = false))]
-  id: SmolStr,
+  id: Utf8Bytes,
   /// USDC notional amount deleveraged.
   usdc_amount: Decimal,
   /// The deleveraged size.
@@ -809,7 +808,7 @@ pub struct WsDeleverageNotification {
 pub struct WsAnnouncementNotification {
   /// The announcement title.
   #[view(get(const = false))]
-  title: SmolStr,
+  title: Utf8Bytes,
   /// The announcement body text.
   content: String,
   /// The creation timestamp in Unix seconds.
@@ -838,7 +837,7 @@ pub enum WsNotificationContent {
 pub struct WsNotification {
   /// The notification ID.
   #[view(get(const = false))]
-  id: SmolStr,
+  id: Utf8Bytes,
   /// Notification creation timestamp.
   #[view(get(by = copy))]
   created_at: Timestamp,
@@ -847,7 +846,7 @@ pub struct WsNotification {
   updated_at: Timestamp,
   /// The notification kind string (`"liquidation"`, `"deleverage"`, `"announcement"`).
   #[view(get(const = false))]
-  kind: SmolStr,
+  kind: Utf8Bytes,
   /// The target account index.
   account_index: AccountIndex,
   /// The typed notification content.
@@ -868,7 +867,7 @@ pub struct WsNotification {
 pub struct WsNotificationsUpdate {
   /// The channel name.
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// The notifications in this batch.
   notifs: Vec<WsNotification>,
 }
@@ -881,7 +880,7 @@ pub struct WsNotificationsUpdate {
 pub struct WsLivePoints {
   /// The channel name (`"live_points:{account_id}"`).
   #[view(get(const = false))]
-  channel: SmolStr,
+  channel: Utf8Bytes,
   /// The accrued live points total.
   total_live_points: f64,
 }
