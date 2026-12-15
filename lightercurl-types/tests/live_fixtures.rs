@@ -1,4 +1,6 @@
 #![cfg(all(feature = "serde", any(feature = "std", feature = "alloc")))]
+// `packvec::Utf8Bytes` has immutable `Eq`/`Ord`/`Hash`; its internal `UnsafeCell` is layout-only.
+#![allow(clippy::mutable_key_type)]
 
 use core::str::FromStr;
 
