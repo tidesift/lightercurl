@@ -1,13 +1,15 @@
+// `packvec::Utf8Bytes` has immutable `Eq`/`Ord`/`Hash`; its internal `UnsafeCell` is layout-only.
+#![allow(clippy::mutable_key_type)]
+
 use std::{collections::BTreeMap, string::String, vec::Vec};
 
 use alloy_primitives::Address;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use smol_str::SmolStr;
 use vitrina::View;
 
 use crate::{
-  Decimal,
+  Decimal, Utf8Bytes,
   enums::{
     AccountTradingMode, AssetMarginMode, ErrorCode, FundingDirection, KeyType, LiquidationType,
     MarginMode, MarketKind, OrderStatus, OrderType, PositionSign, TimeInForce, TriggerStatus,
@@ -25,7 +27,7 @@ use crate::{
 pub struct AccountAsset {
   /// The asset symbol (for example `"ETH"`, `"USDC"`).
   #[view(get(const = false))]
-  symbol: SmolStr,
+  symbol: Utf8Bytes,
   /// The asset ID.
   asset_id: AssetId,
   /// Total spot balance in coin units.
@@ -53,7 +55,7 @@ pub struct AccountPosition {
   market_id: MarketId,
   /// The market symbol.
   #[view(get(const = false))]
-  symbol: SmolStr,
+  symbol: Utf8Bytes,
   /// The configured initial margin fraction percentage string.
   initial_margin_fraction: Decimal,
   /// The number of active resting orders on this market.
@@ -216,7 +218,7 @@ pub struct ApprovedIntegrator {
   account_index: AccountIndex,
   /// The integrator display name.
   #[view(get(const = false))]
-  name: SmolStr,
+  name: Utf8Bytes,
   /// Maximum perpetual taker fee in millionths.
   max_perps_taker_fee: i32,
   /// Maximum perpetual maker fee in millionths.
@@ -237,7 +239,7 @@ pub struct ApprovedIntegrator {
 pub struct SubAccountMetadata {
   /// The display color label (may be empty).
   #[cfg_attr(feature = "serde", serde(default))]
-  color: SmolStr,
+  color: Utf8Bytes,
 }
 
 /// Account summary item returned inside `GET /api/v1/accountsByL1Address`.
@@ -254,7 +256,7 @@ pub struct Account {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The account type code (`0` = regular, `2` = public pool, `3` = LLP, `4` = staking pool).
   account_type: u8,
   /// The account trading mode (`Classic` or `Unified`).
@@ -300,7 +302,7 @@ pub struct SubAccounts {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The queried Ethereum L1 address.
   #[view(get(by = copy))]
   l1_address: Address,
@@ -312,7 +314,7 @@ pub struct SubAccounts {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  next_cursor: Option<SmolStr>,
+  next_cursor: Option<Utf8Bytes>,
 }
 
 /// Full account state returned inside `GET /api/v1/account`.
@@ -329,7 +331,7 @@ pub struct DetailedAccount {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The account type code.
   account_type: u8,
   /// The account trading mode (`Classic` or `Unified`).
@@ -365,7 +367,7 @@ pub struct DetailedAccount {
   /// The display name.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  name: SmolStr,
+  name: Utf8Bytes,
   /// The display description.
   #[cfg_attr(feature = "serde", serde(default))]
   description: String,
@@ -375,13 +377,13 @@ pub struct DetailedAccount {
   /// Referral points share percentage string.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  referral_points_percentage: SmolStr,
+  referral_points_percentage: Utf8Bytes,
   /// Whether this account is eligible for RFQ.
   #[cfg_attr(feature = "serde", serde(default))]
   can_rfq: bool,
   /// Market IDs on which this account may submit RFQs.
   #[cfg_attr(feature = "serde", serde(default))]
-  can_rfq_market_ids: Vec<SmolStr>,
+  can_rfq_market_ids: Vec<Utf8Bytes>,
   /// Whether delegated agent execution is enabled.
   #[cfg_attr(feature = "serde", serde(default))]
   agent_enabled: bool,
@@ -425,7 +427,7 @@ pub struct DetailedAccount {
   /// Optional deployment instance identifier.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  instance: Option<SmolStr>,
+  instance: Option<Utf8Bytes>,
 }
 
 /// Response envelope returned by `GET /api/v1/account`.
@@ -442,7 +444,7 @@ pub struct DetailedAccounts {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The total matching account count.
   total: i64,
   /// The detailed account records.
@@ -453,7 +455,7 @@ pub struct DetailedAccounts {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  next_cursor: Option<SmolStr>,
+  next_cursor: Option<Utf8Bytes>,
 }
 
 /// Public pool summary returned by `GET /api/v1/publicPoolsMetadata`.
@@ -470,7 +472,7 @@ pub struct PublicPoolMetadata {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The pool account index.
   account_index: AccountIndex,
   /// Pool creation timestamp in Unix milliseconds.
@@ -483,7 +485,7 @@ pub struct PublicPoolMetadata {
   account_type: u8,
   /// The pool name.
   #[view(get(const = false))]
-  name: SmolStr,
+  name: Utf8Bytes,
   /// The pool operator's L1 address.
   #[view(get(by = copy))]
   l1_address: Address,
@@ -528,7 +530,7 @@ pub struct RespPublicPoolsMetadata {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// Public pool metadata records.
   public_pools: Vec<PublicPoolMetadata>,
 }
@@ -543,7 +545,7 @@ pub struct ApiKeySeries {
   creator_account_index: AccountIndex,
   /// The series tag (for example `"btc-updown-5m"`).
   #[view(get(const = false))]
-  tag: SmolStr,
+  tag: Utf8Bytes,
 }
 
 /// Optional market, IP, and expiry restrictions configured on an [`ApiKey`].
@@ -560,7 +562,7 @@ pub struct ApiKeyRestrictions {
   series: Vec<ApiKeySeries>,
   /// Whitelisted client IP addresses (empty means unrestricted).
   #[cfg_attr(feature = "serde", serde(default))]
-  allowed_ips: Vec<SmolStr>,
+  allowed_ips: Vec<Utf8Bytes>,
   /// Expiry timestamp in Unix seconds (`0` means no expiry).
   #[cfg_attr(feature = "serde", serde(default))]
   valid_until: i64,
@@ -583,7 +585,7 @@ pub struct ApiKey {
   key_type: Option<KeyType>,
   /// The lowercase hex-encoded public key (40-byte Schnorr or 33-byte compressed ECDSA).
   #[view(get(const = false))]
-  public_key: SmolStr,
+  public_key: Utf8Bytes,
   /// The last-update transaction time in Unix microseconds.
   transaction_time: i64,
   /// Optional IP/market/expiry restrictions configured on this key.
@@ -605,7 +607,7 @@ pub struct AccountApiKeys {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// Registered API keys for the account.
   api_keys: Vec<ApiKey>,
 }
@@ -624,7 +626,7 @@ pub struct NextNonce {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The next expected transaction nonce for the queried `(account_index, api_key_index)`.
   nonce: Nonce,
 }
@@ -643,12 +645,12 @@ pub struct AccountLimits {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// Maximum LLP ownership percentage.
   max_llp_percentage: i32,
   /// The current tier slug.
   #[view(get(const = false))]
-  user_tier: SmolStr,
+  user_tier: Utf8Bytes,
   /// Whether this account can create a public pool.
   can_create_public_pool: bool,
   /// Maximum LLP deposit amount.
@@ -663,29 +665,29 @@ pub struct AccountLimits {
   leased_lit: Decimal,
   /// Human-readable tier name.
   #[view(get(const = false))]
-  user_tier_name: SmolStr,
+  user_tier_name: Utf8Bytes,
   /// Last tier update timestamp in Unix milliseconds, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   user_tier_last_update: Option<i64>,
   /// Binary-options tier name, if reported.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  bo_user_tier_name: Option<SmolStr>,
+  bo_user_tier_name: Option<Utf8Bytes>,
   /// Binary-options fee multiplier, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   bo_fee_rate: Option<f64>,
   /// Remaining transaction volume quota, if reported.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  volume_quota_remaining: Option<SmolStr>,
+  volume_quota_remaining: Option<Utf8Bytes>,
   /// Total volume quota cap, if reported.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  volume_quota_cap: Option<SmolStr>,
+  volume_quota_cap: Option<Utf8Bytes>,
   /// Volume quota purchase cap, if reported.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  volume_quota_purchase_cap: Option<SmolStr>,
+  volume_quota_purchase_cap: Option<Utf8Bytes>,
 }
 
 /// Account PnL time-series point inside [`AccountPnL`].
@@ -743,10 +745,10 @@ pub struct AccountPnL {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The requested resolution.
   #[view(get(const = false))]
-  resolution: SmolStr,
+  resolution: Utf8Bytes,
   /// Historical PnL points.
   pnl: Vec<PnLEntry>,
 }
@@ -790,7 +792,7 @@ pub struct PositionFundings {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// Funding payment records.
   position_fundings: Vec<PositionFunding>,
   /// The pagination cursor, if present.
@@ -799,7 +801,7 @@ pub struct PositionFundings {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  next_cursor: Option<SmolStr>,
+  next_cursor: Option<Utf8Bytes>,
 }
 
 /// Liquidation trade summary inside [`Liquidation`].
@@ -885,13 +887,13 @@ pub struct LiquidationInfo {
   risk_info_after: RiskInfo,
   /// Mark prices keyed by market identifier.
   #[cfg_attr(feature = "serde", serde(default))]
-  mark_prices: BTreeMap<SmolStr, Decimal>,
+  mark_prices: BTreeMap<Utf8Bytes, Decimal>,
   /// Account collateral asset balances snapshot.
   #[cfg_attr(feature = "serde", serde(default))]
   assets: Vec<AccountAsset>,
   /// Asset oracle index prices keyed by asset identifier.
   #[cfg_attr(feature = "serde", serde(default))]
-  asset_index_prices: BTreeMap<SmolStr, Decimal>,
+  asset_index_prices: BTreeMap<Utf8Bytes, Decimal>,
 }
 
 /// Account liquidation or deleverage record (`GET /api/v1/liquidations`).
@@ -929,7 +931,7 @@ pub struct LiquidationInfos {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// Liquidation records.
   liquidations: Vec<Liquidation>,
   /// The pagination cursor, if present.
@@ -938,7 +940,7 @@ pub struct LiquidationInfos {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  next_cursor: Option<SmolStr>,
+  next_cursor: Option<Utf8Bytes>,
 }
 
 /// Full order record shared across REST (`accountActiveOrders`, `accountInactiveOrders`, `accountOrders`)
@@ -954,16 +956,16 @@ pub struct Order {
   client_order_index: ClientOrderIndex,
   /// The string-encoded order ID.
   #[view(get(const = false))]
-  order_id: SmolStr,
+  order_id: Utf8Bytes,
   /// The string-encoded client order ID.
   #[view(get(const = false))]
-  client_order_id: SmolStr,
+  client_order_id: Utf8Bytes,
   /// The market ID.
   market_index: MarketId,
   /// The market symbol, if present.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  market_symbol: Option<SmolStr>,
+  market_symbol: Option<Utf8Bytes>,
   /// The market product kind, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   market_kind: Option<MarketKind>,
@@ -989,7 +991,7 @@ pub struct Order {
   filled_quote_amount: Decimal,
   /// Order side label string.
   #[view(get(const = false))]
-  side: SmolStr,
+  side: Utf8Bytes,
   /// The order type.
   #[cfg_attr(feature = "serde", serde(rename = "type"))]
   order_type: OrderType,
@@ -1011,28 +1013,28 @@ pub struct Order {
   parent_order_index: OrderIndex,
   /// The string-encoded parent order ID.
   #[view(get(const = false))]
-  parent_order_id: SmolStr,
+  parent_order_id: Utf8Bytes,
   /// First triggered child order ID string.
   #[view(get(const = false))]
-  to_trigger_order_id_0: SmolStr,
+  to_trigger_order_id_0: Utf8Bytes,
   /// Second triggered child order ID string.
   #[view(get(const = false))]
-  to_trigger_order_id_1: SmolStr,
+  to_trigger_order_id_1: Utf8Bytes,
   /// Sibling order ID string to cancel on fill.
   #[view(get(const = false))]
-  to_cancel_order_id_0: SmolStr,
+  to_cancel_order_id_0: Utf8Bytes,
   /// Optional integrator fee collector account index string.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  integrator_fee_collector_index: Option<SmolStr>,
+  integrator_fee_collector_index: Option<Utf8Bytes>,
   /// Optional integrator taker fee string.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  integrator_taker_fee: Option<SmolStr>,
+  integrator_taker_fee: Option<Utf8Bytes>,
   /// Optional integrator maker fee string.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  integrator_maker_fee: Option<SmolStr>,
+  integrator_maker_fee: Option<Utf8Bytes>,
   /// Optional order flags bitmask.
   #[cfg_attr(feature = "serde", serde(default))]
   order_flags: Option<i64>,
@@ -1066,14 +1068,14 @@ pub struct Orders {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The pagination cursor, if more pages exist.
   #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  next_cursor: Option<SmolStr>,
+  next_cursor: Option<Utf8Bytes>,
   /// The orders.
   orders: Vec<Order>,
 }

@@ -4,11 +4,9 @@ use core::{
   str::FromStr,
 };
 
-#[cfg(any(feature = "std", feature = "alloc"))]
-use smol_str::SmolStr;
 use vitrina::View;
 
-use crate::error::ParseDecimalError;
+use crate::{Utf8Bytes, error::ParseDecimalError};
 
 /// Exact base-10 decimal number serialized as a JSON string on the wire.
 ///
@@ -137,13 +135,11 @@ impl TryFrom<&str> for Decimal {
   }
 }
 
-#[cfg(any(feature = "std", feature = "alloc"))]
-#[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
-impl TryFrom<SmolStr> for Decimal {
+impl TryFrom<Utf8Bytes> for Decimal {
   type Error = ParseDecimalError;
 
   #[inline]
-  fn try_from(s: SmolStr) -> Result<Self, Self::Error> {
+  fn try_from(s: Utf8Bytes) -> Result<Self, Self::Error> {
     s.as_str().parse()
   }
 }

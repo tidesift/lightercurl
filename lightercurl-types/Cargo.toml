@@ -14,30 +14,27 @@ categories = ["api-bindings", "data-structures", "no-std"]
 default = ["std"]
 alloc = [
   "dep:alloy-primitives",
-  "dep:smol_str",
   "jiff/alloc",
+  "packvec/alloc",
   "serde?/alloc",
   "vitrina/alloc",
-  "vitrina/smol_str_0_3",
 ]
 std = [
   "dep:alloy-primitives",
-  "dep:smol_str",
   "alloy-primitives?/std",
   "jiff/std",
+  "packvec/std",
   "rust_decimal/std",
   "serde?/std",
-  "smol_str?/std",
   "thiserror/std",
   "vitrina/std",
-  "vitrina/smol_str_0_3",
 ]
 serde = [
   "dep:serde",
   "alloy-primitives?/serde",
   "jiff/serde",
+  "packvec/serde",
   "rust_decimal/serde-str",
-  "smol_str?/serde",
 ]
 strict-serde = ["serde"]
 
@@ -45,13 +42,13 @@ strict-serde = ["serde"]
 derive_more.workspace = true
 itoa.workspace = true
 jiff.workspace = true
+packvec.workspace = true
 rust_decimal.workspace = true
 thiserror.workspace = true
 vitrina.workspace = true
 
 alloy-primitives = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
-smol_str = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json = { workspace = true, features = ["std"] }

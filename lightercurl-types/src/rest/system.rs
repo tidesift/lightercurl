@@ -3,10 +3,9 @@ use std::{string::String, vec::Vec};
 use alloy_primitives::Address;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use smol_str::SmolStr;
 use vitrina::View;
 
-use crate::{enums::ErrorCode, ids::AccountIndex};
+use crate::{Utf8Bytes, enums::ErrorCode, ids::AccountIndex};
 
 /// Common status envelope returned by write endpoints (`code` + optional `message`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
@@ -22,7 +21,7 @@ pub struct ResultCode {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
 }
 
 /// Root health check payload returned by `GET /`.
@@ -64,7 +63,7 @@ pub struct SystemConfig {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The Lighter Liquidity Pool (LLP) account index.
   liquidity_pool_index: AccountIndex,
   /// The LIT staking pool account index.
@@ -127,7 +126,7 @@ pub struct ValidatorInfo {
 pub struct NamedContractAddress {
   /// The contract name (for example `"ZkLighterContract"` or `"USDCContract"`).
   #[view(get(const = false))]
-  name: SmolStr,
+  name: Utf8Bytes,
   /// The deployed Ethereum L1 address.
   #[view(get(by = copy))]
   address: Address,
@@ -147,7 +146,7 @@ pub struct Layer1BasicInfo {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// Configured L1 providers.
   l1_providers: Vec<L1ProviderInfo>,
   /// Whether L1 providers are healthy.
@@ -188,7 +187,7 @@ pub struct TransferFeeInfo {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The scaled integer USDC transfer fee (6 decimals).
   transfer_fee_usdc: i64,
 }
@@ -201,7 +200,7 @@ pub struct TransferFeeInfo {
 pub struct Announcement {
   /// The announcement title.
   #[view(get(const = false))]
-  title: SmolStr,
+  title: Utf8Bytes,
   /// The announcement body text.
   content: String,
   /// The creation timestamp in Unix seconds.
@@ -224,7 +223,7 @@ pub struct Announcements {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// Active exchange announcements.
   announcements: Vec<Announcement>,
 }
@@ -237,7 +236,7 @@ pub struct Announcements {
 pub struct UserFeeTier {
   /// The tier name (for example `"standard"`, `"plus"`, `"premium"`).
   #[view(get(const = false))]
-  name: SmolStr,
+  name: Utf8Bytes,
   /// The numeric tier level.
   level: i32,
   /// Maker fee in ticks (millionths; `100` = 1 bp).
@@ -266,7 +265,7 @@ pub struct UserFeeTier {
 pub struct BoFeeTier {
   /// The tier name.
   #[view(get(const = false))]
-  name: SmolStr,
+  name: Utf8Bytes,
   /// Required volume.
   required_volume: i64,
   /// The fee multiplier.
@@ -281,7 +280,7 @@ pub struct BoFeeTier {
 pub struct StakingFeeTier {
   /// The tier name.
   #[view(get(const = false))]
-  name: SmolStr,
+  name: Utf8Bytes,
   /// Required staked LIT amount.
   required_lit_stakes: i64,
   /// The fee multiplier.

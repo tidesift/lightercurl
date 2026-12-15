@@ -1,13 +1,15 @@
+// `packvec::Utf8Bytes` has immutable `Eq`/`Ord`/`Hash`; its internal `UnsafeCell` is layout-only.
+#![allow(clippy::mutable_key_type)]
+
 use std::{collections::BTreeMap, vec::Vec};
 
 use alloy_primitives::Address;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use smol_str::SmolStr;
 use vitrina::View;
 
 use crate::{
-  Decimal,
+  Decimal, Utf8Bytes,
   enums::{
     AssetMarginMode, CandleResolution, ErrorCode, FundingDirection, MarketKind, MarketOutcome,
     MarketStatus, MarketType, SettlementType, TradeType,
@@ -34,7 +36,7 @@ pub struct MarketConfig {
   funding_fee_discounts_enabled: Option<bool>,
   /// The RWA / session trading hours string (empty for 24/7 markets).
   #[view(get(const = false))]
-  trading_hours: SmolStr,
+  trading_hours: Utf8Bytes,
   /// Whether the market is hidden from default listings.
   hidden: bool,
   /// Whether RFQ execution is enabled on this market.
@@ -49,7 +51,7 @@ pub struct MarketConfig {
 pub struct OrderBook {
   /// The market symbol (for example `"ETH"` or `"ETH/USDC"`).
   #[view(get(const = false))]
-  symbol: SmolStr,
+  symbol: Utf8Bytes,
   /// The public market ID.
   market_id: MarketId,
   /// The market product type (`perp`, `spot`, or `binary_options`).
@@ -121,7 +123,7 @@ pub struct OrderBook {
   is_frozen: bool,
   /// The market deployer identifier (for example `"lighter"` or `"external"`).
   #[view(get(const = false))]
-  market_deployer: SmolStr,
+  market_deployer: Utf8Bytes,
 }
 
 /// Response envelope returned by `GET /api/v1/orderBooks`.
@@ -138,7 +140,7 @@ pub struct OrderBooks {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The list of order books.
   order_books: Vec<OrderBook>,
 }
@@ -151,7 +153,7 @@ pub struct OrderBooks {
 pub struct PerpsOrderBookDetail {
   /// The market symbol.
   #[view(get(const = false))]
-  symbol: SmolStr,
+  symbol: Utf8Bytes,
   /// The public market ID.
   market_id: MarketId,
   /// The market type (`MarketType::Perp`).
@@ -215,7 +217,7 @@ pub struct PerpsOrderBookDetail {
   is_frozen: bool,
   /// The market deployer identifier.
   #[view(get(const = false))]
-  market_deployer: SmolStr,
+  market_deployer: Utf8Bytes,
   /// The decimal places for scaled order base amounts.
   size_decimals: u8,
   /// The decimal places for scaled order prices.
@@ -258,7 +260,7 @@ pub struct PerpsOrderBookDetail {
   open_interest_usd: Option<Decimal>,
   /// The daily sparkline chart points (`timestamp -> price`).
   #[cfg_attr(feature = "serde", serde(default))]
-  daily_chart: BTreeMap<SmolStr, f64>,
+  daily_chart: BTreeMap<Utf8Bytes, f64>,
   /// The market risk and feature configuration.
   market_config: MarketConfig,
   /// The LLP strategy index (`0..=7`).
@@ -283,7 +285,7 @@ pub struct PerpsOrderBookDetail {
 pub struct SpotOrderBookDetail {
   /// The spot pair symbol (for example `"ETH/USDC"`).
   #[view(get(const = false))]
-  symbol: SmolStr,
+  symbol: Utf8Bytes,
   /// The public market ID.
   market_id: MarketId,
   /// The market type (`MarketType::Spot`).
@@ -349,7 +351,7 @@ pub struct SpotOrderBookDetail {
   is_frozen: bool,
   /// The market deployer identifier.
   #[view(get(const = false))]
-  market_deployer: SmolStr,
+  market_deployer: Utf8Bytes,
   /// Decimal places for order base sizes.
   size_decimals: u8,
   /// Decimal places for order prices.
@@ -370,7 +372,7 @@ pub struct SpotOrderBookDetail {
   daily_price_change: f64,
   /// The daily sparkline chart points (`timestamp -> price`).
   #[cfg_attr(feature = "serde", serde(default))]
-  daily_chart: BTreeMap<SmolStr, f64>,
+  daily_chart: BTreeMap<Utf8Bytes, f64>,
 }
 
 /// Response envelope returned by `GET /api/v1/orderBookDetails`.
@@ -387,7 +389,7 @@ pub struct OrderBookDetails {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// Perpetual market details.
   #[cfg_attr(feature = "serde", serde(default))]
   order_book_details: Vec<PerpsOrderBookDetail>,
@@ -406,7 +408,7 @@ pub struct SimpleOrder {
   order_index: OrderIndex,
   /// The string-encoded order ID.
   #[view(get(const = false))]
-  order_id: SmolStr,
+  order_id: Utf8Bytes,
   /// The owner account index.
   owner_account_index: AccountIndex,
   /// The initial order size.
@@ -449,7 +451,7 @@ pub struct OrderBookOrders {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The total ask order count returned.
   total_asks: i64,
   /// Ask orders sorted best-first.
@@ -480,10 +482,10 @@ pub struct Trade {
   /// The string-encoded trade ID, if present.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  trade_id_str: Option<SmolStr>,
+  trade_id_str: Option<Utf8Bytes>,
   /// The executing L2 transaction hash.
   #[view(get(const = false))]
-  tx_hash: SmolStr,
+  tx_hash: Utf8Bytes,
   /// The trade execution kind.
   #[cfg_attr(feature = "serde", serde(rename = "type"))]
   kind: TradeType,
@@ -492,7 +494,7 @@ pub struct Trade {
   /// The market symbol, if present.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  market_symbol: Option<SmolStr>,
+  market_symbol: Option<Utf8Bytes>,
   /// The market product kind (`perps`, `spot`, `bo`), if present.
   #[cfg_attr(feature = "serde", serde(default))]
   market_kind: Option<MarketKind>,
@@ -507,25 +509,25 @@ pub struct Trade {
   /// The string-encoded ask order ID, if present.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  ask_id_str: Option<SmolStr>,
+  ask_id_str: Option<Utf8Bytes>,
   /// The bid order index.
   bid_id: OrderIndex,
   /// The string-encoded bid order ID, if present.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  bid_id_str: Option<SmolStr>,
+  bid_id_str: Option<Utf8Bytes>,
   /// The ask client order index.
   ask_client_id: ClientOrderIndex,
   /// The string-encoded ask client order ID, if present.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  ask_client_id_str: Option<SmolStr>,
+  ask_client_id_str: Option<Utf8Bytes>,
   /// The bid client order index.
   bid_client_id: ClientOrderIndex,
   /// The string-encoded bid client order ID, if present.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
-  bid_client_id_str: Option<SmolStr>,
+  bid_client_id_str: Option<Utf8Bytes>,
   /// The ask account index.
   ask_account_id: AccountIndex,
   /// The bid account index.
@@ -621,14 +623,14 @@ pub struct Trades {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The opaque pagination cursor, if more records exist.
   #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  next_cursor: Option<SmolStr>,
+  next_cursor: Option<Utf8Bytes>,
   /// The trade records.
   trades: Vec<Trade>,
 }
@@ -691,7 +693,7 @@ pub struct Candles {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The candle resolution (`r`).
   #[cfg_attr(feature = "serde", serde(rename = "r"))]
   resolution: CandleResolution,
@@ -740,7 +742,7 @@ pub struct MarkPriceCandles {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The candle resolution (`r`).
   #[cfg_attr(feature = "serde", serde(rename = "r"))]
   resolution: CandleResolution,
@@ -759,10 +761,10 @@ pub struct FundingRate {
   market_id: MarketId,
   /// The reference venue name (for example `"lighter"`, `"binance"`, `"bybit"`, `"hyperliquid"`).
   #[view(get(const = false))]
-  exchange: SmolStr,
+  exchange: Utf8Bytes,
   /// The market symbol.
   #[view(get(const = false))]
-  symbol: SmolStr,
+  symbol: Utf8Bytes,
   /// The funding rate as an IEEE-754 float.
   rate: f64,
 }
@@ -781,7 +783,7 @@ pub struct FundingRates {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// Funding rate entries across venues.
   funding_rates: Vec<FundingRate>,
 }
@@ -816,7 +818,7 @@ pub struct Fundings {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The requested funding resolution.
   resolution: CandleResolution,
   /// Historical funding samples.
@@ -831,7 +833,7 @@ pub struct Fundings {
 pub struct OrderBookStats {
   /// The market symbol.
   #[view(get(const = false))]
-  symbol: SmolStr,
+  symbol: Utf8Bytes,
   /// The last trade price.
   last_trade_price: f64,
   /// 24-hour trade count.
@@ -858,7 +860,7 @@ pub struct ExchangeStats {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// The total number of listed order books.
   total: i64,
   /// Per-market statistics.
@@ -879,7 +881,7 @@ pub struct Asset {
   asset_id: AssetId,
   /// The asset symbol (for example `"ETH"`, `"LIT"`, `"USDC"`).
   #[view(get(const = false))]
-  symbol: SmolStr,
+  symbol: Utf8Bytes,
   /// ERC-20 / Ethereum L1 decimals.
   l1_decimals: u8,
   /// L2 internal scaling decimals.
@@ -929,7 +931,7 @@ pub struct AssetDetails {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  message: Option<SmolStr>,
+  message: Option<Utf8Bytes>,
   /// Registered assets.
   asset_details: Vec<Asset>,
 }
