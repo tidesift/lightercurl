@@ -299,7 +299,10 @@ impl HttpOperation for GetTrades {
     let mut qb = QueryBuilder::new("/api/v1/trades");
     qb.push_str("sort_by", self.sort_by.as_str());
     qb.push_display("limit", self.limit);
-    qb.push_opt_str("sort_dir", self.sort_dir.map(SortDirection::as_str));
+    qb.push_opt_str(
+      "sort_dir",
+      self.sort_dir.as_ref().map(SortDirection::as_str),
+    );
     qb.push_opt_display("market_id", self.market_id);
     qb.push_opt_display("account_index", self.account_index);
     qb.push_opt_str("cursor", self.cursor.as_deref());

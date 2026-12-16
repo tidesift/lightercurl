@@ -203,7 +203,9 @@ impl GetTx {
   /// Looks up a transaction by its sequence index.
   #[inline]
   pub const fn by_sequence_index(sequence_index: i64) -> Self {
-    Self::new(TxLookup::SequenceIndex(sequence_index))
+    Self {
+      lookup: TxLookup::SequenceIndex(sequence_index),
+    }
   }
 }
 
@@ -286,6 +288,7 @@ pub struct GetDepositHistory {
   /// Owning account index.
   account_index: AccountIndex,
   /// L1 Ethereum address.
+  #[view(get(by = copy))]
   l1_address: Address,
   /// Lighter authentication token sent in the `Authorization` header.
   #[view(new(into), get(const = false))]

@@ -11,6 +11,7 @@ use vitrina::View;
 pub enum EncodedBody {
   /// Empty body (used by `GET` operations).
   #[default]
+  #[view(skip)]
   Empty,
   /// Static pre-encoded payload bytes (zero heap allocation).
   Static(&'static [u8]),

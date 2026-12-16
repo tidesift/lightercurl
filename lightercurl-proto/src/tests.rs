@@ -314,10 +314,10 @@ mod serde_proto_tests {
     assert_eq!(http_err.body_text(), Some("Bad Gateway"));
 
     let ob_req = GetOrderBooks::all()
-      .with_filter(MarketKind::Perp)
+      .with_filter(MarketKind::Perps)
       .encode_request()
       .unwrap();
-    assert_eq!(ob_req.path_and_query(), "/api/v1/orderBooks?filter=perp");
+    assert_eq!(ob_req.path_and_query(), "/api/v1/orderBooks?filter=perps");
 
     assert!(
       GetOrderBookOrders::new(MarketId::new(0), 0)
@@ -326,7 +326,7 @@ mod serde_proto_tests {
     );
     let candles_req = GetCandles::new(
       MarketId::new(0),
-      CandleResolution::Hour1,
+      CandleResolution::OneHour,
       1_700_000_000_000,
       1_700_003_600_000,
       10,

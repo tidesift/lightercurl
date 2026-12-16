@@ -105,6 +105,7 @@ impl HttpOperation for GetAccount {
 #[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 pub struct GetAccountsByL1Address {
   /// L1 Ethereum wallet address.
+  #[view(get(by = copy))]
   l1_address: Address,
 }
 
