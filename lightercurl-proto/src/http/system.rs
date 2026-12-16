@@ -1,0 +1,262 @@
+//! System, status, fee tier, withdrawal delay, and announcement HTTP operations.
+
+use lightercurl_types::ids::{AccountIndex, AssetId};
+#[cfg(feature = "serde")]
+use lightercurl_types::rest::system::{
+  Announcements, ContractAddress, FeeTiers, Layer1BasicInfo, Status, SystemConfig, TransferFeeInfo,
+  WithdrawalDelay,
+};
+use vitrina::View;
+
+#[cfg(feature = "serde")]
+use crate::{
+  error::{DecodeError, EncodeError},
+  http::{EncodedRequest, HttpOperation, QueryBuilder},
+  network::{EndpointKind, HttpMethod},
+};
+
+/// `GET /` — Returns basic Lighter node health, network ID, and Unix timestamp.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub struct GetStatus;
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for GetStatus {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Get;
+  const WEIGHT: u32 = 1;
+  type Output = Status;
+
+  #[inline]
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    Ok(EncodedRequest::get(Self::ENDPOINT, "/", self.weight()))
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_lighter_response(status, body)
+  }
+}
+
+/// `GET /info` — Returns the L1 ZkLighter settlement contract address.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub struct GetContractAddress;
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for GetContractAddress {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Get;
+  const WEIGHT: u32 = 1;
+  type Output = ContractAddress;
+
+  #[inline]
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    Ok(EncodedRequest::get(Self::ENDPOINT, "/info", self.weight()))
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_lighter_response(status, body)
+  }
+}
+
+/// `GET /api/v1/systemConfig` — Returns global Lighter system parameters and pool indices.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub struct GetSystemConfig;
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for GetSystemConfig {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Get;
+  const WEIGHT: u32 = 1;
+  type Output = SystemConfig;
+
+  #[inline]
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    Ok(EncodedRequest::get(
+      Self::ENDPOINT,
+      "/api/v1/systemConfig",
+      self.weight(),
+    ))
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_enveloped_response(status, body, SystemConfig::code, SystemConfig::message)
+  }
+}
+
+/// `GET /api/v1/layer1BasicInfo` — Returns L1 provider health, contract addresses, and block watermarks.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub struct GetLayer1BasicInfo;
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for GetLayer1BasicInfo {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Get;
+  const WEIGHT: u32 = 1;
+  type Output = Layer1BasicInfo;
+
+  #[inline]
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    Ok(EncodedRequest::get(
+      Self::ENDPOINT,
+      "/api/v1/layer1BasicInfo",
+      self.weight(),
+    ))
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_enveloped_response(
+      status,
+      body,
+      Layer1BasicInfo::code,
+      Layer1BasicInfo::message,
+    )
+  }
+}
+
+/// `GET /api/v1/withdrawalDelay` — Returns the current secure withdrawal delay in seconds.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub struct GetWithdrawalDelay;
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for GetWithdrawalDelay {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Get;
+  const WEIGHT: u32 = 1;
+  type Output = WithdrawalDelay;
+
+  #[inline]
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    Ok(EncodedRequest::get(
+      Self::ENDPOINT,
+      "/api/v1/withdrawalDelay",
+      self.weight(),
+    ))
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_lighter_response(status, body)
+  }
+}
+
+/// `GET /api/v1/transferFeeInfo` — Queries the transfer fee for an account and optional destination/asset.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
+pub struct GetTransferFeeInfo {
+  /// Sender account index.
+  account_index: AccountIndex,
+  /// Optional recipient account index.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  to_account_index: Option<AccountIndex>,
+  /// Optional asset ID.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  asset_id: Option<AssetId>,
+}
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for GetTransferFeeInfo {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Get;
+  const WEIGHT: u32 = 1;
+  type Output = TransferFeeInfo;
+
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    let mut qb = QueryBuilder::new("/api/v1/transferFeeInfo");
+    qb.push_display("account_index", self.account_index);
+    qb.push_opt_display("to_account_index", self.to_account_index);
+    qb.push_opt_display("asset_id", self.asset_id);
+    Ok(EncodedRequest::get(
+      Self::ENDPOINT,
+      qb.finish(),
+      self.weight(),
+    ))
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_enveloped_response(
+      status,
+      body,
+      TransferFeeInfo::code,
+      TransferFeeInfo::message,
+    )
+  }
+}
+
+/// `GET /api/v1/announcement` — Returns active exchange announcements.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub struct GetAnnouncements;
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for GetAnnouncements {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Get;
+  const WEIGHT: u32 = 1;
+  type Output = Announcements;
+
+  #[inline]
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    Ok(EncodedRequest::get(
+      Self::ENDPOINT,
+      "/api/v1/announcement",
+      self.weight(),
+    ))
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_enveloped_response(
+      status,
+      body,
+      Announcements::code,
+      Announcements::message,
+    )
+  }
+}
+
+/// `GET /api/v1/feeTiers` — Returns Lighter user, binary-options, and staking fee tiers.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub struct GetFeeTiers;
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for GetFeeTiers {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Get;
+  const WEIGHT: u32 = 1;
+  type Output = FeeTiers;
+
+  #[inline]
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    Ok(EncodedRequest::get(
+      Self::ENDPOINT,
+      "/api/v1/feeTiers",
+      self.weight(),
+    ))
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_lighter_response(status, body)
+  }
+}
