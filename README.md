@@ -30,7 +30,7 @@ Sans-I/O architecture:
 
 ## Status
 
-**Pre-release (`0.0.1`).** Initial workspace scaffold; Layer 0 wire data models, Sans-I/O protocol & signing, and transport clients are under active development.
+**Pre-release (`0.0.2`).** Initial workspace scaffold; Layer 0 wire data models, Sans-I/O protocol & signing, and transport clients are under active development.
 
 ## Feature flags
 
