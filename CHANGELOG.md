@@ -9,6 +9,8 @@ request.
 
 ## Unreleased
 
+## 0.0.2 (2026-12-16)
+
 ### Added
 
 - Initialize the three-crate `lightercurl` workspace (`lightercurl-types`, `lightercurl-proto`, `lightercurl`) with Edition 2024, MSRV 1.95, `no_std` / `alloc` / `std` feature tiers, `#![forbid(unsafe_code)]`, and CI workflows.
