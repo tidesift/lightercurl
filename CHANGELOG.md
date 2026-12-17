@@ -13,6 +13,10 @@ request.
 
 - Implement Layer 1A transport-blind Sans-I/O protocol core in `lightercurl-proto` (`no_std` core + independent `alloc` and `std` tiers, `#![forbid(unsafe_code)]`, `#![deny(missing_docs)]`) covering deployment `network`/`Environment` & validated `Endpoints`, typed `HttpOperation` encoders/decoders across system, market, account, transaction, and Explorer APIs, deterministic `RateLimitBudget`, per-API-key `OptimisticNonceState` / `KeyNoncePool`, zero-crypto `AuthToken` / `TxSigner` boundaries, WebSocket `WsSession` state machine, and `L2BookState` incremental order-book applier.
 
+### Changed
+
+- Adopt `tidecurl-utils` (`0.0.1`) across `lightercurl-proto` for strict RFC 3986 `ValidatedEndpoint` / `EndpointUrlError` URL validation, `HttpMethod`, `EncodedBody`, `HttpStatusError`, `JsonError`, `JsonCodec` / `SerdeJson`, RFC 3986 query/form/path encoding, and `utf8_from_string`.
+
 ## 0.0.2 (2026-12-16)
 
 ### Added

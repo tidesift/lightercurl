@@ -19,7 +19,6 @@ pub mod system;
 /// Typed Lighter transaction submission, lookup, deposit/withdraw/transfer, and bridge operations.
 pub mod tx;
 
-pub(crate) use body::percent_encode_into;
 pub use body::{EncodedBody, FormBuilder, QueryBuilder};
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]

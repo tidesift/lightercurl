@@ -9,9 +9,8 @@ use lightercurl_types::{
   ids::{MarketId, Nonce},
   ws::{WsOrderBookLevel, WsOrderBookUpdate},
 };
+use tidecurl_utils::utf8_from_string;
 use vitrina::View;
-
-use crate::utf8_from_string;
 
 /// Channel mismatch details carried by [`L2BookError::ChannelMismatch`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, thiserror::Error, View)]

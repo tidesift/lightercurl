@@ -1,31 +1,21 @@
 //! Protocol encoding, response decoding, and endpoint validation errors.
 
 #[cfg(any(feature = "std", feature = "alloc"))]
-use core::fmt;
-#[cfg(any(feature = "std", feature = "alloc"))]
-use std::vec::Vec;
-
-#[cfg(any(feature = "std", feature = "alloc"))]
 use lightercurl_types::{Utf8Bytes, error::ApiError};
-use vitrina::View;
-
-/// Error returned while serializing or deserializing JSON payloads.
+pub use tidecurl_utils::EndpointUrlError;
+#[cfg(any(feature = "std", feature = "alloc"))]
+#[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
+pub use tidecurl_utils::HttpStatusError;
 #[cfg(all(feature = "serde", any(feature = "std", feature = "alloc")))]
 #[cfg_attr(
   docsrs,
   doc(cfg(all(feature = "serde", any(feature = "std", feature = "alloc"))))
 )]
-#[derive(Debug, thiserror::Error, View)]
-#[view(is(attrs(inline)), unwrap(attrs(inline)), try_unwrap(attrs(inline)))]
-#[non_exhaustive]
-pub enum JsonError {
-  /// Error reported by `serde_json`.
-  #[error(transparent)]
-  Serde(#[from] serde_json::Error),
-}
+pub use tidecurl_utils::JsonError;
+use vitrina::View;
 
 /// Error returned while encoding a Lighter protocol request payload.
-#[derive(Debug, thiserror::Error, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, thiserror::Error, View)]
 #[view(is(attrs(inline)), unwrap(attrs(inline)), try_unwrap(attrs(inline)))]
 #[non_exhaustive]
 pub enum EncodeError {
@@ -65,66 +55,12 @@ pub enum EncodeError {
 impl From<serde_json::Error> for EncodeError {
   #[inline]
   fn from(err: serde_json::Error) -> Self {
-    Self::Json(JsonError::Serde(err))
-  }
-}
-
-/// Non-success HTTP status code and raw response body payload for `DecodeError::HttpStatus`.
-#[cfg(any(feature = "std", feature = "alloc"))]
-#[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, View)]
-#[view(new(attrs(inline)), get(const, attrs(inline)))]
-#[error("unexpected HTTP status {status}{}", HttpBodyPreview(body))]
-pub struct HttpStatusError {
-  /// The HTTP status code returned by the server.
-  status: u16,
-  /// The raw response body bytes returned alongside the error status.
-  #[view(new(into), into(attrs(inline)))]
-  body: Vec<u8>,
-}
-
-#[cfg(any(feature = "std", feature = "alloc"))]
-impl HttpStatusError {
-  /// Returns the response body as UTF-8 text if it is valid UTF-8.
-  #[inline]
-  pub fn body_text(&self) -> Option<&str> {
-    core::str::from_utf8(self.body.as_slice()).ok()
-  }
-}
-
-#[cfg(any(feature = "std", feature = "alloc"))]
-struct HttpBodyPreview<'a>(&'a [u8]);
-
-#[cfg(any(feature = "std", feature = "alloc"))]
-impl fmt::Display for HttpBodyPreview<'_> {
-  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    const MAX_PREVIEW_BYTES: usize = 256;
-    if self.0.is_empty() {
-      return Ok(());
-    }
-    match core::str::from_utf8(self.0) {
-      Ok(text) => {
-        let trimmed = text.trim();
-        if trimmed.is_empty() {
-          return Ok(());
-        }
-        if trimmed.len() <= MAX_PREVIEW_BYTES {
-          write!(f, ": {trimmed}")
-        } else {
-          let mut end = MAX_PREVIEW_BYTES;
-          while !trimmed.is_char_boundary(end) {
-            end -= 1;
-          }
-          write!(f, ": {}...", &trimmed[..end])
-        }
-      }
-      Err(_) => write!(f, " ({} non-UTF-8 bytes)", self.0.len()),
-    }
+    Self::Json(JsonError::from(err))
   }
 }
 
 /// Error returned while decoding a Lighter HTTP or WebSocket response.
-#[derive(Debug, thiserror::Error, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, thiserror::Error, View)]
 #[view(is(attrs(inline)), unwrap(attrs(inline)), try_unwrap(attrs(inline)))]
 #[non_exhaustive]
 pub enum DecodeError {
@@ -194,7 +130,7 @@ impl DecodeError {
   /// Constructs [`DecodeError::HttpStatus`] from a status code and response bytes.
   #[inline]
   pub fn http_status(status: u16, body: &[u8]) -> Self {
-    Self::HttpStatus(HttpStatusError::new(status, body.to_vec()))
+    Self::HttpStatus(HttpStatusError::from_bytes(status, body))
   }
 }
 
@@ -202,7 +138,7 @@ impl DecodeError {
 impl From<serde_json::Error> for DecodeError {
   #[inline]
   fn from(err: serde_json::Error) -> Self {
-    Self::Json(JsonError::Serde(err))
+    Self::Json(JsonError::from(err))
   }
 }
 
@@ -221,28 +157,6 @@ pub enum EndpointUrlField {
   ExplorerBaseUrl,
 }
 
-/// Reason why an endpoint URL override failed validation.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, thiserror::Error, View)]
-#[view(view = copy, is(attrs(inline)))]
-#[non_exhaustive]
-pub enum InvalidEndpointUrlReason {
-  /// The URL string was empty or whitespace-only.
-  #[error("URL is empty")]
-  Empty,
-  /// The URL contained whitespace or ASCII control characters.
-  #[error("URL contains whitespace or control characters")]
-  InvalidCharacters,
-  /// The URL scheme did not match the allowed scheme (`http`/`https` or `ws`/`wss`).
-  #[error("unsupported URL scheme")]
-  UnsupportedScheme,
-  /// The URL had an empty host authority after the scheme prefix.
-  #[error("URL has an empty host")]
-  MissingHost,
-  /// A base URL override included a query string or fragment.
-  #[error("base URL must not include a query string or fragment")]
-  UnexpectedQueryOrFragment,
-}
-
 /// Error returned when resolving custom Lighter endpoint overrides.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, thiserror::Error, View)]
 #[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
@@ -250,6 +164,7 @@ pub enum InvalidEndpointUrlReason {
 pub struct EndpointConfigError {
   /// The endpoint field that failed validation.
   field: EndpointUrlField,
-  /// The validation failure reason.
-  reason: InvalidEndpointUrlReason,
+  /// The strict RFC 3986 validation failure reason.
+  #[source]
+  reason: EndpointUrlError,
 }

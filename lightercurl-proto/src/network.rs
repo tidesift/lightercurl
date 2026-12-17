@@ -80,17 +80,7 @@ pub enum EndpointKind {
   Explorer,
 }
 
-/// HTTP request method used by Lighter REST and Explorer operations.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, View)]
-#[view(view = copy, as_str(attrs(inline)), display, is(attrs(inline)))]
-pub enum HttpMethod {
-  /// HTTP `GET`.
-  #[view(str = "GET")]
-  Get,
-  /// HTTP `POST`.
-  #[view(str = "POST")]
-  Post,
-}
+pub use tidecurl_utils::HttpMethod;
 
 /// Concrete Lighter deployment environment pairing a [`Venue`] with a [`Network`].
 #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, View)]

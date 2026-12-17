@@ -11,12 +11,14 @@ use lightercurl_types::{
   Utf8Bytes,
   ids::{BatchNumber, BlockHeight},
 };
+#[cfg(feature = "serde")]
+use tidecurl_utils::http::{encode_path_segment, push_percent_encoded};
 use vitrina::View;
 
 #[cfg(feature = "serde")]
 use crate::{
   error::{DecodeError, EncodeError},
-  http::{EncodedRequest, HttpOperation, QueryBuilder, percent_encode_into},
+  http::{EncodedRequest, HttpOperation, QueryBuilder},
   network::{EndpointKind, HttpMethod},
 };
 
@@ -219,8 +221,7 @@ impl HttpOperation for GetExplorerLog {
     if self.hash.is_empty() {
       return Err(EncodeError::InvalidInput("log hash must not be empty"));
     }
-    let mut path = String::from("/logs/");
-    percent_encode_into(&mut path, self.hash.as_str());
+    let path = encode_path_segment("/logs/", self.hash.as_str());
     Ok(EncodedRequest::get(Self::ENDPOINT, path, self.weight()))
   }
 
@@ -268,7 +269,7 @@ impl HttpOperation for GetExplorerAccountLogs {
       return Err(EncodeError::InvalidInput("account param must not be empty"));
     }
     let mut path = String::from("/accounts/");
-    percent_encode_into(&mut path, self.param.as_str());
+    push_percent_encoded(&mut path, self.param.as_str());
     path.push_str("/logs");
     let mut qb = QueryBuilder::new(path.as_str());
     qb.push_opt_display("limit", self.limit);

@@ -3,6 +3,7 @@
 use std::string::String;
 
 use lightercurl_types::ws::{WsMessage, WsRequest};
+use tidecurl_utils::{DefaultJsonCodec, JsonCodec as _};
 
 use crate::error::{DecodeError, EncodeError};
 
@@ -15,11 +16,15 @@ pub fn encode_ws_request(request: &WsRequest) -> Result<String, EncodeError> {
 /// Decodes a raw UTF-8 JSON byte slice from Lighter's `/stream` endpoint into a [`WsMessage`].
 #[inline]
 pub fn decode_ws_message(bytes: &[u8]) -> Result<WsMessage, DecodeError> {
-  serde_json::from_slice(bytes).map_err(DecodeError::from)
+  DefaultJsonCodec
+    .decode_slice(bytes)
+    .map_err(DecodeError::from)
 }
 
 /// Decodes a UTF-8 JSON text frame string from Lighter's `/stream` endpoint into a [`WsMessage`].
 #[inline]
 pub fn decode_ws_message_str(text: &str) -> Result<WsMessage, DecodeError> {
-  serde_json::from_str(text).map_err(DecodeError::from)
+  DefaultJsonCodec
+    .decode_slice(text.as_bytes())
+    .map_err(DecodeError::from)
 }

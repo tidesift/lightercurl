@@ -6,18 +6,18 @@ use lightercurl_types::Utf8Bytes;
 use vitrina::View;
 
 use crate::{
-  endpoints::{Endpoints, join_base_and_path},
+  endpoints::Endpoints,
   error::{DecodeError, EncodeError},
   http::EncodedBody,
   network::{EndpointKind, Environment, HttpMethod},
 };
 
 /// `Content-Type` header value for Lighter JSON requests.
-pub const JSON_CONTENT_TYPE: &str = "application/json";
+pub const JSON_CONTENT_TYPE: &str = tidecurl_utils::CONTENT_TYPE_JSON;
 
 /// `Content-Type` header value for Lighter form-encoded endpoints (`POST /api/v1/sendTx`,
 /// `POST /api/v1/sendTxBatch`).
-pub const FORM_CONTENT_TYPE: &str = "application/x-www-form-urlencoded";
+pub const FORM_CONTENT_TYPE: &str = tidecurl_utils::CONTENT_TYPE_FORM_URLENCODED;
 
 /// HTTP header name carrying Lighter authentication tokens (`Authorization`).
 pub const AUTHORIZATION_HEADER: &str = "Authorization";
@@ -106,10 +106,7 @@ impl EncodedRequest {
   /// Returns the full official URL for this request on `environment`.
   #[inline]
   pub fn url(&self, environment: Environment) -> String {
-    join_base_and_path(
-      environment.http_base_url(self.endpoint),
-      self.path_and_query.as_str(),
-    )
+    Endpoints::official(environment).join_http_url(self.endpoint, self.path_and_query.as_str())
   }
 
   /// Returns the full resolved URL for this request using custom or official [`Endpoints`].

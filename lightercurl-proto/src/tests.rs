@@ -123,9 +123,9 @@ fn optimistic_nonce_state_lifecycle_and_recovery() {
 mod heap_tests {
   use super::*;
   use crate::{
-    AuthToken, EndpointOptions, EndpointUrlField, Endpoints, InvalidEndpointUrlReason,
-    KeyNoncePool, SignTxRequest, SignedTx,
-    http::{EncodedBody, FormBuilder, QueryBuilder},
+    AuthToken, EndpointOptions, EndpointUrlError, EndpointUrlField, Endpoints, KeyNoncePool,
+    SignTxRequest, SignedTx,
+    http::{EncodedBody, FORM_CONTENT_TYPE, FormBuilder, QueryBuilder},
   };
   use lightercurl_types::{
     enums::TxType,
@@ -172,7 +172,16 @@ mod heap_tests {
       .unwrap();
 
     assert_eq!(ep.chain_id(), ChainId::ROBINHOOD_MAINNET);
+    assert_eq!(ep.environment(), Environment::ROBINHOOD_MAINNET);
     assert_eq!(ep.rest_base_url(), "https://proxy.example.com/lighter");
+    assert_eq!(ep.ws_url(), "wss://proxy.example.com/stream");
+    assert_eq!(ep.explorer_base_url(), "http://127.0.0.1:8080/api");
+    assert_eq!(
+      ep.rest_endpoint().as_str(),
+      "https://proxy.example.com/lighter"
+    );
+    assert_eq!(ep.ws_endpoint().as_str(), "wss://proxy.example.com/stream");
+    assert_eq!(ep.explorer_endpoint().as_str(), "http://127.0.0.1:8080/api");
     assert_eq!(
       ep.join_http_url(EndpointKind::Rest, "/api/v1/orderBooks"),
       "https://proxy.example.com/lighter/api/v1/orderBooks"
@@ -187,17 +196,28 @@ mod heap_tests {
       .resolve()
       .unwrap_err();
     assert_eq!(err.field(), EndpointUrlField::RestBaseUrl);
-    assert_eq!(err.reason(), InvalidEndpointUrlReason::UnsupportedScheme);
+    assert_eq!(err.reason(), EndpointUrlError::UnsupportedScheme);
 
     let err_ws = EndpointOptions::official(Environment::LIGHTER_MAINNET)
       .with_ws_url("https://not-ws.example/stream")
       .resolve()
       .unwrap_err();
     assert_eq!(err_ws.field(), EndpointUrlField::WsUrl);
-    assert_eq!(err_ws.reason(), InvalidEndpointUrlReason::UnsupportedScheme);
+    assert_eq!(err_ws.reason(), EndpointUrlError::UnsupportedScheme);
+
+    let err_query = EndpointOptions::official(Environment::LIGHTER_MAINNET)
+      .with_explorer_base_url("https://explorer.example/api?token=secret")
+      .resolve()
+      .unwrap_err();
+    assert_eq!(err_query.field(), EndpointUrlField::ExplorerBaseUrl);
+    assert_eq!(err_query.reason(), EndpointUrlError::QueryNotAllowed);
 
     let def = Endpoints::default();
     assert_eq!(def.rest_base_url(), "https://mainnet.zklighter.elliot.ai");
+    let resolved_official = EndpointOptions::official(Environment::LIGHTER_MAINNET)
+      .resolve()
+      .unwrap();
+    assert_eq!(resolved_official, def);
   }
 
   #[test]
@@ -241,8 +261,9 @@ mod heap_tests {
     form.push_display("tx_type", 14);
     form.push_str("tx_info", r#"{"a":1}"#);
     let body = form.finish();
+    assert_eq!(body.content_type(), Some(FORM_CONTENT_TYPE));
     assert_eq!(
-      body.as_str().unwrap(),
+      core::str::from_utf8(body.as_bytes()).unwrap(),
       "tx_type=14&tx_info=%7B%22a%22%3A1%7D"
     );
     assert!(!body.is_empty());
@@ -311,7 +332,57 @@ mod serde_proto_tests {
       .unwrap_err();
     let http_err = err.try_unwrap_http_status().unwrap();
     assert_eq!(http_err.status(), 502);
-    assert_eq!(http_err.body_text(), Some("Bad Gateway"));
+    assert_eq!(http_err.body(), "Bad Gateway");
+
+    // Codec encode/decode helpers round-trip via DefaultJsonCodec.
+    let raw_json = crate::http::encode_json(&42u64).unwrap();
+    assert_eq!(crate::http::decode_json::<u64>(&raw_json).unwrap(), 42);
+    let bad_json = crate::http::decode_json::<u64>(b"not-json").unwrap_err();
+    assert!(bad_json.is_json());
+    let exp_http_err = GetExplorerMarkets
+      .decode_response(503, b"service unavailable")
+      .unwrap_err();
+    assert_eq!(exp_http_err.try_unwrap_http_status().unwrap().status(), 503);
+    assert!(
+      GetStatus
+        .decode_response(400, br#"{"code":21104,"message":"bad nonce"}"#)
+        .unwrap_err()
+        .is_api()
+    );
+    assert!(
+      GetStatus
+        .decode_response(200, b"not-json")
+        .unwrap_err()
+        .is_json()
+    );
+    assert!(
+      GetExplorerMarkets
+        .decode_response(200, br#"{"error":"boom"}"#)
+        .unwrap_err()
+        .is_explorer()
+    );
+    assert!(
+      GetExplorerMarkets
+        .decode_response(200, b"not-json")
+        .unwrap_err()
+        .is_json()
+    );
+    let log_req = crate::http::explorer::GetExplorerLog::new("a/b")
+      .encode_request()
+      .unwrap();
+    assert_eq!(log_req.path_and_query(), "/logs/a%2Fb");
+    let acct_logs_req = crate::http::explorer::GetExplorerAccountLogs::new("0x1/2")
+      .with_limit(5)
+      .encode_request()
+      .unwrap();
+    assert_eq!(
+      acct_logs_req.path_and_query(),
+      "/accounts/0x1%2F2/logs?limit=5"
+    );
+    assert!(matches!(
+      crate::ws::decode_ws_message(br#"{"type":"pong"}"#).unwrap(),
+      WsMessage::Pong
+    ));
 
     let ob_req = GetOrderBooks::all()
       .with_filter(MarketKind::Perps)
@@ -388,14 +459,9 @@ mod serde_proto_tests {
       send_req.content_type(),
       Some("application/x-www-form-urlencoded")
     );
-    assert!(send_req.body().as_str().unwrap().contains("tx_type=14"));
-    assert!(
-      send_req
-        .body()
-        .as_str()
-        .unwrap()
-        .contains("price_protection=true")
-    );
+    let send_body = core::str::from_utf8(send_req.body_bytes()).unwrap();
+    assert!(send_body.contains("tx_type=14"));
+    assert!(send_body.contains("price_protection=true"));
 
     let batch = SendTxBatch::from_signed_txs(&[
       SignedTx::new(TxType::L2CreateOrder, r#"{"a":1}"#),
