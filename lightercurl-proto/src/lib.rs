@@ -18,19 +18,6 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Pure Lighter API wire data models.
 pub use lightercurl_types as types;
 
-#[cfg(any(feature = "std", feature = "alloc"))]
-#[inline]
-pub(crate) fn utf8_from_string(s: std::string::String) -> lightercurl_types::Utf8Bytes {
-  #[cfg(target_has_atomic = "ptr")]
-  {
-    lightercurl_types::Utf8Bytes::from(s)
-  }
-  #[cfg(not(target_has_atomic = "ptr"))]
-  {
-    lightercurl_types::Utf8Bytes::copy_from_str(s.as_str())
-  }
-}
-
 /// Transport-blind authentication token and two-phase transaction signing boundaries.
 #[cfg(any(feature = "std", feature = "alloc"))]
 #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
@@ -61,7 +48,7 @@ pub mod ws;
 pub use auth::{AuthToken, AuthTokenSource, SignTxRequest, SignedTx, TxSigner};
 #[cfg(any(feature = "std", feature = "alloc"))]
 #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
-pub use endpoints::{EndpointOptions, Endpoints};
+pub use endpoints::{EndpointOptions, Endpoints, ValidatedEndpoint};
 #[cfg(any(feature = "std", feature = "alloc"))]
 #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
 pub use error::HttpStatusError;
@@ -72,7 +59,7 @@ pub use error::HttpStatusError;
 )]
 pub use error::JsonError;
 pub use error::{
-  DecodeError, EncodeError, EndpointConfigError, EndpointUrlField, InvalidEndpointUrlReason,
+  DecodeError, EncodeError, EndpointConfigError, EndpointUrlError, EndpointUrlField,
 };
 #[cfg(all(feature = "serde", any(feature = "std", feature = "alloc")))]
 #[cfg_attr(

@@ -1,14 +1,30 @@
-//! Configurable and validated endpoint URLs for official and custom Lighter deployments.
+//! Configurable and validated endpoint URLs for official and custom Lighter deployments built on
+//! `tidecurl_utils::ValidatedEndpoint`.
 
 use std::string::String;
 
 use lightercurl_types::ids::ChainId;
+pub use tidecurl_utils::ValidatedEndpoint;
 use vitrina::View;
 
 use crate::{
-  error::{EndpointConfigError, EndpointUrlField, InvalidEndpointUrlReason},
+  error::{EndpointConfigError, EndpointUrlField},
   network::{EndpointKind, Environment, Network, Venue},
 };
+
+fn validate_http_base(
+  raw: &str,
+  field: EndpointUrlField,
+) -> Result<ValidatedEndpoint, EndpointConfigError> {
+  ValidatedEndpoint::parse_http_base(raw).map_err(|reason| EndpointConfigError::new(field, reason))
+}
+
+fn validate_ws(
+  raw: &str,
+  field: EndpointUrlField,
+) -> Result<ValidatedEndpoint, EndpointConfigError> {
+  ValidatedEndpoint::parse_ws(raw).map_err(|reason| EndpointConfigError::new(field, reason))
+}
 
 /// Unvalidated Lighter endpoint configuration options.
 ///
@@ -67,41 +83,41 @@ impl EndpointOptions {
 
   /// Validates all overrides and produces resolved [`Endpoints`].
   pub fn resolve(&self) -> Result<Endpoints, EndpointConfigError> {
-    let rest_base_url = match self.rest_base_url.as_deref() {
-      Some(url) => normalize_http_base_url(url, EndpointUrlField::RestBaseUrl)?,
-      None => String::from(self.environment.rest_base_url()),
+    let rest = match self.rest_base_url.as_deref() {
+      Some(url) => validate_http_base(url, EndpointUrlField::RestBaseUrl)?,
+      None => validate_http_base(
+        self.environment.rest_base_url(),
+        EndpointUrlField::RestBaseUrl,
+      )?,
     };
-    let ws_url = match self.ws_url.as_deref() {
-      Some(url) => normalize_ws_url(url, EndpointUrlField::WsUrl)?,
-      None => String::from(self.environment.ws_url()),
+    let ws = match self.ws_url.as_deref() {
+      Some(url) => validate_ws(url, EndpointUrlField::WsUrl)?,
+      None => validate_ws(self.environment.ws_url(), EndpointUrlField::WsUrl)?,
     };
-    let explorer_base_url = match self.explorer_base_url.as_deref() {
-      Some(url) => normalize_http_base_url(url, EndpointUrlField::ExplorerBaseUrl)?,
-      None => String::from(self.environment.explorer_base_url()),
+    let explorer = match self.explorer_base_url.as_deref() {
+      Some(url) => validate_http_base(url, EndpointUrlField::ExplorerBaseUrl)?,
+      None => validate_http_base(
+        self.environment.explorer_base_url(),
+        EndpointUrlField::ExplorerBaseUrl,
+      )?,
     };
 
     Ok(Endpoints {
       environment: self.environment,
-      rest_base_url,
-      ws_url,
-      explorer_base_url,
+      rest,
+      ws,
+      explorer,
     })
   }
 }
 
 /// Validated, ready-to-use Lighter REST, WebSocket, and Explorer endpoint URLs.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
-#[view(get(attrs(inline)))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Endpoints {
-  /// Logical Lighter deployment environment.
-  #[view(get(const))]
   environment: Environment,
-  /// Validated REST API base URL (no trailing slash).
-  rest_base_url: String,
-  /// Validated WebSocket stream URL.
-  ws_url: String,
-  /// Validated Explorer API base URL (no trailing slash).
-  explorer_base_url: String,
+  rest: ValidatedEndpoint,
+  ws: ValidatedEndpoint,
+  explorer: ValidatedEndpoint,
 }
 
 impl Endpoints {
@@ -110,10 +126,19 @@ impl Endpoints {
   pub fn official(environment: Environment) -> Self {
     Self {
       environment,
-      rest_base_url: String::from(environment.rest_base_url()),
-      ws_url: String::from(environment.ws_url()),
-      explorer_base_url: String::from(environment.explorer_base_url()),
+      rest: ValidatedEndpoint::parse_http_base(environment.rest_base_url())
+        .expect("official Lighter REST URL is valid"),
+      ws: ValidatedEndpoint::parse_ws(environment.ws_url())
+        .expect("official Lighter WebSocket URL is valid"),
+      explorer: ValidatedEndpoint::parse_http_base(environment.explorer_base_url())
+        .expect("official Lighter Explorer URL is valid"),
     }
+  }
+
+  /// Returns the logical Lighter deployment environment.
+  #[inline]
+  pub const fn environment(&self) -> Environment {
+    self.environment
   }
 
   /// Returns the canonical [`ChainId`] for this deployment environment.
@@ -122,38 +147,76 @@ impl Endpoints {
     self.environment.chain_id()
   }
 
+  /// Returns the validated REST API [`ValidatedEndpoint`].
+  #[inline]
+  pub const fn rest_endpoint(&self) -> &ValidatedEndpoint {
+    &self.rest
+  }
+
+  /// Returns the validated WebSocket [`ValidatedEndpoint`].
+  #[inline]
+  pub const fn ws_endpoint(&self) -> &ValidatedEndpoint {
+    &self.ws
+  }
+
+  /// Returns the validated Explorer API [`ValidatedEndpoint`].
+  #[inline]
+  pub const fn explorer_endpoint(&self) -> &ValidatedEndpoint {
+    &self.explorer
+  }
+
+  /// Returns the validated HTTP [`ValidatedEndpoint`] for `kind`.
+  #[inline]
+  pub const fn http_endpoint(&self, kind: EndpointKind) -> &ValidatedEndpoint {
+    match kind {
+      EndpointKind::Rest => &self.rest,
+      EndpointKind::Explorer => &self.explorer,
+    }
+  }
+
+  /// Returns the validated REST API base URL (without trailing slash).
+  #[inline]
+  pub fn rest_base_url(&self) -> &str {
+    self.rest.as_str()
+  }
+
+  /// Returns the validated WebSocket stream URL.
+  #[inline]
+  pub fn ws_url(&self) -> &str {
+    self.ws.as_str()
+  }
+
+  /// Returns the validated Explorer API base URL (without trailing slash).
+  #[inline]
+  pub fn explorer_base_url(&self) -> &str {
+    self.explorer.as_str()
+  }
+
   /// Returns the validated base URL for `kind` (without trailing slash).
   #[inline]
   pub fn http_base_url(&self, kind: EndpointKind) -> &str {
-    match kind {
-      EndpointKind::Rest => self.rest_base_url.as_str(),
-      EndpointKind::Explorer => self.explorer_base_url.as_str(),
-    }
+    self.http_endpoint(kind).as_str()
   }
 
   /// Builds a full HTTP URL by joining the base URL for `kind` with `path_and_query`.
   #[inline]
   pub fn join_http_url(&self, kind: EndpointKind, path_and_query: &str) -> String {
-    join_base_and_path(self.http_base_url(kind), path_and_query)
+    let joined = self.http_endpoint(kind).join_path_and_query(path_and_query);
+    String::from(joined.as_str())
   }
 
   /// Builds a WebSocket URL with optional `?readonly=true` and `?auth=<token>` query parameters.
   pub fn ws_url_with_params(&self, readonly: bool, auth_token: Option<&str>) -> String {
-    let mut out = self.ws_url.clone();
-    let mut sep = if out.contains('?') { '&' } else { '?' };
+    let mut qb = tidecurl_utils::QueryBuilder::new();
     if readonly {
-      out.push(sep);
-      out.push_str("readonly=true");
-      sep = '&';
+      qb.push_bool("readonly", true);
     }
     if let Some(token) = auth_token
       && !token.is_empty()
     {
-      out.push(sep);
-      out.push_str("auth=");
-      crate::http::percent_encode_into(&mut out, token);
+      qb.push_str("auth", token);
     }
-    out
+    qb.finish(self.ws.as_str())
   }
 }
 
@@ -162,104 +225,4 @@ impl Default for Endpoints {
   fn default() -> Self {
     Self::official(Environment::LIGHTER_MAINNET)
   }
-}
-
-pub(crate) fn join_base_and_path(base: &str, path_and_query: &str) -> String {
-  let base = base.trim_end_matches('/');
-  let mut out = String::with_capacity(base.len() + path_and_query.len() + 1);
-  out.push_str(base);
-  if !path_and_query.starts_with('/') && !path_and_query.is_empty() {
-    out.push('/');
-  }
-  out.push_str(path_and_query);
-  out
-}
-
-fn normalize_http_base_url(
-  raw: &str,
-  field: EndpointUrlField,
-) -> Result<String, EndpointConfigError> {
-  let trimmed = raw.trim();
-  if trimmed.is_empty() {
-    return Err(EndpointConfigError::new(
-      field,
-      InvalidEndpointUrlReason::Empty,
-    ));
-  }
-  if trimmed
-    .bytes()
-    .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
-  {
-    return Err(EndpointConfigError::new(
-      field,
-      InvalidEndpointUrlReason::InvalidCharacters,
-    ));
-  }
-  let rest = if let Some(rest) = trimmed.strip_prefix("https://") {
-    rest
-  } else if let Some(rest) = trimmed.strip_prefix("http://") {
-    rest
-  } else {
-    return Err(EndpointConfigError::new(
-      field,
-      InvalidEndpointUrlReason::UnsupportedScheme,
-    ));
-  };
-  if rest.contains('?') || rest.contains('#') {
-    return Err(EndpointConfigError::new(
-      field,
-      InvalidEndpointUrlReason::UnexpectedQueryOrFragment,
-    ));
-  }
-  let authority = rest.split('/').next().unwrap_or("");
-  if authority.is_empty() || authority.starts_with(':') {
-    return Err(EndpointConfigError::new(
-      field,
-      InvalidEndpointUrlReason::MissingHost,
-    ));
-  }
-  Ok(String::from(trimmed.trim_end_matches('/')))
-}
-
-fn normalize_ws_url(raw: &str, field: EndpointUrlField) -> Result<String, EndpointConfigError> {
-  let trimmed = raw.trim();
-  if trimmed.is_empty() {
-    return Err(EndpointConfigError::new(
-      field,
-      InvalidEndpointUrlReason::Empty,
-    ));
-  }
-  if trimmed
-    .bytes()
-    .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
-  {
-    return Err(EndpointConfigError::new(
-      field,
-      InvalidEndpointUrlReason::InvalidCharacters,
-    ));
-  }
-  let rest = if let Some(rest) = trimmed.strip_prefix("wss://") {
-    rest
-  } else if let Some(rest) = trimmed.strip_prefix("ws://") {
-    rest
-  } else {
-    return Err(EndpointConfigError::new(
-      field,
-      InvalidEndpointUrlReason::UnsupportedScheme,
-    ));
-  };
-  if rest.contains('#') {
-    return Err(EndpointConfigError::new(
-      field,
-      InvalidEndpointUrlReason::UnexpectedQueryOrFragment,
-    ));
-  }
-  let authority = rest.split(['/', '?']).next().unwrap_or("");
-  if authority.is_empty() || authority.starts_with(':') {
-    return Err(EndpointConfigError::new(
-      field,
-      InvalidEndpointUrlReason::MissingHost,
-    ));
-  }
-  Ok(String::from(trimmed))
 }
