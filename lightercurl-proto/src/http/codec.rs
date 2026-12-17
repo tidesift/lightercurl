@@ -25,7 +25,7 @@ pub fn encode_json<T>(value: &T) -> Result<Vec<u8>, EncodeError>
 where
   T: Serialize + ?Sized,
 {
-  encode_json_with(&DefaultJsonCodec, value)
+  encode_json_with(&DefaultJsonCodec::default(), value)
 }
 
 /// Decodes `body` JSON bytes into `T` using the explicit [`JsonCodec`] `codec`.
@@ -44,7 +44,7 @@ pub fn decode_json<T>(body: &[u8]) -> Result<T, DecodeError>
 where
   T: DeserializeOwned,
 {
-  decode_json_with(&DefaultJsonCodec, body)
+  decode_json_with(&DefaultJsonCodec::default(), body)
 }
 
 #[derive(Deserialize)]
@@ -108,7 +108,7 @@ pub fn decode_lighter_response<T>(status: u16, body: &[u8]) -> Result<T, DecodeE
 where
   T: DeserializeOwned,
 {
-  decode_lighter_response_with(&DefaultJsonCodec, status, body)
+  decode_lighter_response_with(&DefaultJsonCodec::default(), status, body)
 }
 
 /// Decodes a Lighter enveloped REST response carrying `code: ErrorCode` and optional `message`
@@ -148,7 +148,13 @@ pub fn decode_enveloped_response<T>(
 where
   T: DeserializeOwned,
 {
-  decode_enveloped_response_with(&DefaultJsonCodec, status, body, code_of, message_of)
+  decode_enveloped_response_with(
+    &DefaultJsonCodec::default(),
+    status,
+    body,
+    code_of,
+    message_of,
+  )
 }
 
 /// Decodes a Lighter Explorer API response using `codec`.
@@ -187,5 +193,5 @@ pub fn decode_explorer_response<T>(status: u16, body: &[u8]) -> Result<T, Decode
 where
   T: DeserializeOwned,
 {
-  decode_explorer_response_with(&DefaultJsonCodec, status, body)
+  decode_explorer_response_with(&DefaultJsonCodec::default(), status, body)
 }

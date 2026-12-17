@@ -16,7 +16,7 @@ pub fn encode_ws_request(request: &WsRequest) -> Result<String, EncodeError> {
 /// Decodes a raw UTF-8 JSON byte slice from Lighter's `/stream` endpoint into a [`WsMessage`].
 #[inline]
 pub fn decode_ws_message(bytes: &[u8]) -> Result<WsMessage, DecodeError> {
-  DefaultJsonCodec
+  DefaultJsonCodec::default()
     .decode_slice(bytes)
     .map_err(DecodeError::from)
 }
@@ -24,7 +24,7 @@ pub fn decode_ws_message(bytes: &[u8]) -> Result<WsMessage, DecodeError> {
 /// Decodes a UTF-8 JSON text frame string from Lighter's `/stream` endpoint into a [`WsMessage`].
 #[inline]
 pub fn decode_ws_message_str(text: &str) -> Result<WsMessage, DecodeError> {
-  DefaultJsonCodec
+  DefaultJsonCodec::default()
     .decode_slice(text.as_bytes())
     .map_err(DecodeError::from)
 }

@@ -17,7 +17,7 @@ pub const JSON_CONTENT_TYPE: &str = tidecurl_utils::CONTENT_TYPE_JSON;
 
 /// `Content-Type` header value for Lighter form-encoded endpoints (`POST /api/v1/sendTx`,
 /// `POST /api/v1/sendTxBatch`).
-pub const FORM_CONTENT_TYPE: &str = tidecurl_utils::CONTENT_TYPE_FORM_URLENCODED;
+pub const FORM_CONTENT_TYPE: &str = tidecurl_utils::http::CONTENT_TYPE_FORM_URLENCODED;
 
 /// HTTP header name carrying Lighter authentication tokens (`Authorization`).
 pub const AUTHORIZATION_HEADER: &str = "Authorization";
