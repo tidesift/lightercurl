@@ -6,19 +6,51 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 documentation = "https://docs.rs/lightercurl-proto"
-description = "Sans-I/O protocol and signing core for Lighter (ZK rollup CLOB on Ethereum)"
+description = "Sans-I/O protocol core for Lighter (ZK rollup CLOB on Ethereum)"
 keywords = ["lighter", "dex", "trading", "sans-io", "protocol"]
 categories = ["api-bindings", "network-programming", "no-std"]
 
 [features]
 default = ["std"]
-alloc = ["lightercurl-types/alloc"]
-std = ["lightercurl-types/std"]
-serde = ["lightercurl-types/serde"]
+alloc = [
+  "dep:alloy-primitives",
+  "dep:serde_json",
+  "lightercurl-types/alloc",
+  "packvec/alloc",
+  "serde?/alloc",
+  "serde_json?/alloc",
+  "vitrina/alloc",
+]
+std = [
+  "dep:alloy-primitives",
+  "alloy-primitives?/std",
+  "dep:serde_json",
+  "lightercurl-types/std",
+  "packvec/std",
+  "serde?/std",
+  "serde_json?/std",
+  "thiserror/std",
+  "vitrina/std",
+]
+serde = [
+  "dep:serde",
+  "lightercurl-types/serde",
+  "packvec/serde",
+]
 strict-serde = ["serde", "lightercurl-types/strict-serde"]
 
 [dependencies]
 lightercurl-types.workspace = true
+packvec.workspace = true
+thiserror.workspace = true
+vitrina.workspace = true
+
+alloy-primitives = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true

@@ -9,6 +9,10 @@ request.
 
 ## Unreleased
 
+### Added
+
+- Implement Layer 1A transport-blind Sans-I/O protocol core in `lightercurl-proto` (`no_std` core + independent `alloc` and `std` tiers, `#![forbid(unsafe_code)]`, `#![deny(missing_docs)]`) covering deployment `network`/`Environment` & validated `Endpoints`, typed `HttpOperation` encoders/decoders across system, market, account, transaction, and Explorer APIs, deterministic `RateLimitBudget`, per-API-key `OptimisticNonceState` / `KeyNoncePool`, zero-crypto `AuthToken` / `TxSigner` boundaries, WebSocket `WsSession` state machine, and `L2BookState` incremental order-book applier.
+
 ## 0.0.2 (2026-12-16)
 
 ### Added
