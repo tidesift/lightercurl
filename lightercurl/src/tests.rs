@@ -42,17 +42,8 @@ mod transport_tests {
     ws::{AsyncWsClient, SyncWsClient, WsClientError, WsClientOptions},
   };
 
-  fn noop_waker() -> Waker {
-    struct NoopWake;
-    impl std::task::Wake for NoopWake {
-      fn wake(self: std::sync::Arc<Self>) {}
-    }
-    Waker::from(std::sync::Arc::new(NoopWake))
-  }
-
   fn block_on<F: Future>(fut: F) -> F::Output {
-    let waker = noop_waker();
-    let mut cx = Context::from_waker(&waker);
+    let mut cx = Context::from_waker(Waker::noop());
     let mut fut = Box::pin(fut);
     loop {
       match Pin::as_mut(&mut fut).poll(&mut cx) {

@@ -205,7 +205,8 @@ pub struct Announcement {
   content: String,
   /// The creation timestamp in Unix seconds.
   created_at: i64,
-  /// The expiration timestamp in Unix seconds.
+  /// The expiration timestamp in Unix seconds (`0` when omitted for non-expiring notices).
+  #[cfg_attr(feature = "serde", serde(default))]
   expired_at: i64,
 }
 

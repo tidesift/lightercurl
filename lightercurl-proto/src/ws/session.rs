@@ -11,7 +11,8 @@ use lightercurl_types::{
   ids::MarketId,
   ws::{
     AuthRequest, SubscribeRequest, Subscription, UnsubscribeRequest, WsConnected, WsErrorEnvelope,
-    WsMessage, WsRequest, WsSendTxBatchData, WsSendTxData, WsShutdown,
+    WsMessage, WsRequest, WsSendTxBatchData, WsSendTxBatchResponse, WsSendTxData, WsSendTxResponse,
+    WsShutdown,
   },
 };
 use vitrina::View;
@@ -144,6 +145,10 @@ pub enum WsEvent {
   ServerDraining(WsShutdown),
   /// Server reported a WebSocket protocol or subscription error envelope.
   ProtocolError(WsErrorEnvelope),
+  /// Server accepted a single WebSocket transaction submission (`"type": "jsonapi/sendtx"`).
+  SendTxResponse(WsSendTxResponse),
+  /// Server accepted a WebSocket batch transaction submission (`"type": "jsonapi/sendtxbatch"`).
+  SendTxBatchResponse(WsSendTxBatchResponse),
   /// Decoded inbound Lighter data or snapshot message.
   Message(Box<WsMessage>),
 }
@@ -513,6 +518,17 @@ impl WsSession {
       }
       WsMessage::Shutdown(shutdown) => {
         self.events.push_back(WsEvent::ServerDraining(shutdown));
+      }
+      WsMessage::Unsubscribed(_) => {
+        // `unsubscribe()` already removed the local subscription and emitted
+        // `WsEvent::Unsubscribed`; ignore server acknowledgements (including delayed ones
+        // arriving after a subsequent resubscription) to prevent duplicate events or state loss.
+      }
+      WsMessage::SendTxResponse(resp) => {
+        self.events.push_back(WsEvent::SendTxResponse(resp));
+      }
+      WsMessage::SendTxBatchResponse(resp) => {
+        self.events.push_back(WsEvent::SendTxBatchResponse(resp));
       }
       WsMessage::Error(err) => {
         self.events.push_back(WsEvent::ProtocolError(err));

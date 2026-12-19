@@ -47,6 +47,122 @@ pub struct WsShutdown {
   close_in_ms: i64,
 }
 
+/// Server acknowledgement that a channel subscription was removed
+/// (`{"type": "unsubscribed", "channel": "order_book:4096"}`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct WsUnsubscribed {
+  /// The server colon-delimited channel name (for example `"order_book:4096"`).
+  #[view(new(into))]
+  channel: Utf8Bytes,
+}
+
+/// Sequencer acceptance reply for a WebSocket `"type": "jsonapi/sendtx"` submission.
+///
+/// A `code == 200` response indicates acceptance into the sequencer queue rather than final
+/// execution; final status is delivered on `account_tx` or via `GET /api/v1/tx`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct WsSendTxResponse {
+  /// Echoed client correlation ID, if supplied on the request.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  id: Option<Utf8Bytes>,
+  /// The response status code (`200` on acceptance).
+  code: ErrorCode,
+  /// Optional status message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// The accepted L2 transaction hash.
+  #[view(get(const = false))]
+  tx_hash: Utf8Bytes,
+  /// The predicted execution timestamp in Unix milliseconds, if reported.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  predicted_execution_time_ms: Option<i64>,
+  /// Remaining volume quota, if reported.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  volume_quota_remaining: Option<i64>,
+  /// Remaining `sendTx` quota in the current window, if reported.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  remaining_send_tx: Option<i64>,
+  /// Remaining `cancelTx` quota in the current window, if reported.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  remaining_cancel_tx: Option<i64>,
+}
+
+/// Sequencer acceptance reply for a WebSocket `"type": "jsonapi/sendtxbatch"` submission.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct WsSendTxBatchResponse {
+  /// Echoed client correlation ID, if supplied on the request.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  id: Option<Utf8Bytes>,
+  /// The response status code (`200` on acceptance).
+  code: ErrorCode,
+  /// Optional status message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// The accepted L2 transaction hashes in batch submission order.
+  tx_hash: Vec<Utf8Bytes>,
+  /// The predicted execution timestamp in Unix milliseconds, if reported.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  predicted_execution_time_ms: Option<i64>,
+  /// Remaining volume quota, if reported.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  volume_quota_remaining: Option<i64>,
+  /// Remaining `sendTx` quota in the current window, if reported.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  remaining_send_tx: Option<i64>,
+  /// Remaining `cancelTx` quota in the current window, if reported.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  remaining_cancel_tx: Option<i64>,
+}
+
 /// Server-reported WebSocket error envelope (`{"error": {"code": ..., "message": ...}}`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(get(const, attrs(inline)))]
@@ -903,6 +1019,12 @@ pub enum WsMessage {
   Pong,
   /// Graceful server draining notification (`"type": "shutdown"`).
   Shutdown(WsShutdown),
+  /// Channel unsubscription acknowledgement (`"type": "unsubscribed"`).
+  Unsubscribed(WsUnsubscribed),
+  /// Sequencer acceptance reply for `"type": "jsonapi/sendtx"`.
+  SendTxResponse(WsSendTxResponse),
+  /// Sequencer acceptance reply for `"type": "jsonapi/sendtxbatch"`.
+  SendTxBatchResponse(WsSendTxBatchResponse),
   /// Request or subscription error (`{"error": {"code": ..., "message": ...}}`).
   Error(WsErrorEnvelope),
   /// Order book snapshot (`"type": "subscribed/order_book"`).
@@ -1005,6 +1127,9 @@ impl WsMessage {
       Self::Ping => "ping",
       Self::Pong => "pong",
       Self::Shutdown(_) => "shutdown",
+      Self::Unsubscribed(_) => "unsubscribed",
+      Self::SendTxResponse(_) => "jsonapi/sendtx",
+      Self::SendTxBatchResponse(_) => "jsonapi/sendtxbatch",
       Self::Error(_) => return None,
       Self::SubscribedOrderBook(_) => "subscribed/order_book",
       Self::UpdateOrderBook(_) => "update/order_book",
@@ -1074,6 +1199,12 @@ mod serde_impls {
     Pong {},
     #[serde(rename = "shutdown")]
     Shutdown(WsShutdown),
+    #[serde(rename = "unsubscribed")]
+    Unsubscribed(WsUnsubscribed),
+    #[serde(rename = "jsonapi/sendtx")]
+    SendTxResponse(WsSendTxResponse),
+    #[serde(rename = "jsonapi/sendtxbatch")]
+    SendTxBatchResponse(WsSendTxBatchResponse),
     #[serde(rename = "subscribed/order_book")]
     SubscribedOrderBook(Box<WsOrderBookUpdate>),
     #[serde(rename = "update/order_book")]
@@ -1185,6 +1316,9 @@ mod serde_impls {
             Self::Ping => TypedWsMessage::Ping {},
             Self::Pong => TypedWsMessage::Pong {},
             Self::Shutdown(v) => TypedWsMessage::Shutdown(*v),
+            Self::Unsubscribed(v) => TypedWsMessage::Unsubscribed(v.clone()),
+            Self::SendTxResponse(v) => TypedWsMessage::SendTxResponse(v.clone()),
+            Self::SendTxBatchResponse(v) => TypedWsMessage::SendTxBatchResponse(v.clone()),
             Self::Error(_) => unreachable!(),
             Self::SubscribedOrderBook(v) => TypedWsMessage::SubscribedOrderBook(v.clone()),
             Self::UpdateOrderBook(v) => TypedWsMessage::UpdateOrderBook(v.clone()),
@@ -1268,6 +1402,9 @@ mod serde_impls {
           TypedWsMessage::Ping {} => Self::Ping,
           TypedWsMessage::Pong {} => Self::Pong,
           TypedWsMessage::Shutdown(v) => Self::Shutdown(v),
+          TypedWsMessage::Unsubscribed(v) => Self::Unsubscribed(v),
+          TypedWsMessage::SendTxResponse(v) => Self::SendTxResponse(v),
+          TypedWsMessage::SendTxBatchResponse(v) => Self::SendTxBatchResponse(v),
           TypedWsMessage::SubscribedOrderBook(v) => Self::SubscribedOrderBook(v),
           TypedWsMessage::UpdateOrderBook(v) => Self::UpdateOrderBook(v),
           TypedWsMessage::SubscribedTicker(v) => Self::SubscribedTicker(v),

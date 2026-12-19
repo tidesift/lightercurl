@@ -280,7 +280,7 @@ mod serde_proto_tests {
     Decimal,
     enums::{CandleResolution, ErrorCode, MarketKind, TxType},
     ids::{AccountIndex, ApiKeyIndex, BatchNumber, BlockHeight, MarketId, Nonce},
-    ws::{Subscription, WsMessage, WsOrderBookUpdate, WsSendTxData},
+    ws::{Subscription, WsMessage, WsOrderBookUpdate},
   };
 
   use crate::{
@@ -665,12 +665,95 @@ mod serde_proto_tests {
       Some(WsEvent::ServerDraining(s)) if s.close_in_ms() == 8_000
     ));
 
-    // SendTx over WS.
+    // SendTx over WS encodes tx_info as a JSON object and decodes the acceptance reply.
     session
-      .send_tx(WsSendTxData::new(TxType::L2CreateOrder, r#"{"Sig":"aa"}"#).with_id("tx-1"))
+      .send_tx(
+        SignedTx::new(
+          TxType::L2CancelAllOrders,
+          r#"{"AccountIndex":42,"ApiKeyIndex":4,"TimeInForce":0,"Time":0,"ExpiredAt":1796625000000,"Nonce":9,"Sig":"aa"}"#,
+        )
+        .with_price_protection(true)
+        .into_ws_request(Some("tx-1".into())),
+      )
       .unwrap();
     let tx_frame = session.poll_transmit(13_100).unwrap();
     assert_eq!(tx_frame.kind(), WsOutboundKind::SendTx);
+    let tx_val: serde_json::Value = serde_json::from_str(tx_frame.as_str()).unwrap();
+    assert!(tx_val["data"]["tx_info"].is_object());
+    assert_eq!(tx_val["data"]["tx_info"]["Nonce"], 9);
+
+    session
+      .handle_message_str(
+        r#"{"type":"jsonapi/sendtx","id":"tx-1","code":200,"tx_hash":"0xabc123","predicted_execution_time_ms":1797646532844}"#,
+        13_150,
+      )
+      .unwrap();
+    let tx_ack = session
+      .poll_event()
+      .unwrap()
+      .try_unwrap_send_tx_response()
+      .unwrap();
+    assert_eq!(tx_ack.id(), Some("tx-1"));
+    assert_eq!(tx_ack.code(), ErrorCode::OK);
+    assert_eq!(tx_ack.tx_hash(), "0xabc123");
+    assert_eq!(
+      tx_ack.predicted_execution_time_ms(),
+      Some(1_797_646_532_844)
+    );
+
+    // Unsubscribe emits one local event; server `unsubscribed` ack is accepted without duplicating
+    // events and a delayed ack after resubscription does not clear the new subscription.
+    assert!(session.unsubscribe(&ob_sub).unwrap());
+    let unsub_frame = session.poll_transmit(13_200).unwrap();
+    assert_eq!(unsub_frame.kind(), WsOutboundKind::Unsubscribe);
+    assert!(matches!(
+      session.poll_event(),
+      Some(WsEvent::Unsubscribed(s)) if s == ob_sub
+    ));
+    session
+      .handle_message_str(
+        r#"{"type":"unsubscribed","channel":"order_book:0"}"#,
+        13_250,
+      )
+      .unwrap();
+    assert!(session.poll_event().is_none());
+
+    // Resubscribe immediately, then receive a delayed `unsubscribed` ack from an earlier request.
+    assert!(session.subscribe(ob_sub.clone(), None).unwrap());
+    assert_eq!(
+      session.subscription_state(&ob_sub),
+      Some(SubscriptionState::PendingSubscribe)
+    );
+    let _resub_frame = session.poll_transmit(13_300).unwrap();
+    session
+      .handle_message_str(
+        r#"{"type":"unsubscribed","channel":"order_book:0"}"#,
+        13_350,
+      )
+      .unwrap();
+    assert_eq!(
+      session.subscription_state(&ob_sub),
+      Some(SubscriptionState::PendingSubscribe)
+    );
+    assert!(session.poll_event().is_none());
+    session
+      .handle_message_str(
+        r#"{"type":"subscribed/order_book","channel":"order_book:0","offset":2,"timestamp":13400,"order_book":{"code":0,"asks":[],"bids":[],"offset":2,"nonce":6}}"#,
+        13_400,
+      )
+      .unwrap();
+    assert_eq!(
+      session.subscription_state(&ob_sub),
+      Some(SubscriptionState::Active)
+    );
+    assert!(matches!(
+      session.poll_event(),
+      Some(WsEvent::Subscribed(s)) if s == ob_sub
+    ));
+    assert!(matches!(
+      session.poll_event(),
+      Some(WsEvent::Message(m)) if matches!(*m, WsMessage::SubscribedOrderBook(_))
+    ));
 
     // Disconnect preserves subscriptions for automatic replay on reconnect.
     session.handle_disconnected();

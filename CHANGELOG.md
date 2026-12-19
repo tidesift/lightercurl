@@ -18,6 +18,13 @@ request.
 
 - Adopt `tidecurl-utils` (`0.0.1`) across `lightercurl-proto` for strict RFC 3986 `ValidatedEndpoint` / `EndpointUrlError` URL validation, `HttpMethod`, `EncodedBody`, `HttpStatusError`, `JsonError`, `JsonCodec` / `SerdeJson`, RFC 3986 query/form/path encoding, and `utf8_from_string`.
 
+### Fixed
+
+- Encode `WsSendTxData::tx_info` as a nested JSON object on WebSocket `"type": "jsonapi/sendtx"` frames (while keeping REST `POST /api/v1/sendTx` form-string encoding) and decode `"type": "jsonapi/sendtx"` / `"type": "jsonapi/sendtxbatch"` sequencer acceptance replies (`WsSendTxResponse` / `WsSendTxBatchResponse` and `WsEvent::SendTxResponse` / `WsEvent::SendTxBatchResponse`) (#6).
+- Accept WebSocket `"type": "unsubscribed"` server acknowledgements (`WsUnsubscribed` / `WsMessage::Unsubscribed`) in both `serde` and `strict-serde` builds without emitting duplicate `WsEvent::Unsubscribed` events or clearing subsequent resubscriptions (#7).
+- Accept optional `bo_maker_fee_rate` on `AccountLimits` (`GET /api/v1/accountLimits`) under `strict-serde` (#8).
+- Default omitted `expired_at` to `0` on `Announcement` (`GET /api/v1/announcement`) for non-expiring announcements.
+
 ## 0.0.2 (2026-12-16)
 
 ### Added
