@@ -235,31 +235,33 @@ fn tier0_public_ws_subscribe_and_unsubscribe_strict_serde() {
 
   // 3. Unsubscribe order_book and drain server `{"type":"unsubscribed","channel":...}` ack
   //    (regression guard for issue #7: must decode cleanly and never duplicate WsEvent::Unsubscribed).
+  //    Queued messages from other subscribed channels (e.g. `subscribed/height` or `market_stats`)
+  //    may arrive before the local `WsEvent::Unsubscribed`, so drain the full window and assert
+  //    exactly one `WsEvent::Unsubscribed(ob_sub)` with zero protocol errors.
   assert!(ws.unsubscribe(&ob_sub).expect("unsubscribe ob"));
-  let local_unsub = ws
-    .next_event(Some(Duration::from_secs(2)))
-    .expect("read local unsubscribe event")
-    .expect("expected local WsEvent::Unsubscribed");
-  assert!(
-    matches!(local_unsub, WsEvent::Unsubscribed(ref s) if *s == ob_sub),
-    "expected local WsEvent::Unsubscribed, got {local_unsub:?}"
-  );
-
+  let mut unsub_count = 0usize;
   let drain_until = Instant::now() + Duration::from_secs(3);
   while Instant::now() < drain_until {
     if let Some(ev) = ws
       .next_event(Some(Duration::from_millis(500)))
       .expect("WS decode failed while draining server unsubscribed ack")
     {
-      assert!(
-        !ev.is_unsubscribed(),
-        "received duplicate WsEvent::Unsubscribed: {ev:?}"
-      );
-      if let WsEvent::ProtocolError(err) = ev {
-        panic!("unexpected WS protocol error after unsubscribe: {err:?}");
+      match ev {
+        WsEvent::Unsubscribed(sub) => {
+          assert_eq!(sub, ob_sub, "unexpected unsubscribed channel: {sub:?}");
+          unsub_count += 1;
+        }
+        WsEvent::ProtocolError(err) => {
+          panic!("unexpected WS protocol error after unsubscribe: {err:?}");
+        }
+        _ => {}
       }
     }
   }
+  assert_eq!(
+    unsub_count, 1,
+    "expected exactly one local WsEvent::Unsubscribed and zero duplicates from server ack"
+  );
 
   // 4. Re-subscribe order_book and verify a fresh snapshot arrives cleanly.
   assert!(ws.subscribe(ob_sub.clone(), None).expect("resubscribe ob"));

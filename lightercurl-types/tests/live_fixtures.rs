@@ -82,6 +82,13 @@ fn rest_system_live_fixtures() {
   assert!(ann.code().is_ok());
   assert!(!ann.announcements().is_empty());
 
+  let perm_ann: Announcements = decode(
+    r#"{"code":200,"announcements":[{"title":"Notice","content":"Ongoing.","created_at":1796141281}]}"#,
+  );
+  assert!(perm_ann.code().is_ok());
+  assert_eq!(perm_ann.announcements().len(), 1);
+  assert_eq!(perm_ann.announcements()[0].expired_at(), 0);
+
   let tiers: FeeTiers = decode(include_str!("fixtures/fee_tiers.json"));
   assert!(!tiers.user_tiers().is_empty());
   assert_eq!(tiers.user_tiers()[0].name(), "standard");

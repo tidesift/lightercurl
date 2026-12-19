@@ -42,9 +42,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        network:
-          - testnet
-          - mainnet
+        include:
+          - network: testnet
+            # Testnet allows both REST and WebSocket from US GitHub-hosted runners.
+            test_filter: tier0_
+          - network: mainnet
+            # Mainnet CloudFront blocks WebSocket upgrades from US GitHub-hosted runners
+            # (HTTP 400 / code 20558), while all public REST endpoints remain reachable.
+            test_filter: tier0_public_rest_strict_serde
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -70,4 +75,4 @@ jobs:
         env:
           LIGHTERCURL_LIVE_ENV: ${{ matrix.network }}
         run: |
-          cargo test -p lightercurl --features ureq,tungstenite,strict-serde --test live_wire tier0_ -- --ignored --test-threads=1 --nocapture
+          cargo test -p lightercurl --features ureq,tungstenite,strict-serde --test live_wire ${{ matrix.test_filter }} -- --ignored --test-threads=1 --nocapture
