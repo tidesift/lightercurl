@@ -15,7 +15,10 @@ use lightercurl_types::{
   error::ApiError,
   ids::{AccountIndex, ApiKeyIndex, AssetId, MarketId, Nonce},
   rest::{
-    account::{AccountApiKeys, DetailedAccounts, NextNonce, RespPublicPoolsMetadata, SubAccounts},
+    account::{
+      AccountApiKeys, AccountLimits, DetailedAccounts, NextNonce, RespPublicPoolsMetadata,
+      SubAccounts,
+    },
     explorer::{
       ExplorerBatch, ExplorerBlock, ExplorerLog, ExplorerMarket, ExplorerTotalValues,
       ExplorerTradePubDataEnvelope,
@@ -416,14 +419,94 @@ fn websocket_requests_and_synthetic_envelopes_round_trip() {
   );
 
   let send_tx = WsRequest::SendTx(
-    WsSendTxData::new(TxType::L2CreateOrder, "{}")
-      .with_id("req-1")
-      .with_price_protection(true),
+    WsSendTxData::new(
+      TxType::L2CancelAllOrders,
+      r#"{"AccountIndex":42,"ApiKeyIndex":4,"TimeInForce":0,"Time":0,"ExpiredAt":1796625000000,"Nonce":9,"Sig":"CC\"CC\\n\u0041","Extra":{"neg":-7,"arr":[true,false,null,1.5],"empty":{}}}"#,
+    )
+    .with_id("req-1")
+    .with_price_protection(true),
+  );
+  let send_tx_json = serde_json::to_string(&send_tx).unwrap();
+  let send_tx_val: serde_json::Value = serde_json::from_str(&send_tx_json).unwrap();
+  assert!(
+    send_tx_val["data"]["tx_info"].is_object(),
+    "WS jsonapi/sendtx must encode data.tx_info as a JSON object, got {send_tx_json}"
+  );
+  assert_eq!(send_tx_val["data"]["tx_info"]["AccountIndex"], 42);
+  assert_eq!(send_tx_val["data"]["tx_info"]["Nonce"], 9);
+  assert_eq!(send_tx_val["data"]["tx_info"]["Extra"]["neg"], -7);
+  assert_eq!(send_tx_val["data"]["tx_info"]["Sig"], "CC\"CC\\nA");
+  let round_tripped = serde_json::from_str::<WsRequest>(&send_tx_json).unwrap();
+  assert_eq!(serde_json::to_string(&round_tripped).unwrap(), send_tx_json);
+  // Non-object or malformed tx_info must be rejected during WS serialization.
+  assert!(
+    serde_json::to_string(&WsRequest::SendTx(WsSendTxData::new(
+      TxType::L2CancelAllOrders,
+      "[1,2,3]"
+    )))
+    .is_err()
+  );
+  assert!(
+    serde_json::to_string(&WsRequest::SendTx(WsSendTxData::new(
+      TxType::L2CancelAllOrders,
+      "not-json"
+    )))
+    .is_err()
+  );
+
+  let send_tx_resp_msg: WsMessage = decode(
+    r#"{"type":"jsonapi/sendtx","id":"example","code":200,"tx_hash":"0xdeadbeef","predicted_execution_time_ms":1797646532844}"#,
+  );
+  assert_eq!(send_tx_resp_msg.message_type(), Some("jsonapi/sendtx"));
+  let send_tx_resp = send_tx_resp_msg.unwrap_send_tx_response();
+  assert_eq!(send_tx_resp.id(), Some("example"));
+  assert_eq!(send_tx_resp.code(), ErrorCode::OK);
+  assert_eq!(send_tx_resp.tx_hash(), "0xdeadbeef");
+  assert_eq!(
+    send_tx_resp.predicted_execution_time_ms(),
+    Some(1_797_646_532_844)
+  );
+
+  // Error reply carrying `"type":"jsonapi/sendtx"` must still decode as `WsMessage::Error`.
+  let send_tx_err_msg: WsMessage = decode(
+    r#"{"type":"jsonapi/sendtx","id":"example","error":{"code":21501,"message":"invalid tx info"}}"#,
+  );
+  let send_tx_err = send_tx_err_msg.unwrap_error();
+  assert_eq!(send_tx_err.kind(), Some("jsonapi/sendtx"));
+  assert_eq!(send_tx_err.id(), Some("example"));
+  assert_eq!(send_tx_err.error().code(), ErrorCode::new(21501));
+
+  let send_batch_resp_msg: WsMessage = decode(
+    r#"{"type":"jsonapi/sendtxbatch","id":"batch-1","code":200,"tx_hash":["0xaa","0xbb"],"predicted_execution_time_ms":1797646532844}"#,
   );
   assert_eq!(
-    serde_json::from_str::<WsRequest>(&serde_json::to_string(&send_tx).unwrap()).unwrap(),
-    send_tx
+    send_batch_resp_msg.message_type(),
+    Some("jsonapi/sendtxbatch")
   );
+  let send_batch_resp = send_batch_resp_msg.unwrap_send_tx_batch_response();
+  assert_eq!(send_batch_resp.id(), Some("batch-1"));
+  assert_eq!(send_batch_resp.tx_hash().len(), 2);
+
+  let unsub_ack_msg: WsMessage = decode(r#"{"type":"unsubscribed","channel":"order_book:4096"}"#);
+  assert_eq!(unsub_ack_msg.message_type(), Some("unsubscribed"));
+  assert_eq!(
+    unsub_ack_msg.unwrap_unsubscribed().channel(),
+    "order_book:4096"
+  );
+
+  // AccountLimits strict-serde regression: accept responses both with and without bo_maker_fee_rate.
+  let limits_with: AccountLimits = decode(
+    r#"{"code":200,"max_llp_percentage":50,"user_tier":"standard","can_create_public_pool":false,"max_llp_amount":"0","current_maker_fee_tick":0,"current_taker_fee_tick":0,"effective_lit_stakes":"0","leased_lit":"0","user_tier_name":"Standard","bo_user_tier_name":"bo_0","bo_fee_rate":1,"bo_maker_fee_rate":1}"#,
+  );
+  assert_eq!(limits_with.bo_user_tier_name(), Some("bo_0"));
+  assert_eq!(limits_with.bo_fee_rate(), Some(1.0));
+  assert_eq!(limits_with.bo_maker_fee_rate(), Some(1.0));
+
+  let limits_without: AccountLimits = decode(
+    r#"{"code":200,"max_llp_percentage":50,"user_tier":"standard","can_create_public_pool":false,"max_llp_amount":"0","current_maker_fee_tick":0,"current_taker_fee_tick":0,"effective_lit_stakes":"0","leased_lit":"0","user_tier_name":"Standard","bo_user_tier_name":"bo_0","bo_fee_rate":1}"#,
+  );
+  assert_eq!(limits_without.bo_fee_rate(), Some(1.0));
+  assert_eq!(limits_without.bo_maker_fee_rate(), None);
 
   let send_batch =
     WsRequest::SendTxBatch(WsSendTxBatchData::new("[14,15]", "[{},{}]").with_id("batch-1"));
@@ -548,6 +631,18 @@ fn strict_serde_rejects_unknown_fields_and_tx_types() {
   assert!(serde_json::from_str::<WsMessage>(r#"{"type":"ping","extra":1}"#).is_err());
   assert!(serde_json::from_str::<WsMessage>(r#"{"type":"pong","extra":1}"#).is_err());
   assert!(serde_json::from_str::<WsMessage>(r#"{"type":"authenticated","extra":1}"#).is_err());
+  assert!(
+    serde_json::from_str::<WsMessage>(
+      r#"{"type":"unsubscribed","channel":"order_book:0","extra":1}"#
+    )
+    .is_err()
+  );
+  assert!(
+    serde_json::from_str::<WsMessage>(
+      r#"{"type":"jsonapi/sendtx","id":"1","code":200,"tx_hash":"0x1","extra":1}"#
+    )
+    .is_err()
+  );
   assert!(serde_json::from_str::<TxType>("200").is_err());
 }
 

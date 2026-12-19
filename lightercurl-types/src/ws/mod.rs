@@ -12,9 +12,10 @@ pub use message::{
   WsDeleverageNotification, WsErrorEnvelope, WsHeightUpdate, WsLiquidationNotification,
   WsLivePoints, WsMarkPriceCandleUpdate, WsMarketStats, WsMarketStatsPayload, WsMarketStatsUpdate,
   WsMessage, WsNotification, WsNotificationContent, WsNotificationsUpdate, WsOrderBook,
-  WsOrderBookLevel, WsOrderBookUpdate, WsPoolData, WsPoolInfoUpdate, WsShutdown, WsSpotMarketStats,
-  WsSpotMarketStatsPayload, WsSpotMarketStatsUpdate, WsTicker, WsTickerUpdate, WsTradeUpdate,
-  WsUserStats, WsUserStatsGroup, WsUserStatsUpdate,
+  WsOrderBookLevel, WsOrderBookUpdate, WsPoolData, WsPoolInfoUpdate, WsSendTxBatchResponse,
+  WsSendTxResponse, WsShutdown, WsSpotMarketStats, WsSpotMarketStatsPayload,
+  WsSpotMarketStatsUpdate, WsTicker, WsTickerUpdate, WsTradeUpdate, WsUnsubscribed, WsUserStats,
+  WsUserStatsGroup, WsUserStatsUpdate,
 };
 pub use request::{
   AuthRequest, SubscribeRequest, UnsubscribeRequest, WsRequest, WsSendTxBatchData, WsSendTxData,

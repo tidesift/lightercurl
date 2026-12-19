@@ -676,6 +676,9 @@ pub struct AccountLimits {
   /// Binary-options fee multiplier, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
   bo_fee_rate: Option<f64>,
+  /// Binary-options maker fee multiplier, if reported.
+  #[cfg_attr(feature = "serde", serde(default))]
+  bo_maker_fee_rate: Option<f64>,
   /// Remaining transaction volume quota, if reported.
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]

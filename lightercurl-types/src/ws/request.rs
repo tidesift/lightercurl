@@ -104,7 +104,14 @@ pub struct WsSendTxData {
   /// The transaction type.
   tx_type: TxType,
   /// The JSON-encoded signed transaction payload.
+  ///
+  /// Serialized as a nested JSON object on the WebSocket wire (`"data": {"tx_info": {...}}`),
+  /// matching Lighter's `jsonapi/sendtx` handler.
   #[view(new(into))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(with = "crate::utils::serde_helpers::json_object_str")
+  )]
   tx_info: String,
   /// The optional price-protection flag.
   #[view(
