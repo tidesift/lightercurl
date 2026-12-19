@@ -9,6 +9,8 @@ request.
 
 ## Unreleased
 
+## 0.0.3 (2026-12-19)
+
 ### Added
 
 - Implement Layer 2 HTTP and WebSocket clients in `lightercurl` built on `tidecurl-transport` (`0.0.1`), exposing generic `SyncHttpClient` / `AsyncHttpClient` (`UreqHttpClient` under `ureq`, `ReqwestHttpClient` under `reqwest`) and `SyncWsClient` / `AsyncWsClient` (`TungsteniteWsClient` under `tungstenite`, `TokioTungsteniteWsClient` under `tokio-tungstenite`) while preserving pure `no_std` and independent `alloc` / `std` tiers.

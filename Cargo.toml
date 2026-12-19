@@ -29,8 +29,8 @@ tidecurl-transport = { version = "0.0.1", default-features = false }
 tidecurl-utils = { version = "0.0.1", default-features = false }
 vitrina = { version = "0.1", default-features = false, features = ["derive"] }
 
-lightercurl-types = { version = "0.0.2", path = "lightercurl-types", default-features = false }
-lightercurl-proto = { version = "0.0.2", path = "lightercurl-proto", default-features = false }
+lightercurl-types = { version = "0.0.3", path = "lightercurl-types", default-features = false }
+lightercurl-proto = { version = "0.0.3", path = "lightercurl-proto", default-features = false }
 
 [workspace.lints.rust]
 rust_2018_idioms = "warn"
