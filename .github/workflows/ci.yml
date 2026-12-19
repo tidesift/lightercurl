@@ -102,7 +102,7 @@ jobs:
         run: |
           cargo hack build -p lightercurl-types --feature-powerset --exclude-features default --keep-going
           cargo hack build -p lightercurl-proto --feature-powerset --exclude-features default --keep-going
-          cargo hack build -p lightercurl --feature-powerset --exclude-features default --keep-going
+          cargo hack build -p lightercurl --each-feature --exclude-features default --keep-going
           cargo build --workspace --all-features --all-targets
 
   test:
@@ -134,7 +134,7 @@ jobs:
         run: |
           cargo hack test -p lightercurl-types --feature-powerset --exclude-features default --keep-going
           cargo hack test -p lightercurl-proto --feature-powerset --exclude-features default --keep-going
-          cargo hack test -p lightercurl --feature-powerset --exclude-features default --keep-going
+          cargo hack test -p lightercurl --each-feature --exclude-features default --keep-going
           cargo test --release --workspace --all-features
       - name: Test documentation examples
         run: cargo test --workspace --all-features --doc

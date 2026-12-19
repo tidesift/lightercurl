@@ -11,6 +11,7 @@ request.
 
 ### Added
 
+- Implement Layer 2 HTTP and WebSocket clients in `lightercurl` built on `tidecurl-transport` (`0.0.1`), exposing generic `SyncHttpClient` / `AsyncHttpClient` (`UreqHttpClient` under `ureq`, `ReqwestHttpClient` under `reqwest`) and `SyncWsClient` / `AsyncWsClient` (`TungsteniteWsClient` under `tungstenite`, `TokioTungsteniteWsClient` under `tokio-tungstenite`) while preserving pure `no_std` and independent `alloc` / `std` tiers.
 - Implement Layer 1A transport-blind Sans-I/O protocol core in `lightercurl-proto` (`no_std` core + independent `alloc` and `std` tiers, `#![forbid(unsafe_code)]`, `#![deny(missing_docs)]`) covering deployment `network`/`Environment` & validated `Endpoints`, typed `HttpOperation` encoders/decoders across system, market, account, transaction, and Explorer APIs, deterministic `RateLimitBudget`, per-API-key `OptimisticNonceState` / `KeyNoncePool`, zero-crypto `AuthToken` / `TxSigner` boundaries, WebSocket `WsSession` state machine, and `L2BookState` incremental order-book applier.
 
 ### Changed
