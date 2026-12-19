@@ -90,7 +90,8 @@ jobs:
           LIGHTERCURL_TESTNET_API_PRIVATE_KEY: ${{ secrets.LIGHTERCURL_TESTNET_API_PRIVATE_KEY }}
           LIGHTERCURL_TESTNET_ACCOUNT_INDEX: ${{ vars.LIGHTERCURL_TESTNET_ACCOUNT_INDEX }}
           LIGHTERCURL_TESTNET_API_KEY_INDEX: ${{ vars.LIGHTERCURL_TESTNET_API_KEY_INDEX || '4' }}
-        run: "$RUNNER_TEMP/lighter-venv/bin/python" -B ci/mint_testnet_tx.py
+        run: |
+          "$RUNNER_TEMP/lighter-venv/bin/python" -B ci/mint_testnet_tx.py
 
       - name: Tier 1 — authenticated Testnet REST & private WS strict-serde checks
         if: steps.check-env.outputs.enabled == 'true'

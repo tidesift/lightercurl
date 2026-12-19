@@ -330,7 +330,7 @@ fn tier1_testnet_private_read_strict_serde() {
 
   // Regression guard for issue #8 (`bo_maker_fee_rate` under `strict-serde`).
   let limits = client
-    .execute(&GetAccountLimits::new(account_index, auth_token.as_str()))
+    .execute(&GetAccountLimits::new(account_index, auth_token.clone()))
     .expect("GET /api/v1/accountLimits failed under strict-serde");
   assert!(limits.code().is_ok());
   pace();
@@ -339,7 +339,7 @@ fn tier1_testnet_private_read_strict_serde() {
     .execute(&GetAccountActiveOrders::new(
       account_index,
       market_id,
-      auth_token.as_str(),
+      auth_token.clone(),
     ))
     .expect("GET /api/v1/accountActiveOrders failed");
   assert!(active.code().is_ok());
@@ -349,7 +349,7 @@ fn tier1_testnet_private_read_strict_serde() {
     .execute(&GetAccountInactiveOrders::new(
       account_index,
       5,
-      auth_token.as_str(),
+      auth_token.clone(),
     ))
     .expect("GET /api/v1/accountInactiveOrders failed");
   assert!(inactive.code().is_ok());
@@ -500,7 +500,7 @@ fn tier2_testnet_ws_sendtx_cancel_all_roundtrip() {
   let mut tx_seen = false;
   for _ in 0..10 {
     thread::sleep(Duration::from_secs(1));
-    if let Ok(tx) = http.execute(&GetTx::by_hash(ack.tx_hash())) {
+    if let Ok(tx) = http.execute(&GetTx::by_hash(ack.tx_hash().to_owned())) {
       assert_eq!(tx.hash(), ack.tx_hash());
       tx_seen = true;
       break;
