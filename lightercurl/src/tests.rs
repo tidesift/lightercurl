@@ -176,6 +176,7 @@ mod transport_tests {
     assert!(!format!("{:?}", reqs[0]).contains("secret-token"));
   }
 
+  #[derive(Debug)]
   struct MockWs {
     sent: Vec<WsFrame>,
     inbound: VecDeque<Option<WsFrame>>,

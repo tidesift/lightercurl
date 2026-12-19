@@ -9,9 +9,9 @@ use lightercurl_types::{
   enums::{
     AccountTradingMode, AssetRouteType, BatchStatus, CancelAllTimeInForce, CandleResolution,
     ErrorCode, FundingDirection, GroupingType, KeyType, L2TxAttributeType, MarginMode,
-    MarginUpdateDirection, MarketKind, MarketOutcome, MarketStatus, MarketType, OrderStatus,
-    OrderType, PositionSign, RfqDirection, SelfTradeBehavior, SelfTradeEquality, SettlementType,
-    TimeInForce, TradeType, TxStatus, TxType,
+    MarginUpdateDirection, MarketOutcome, MarketStatus, MarketType, OrderStatus, OrderType,
+    PositionSign, RfqDirection, SelfTradeBehavior, SelfTradeEquality, SettlementType, TimeInForce,
+    TradeType, TxStatus, TxType,
   },
   error::ApiError,
   ids::{AccountIndex, ApiKeyIndex, AssetId, MarketId, Nonce},
