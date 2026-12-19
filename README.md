@@ -42,6 +42,11 @@ Sans-I/O architecture:
 | `alloc` | | heap-backed wire models in `no_std + alloc` environments |
 | `serde` | | `serde` `Serialize` / `Deserialize` implementations |
 | `strict-serde` | | `serde` + rejects unknown fields and unknown enum variants during deserialization |
+| `transport` | | generic `SyncHttpClient`, `AsyncHttpClient`, `SyncWsClient`, `AsyncWsClient` backed by `tidecurl-transport` (requires `std`, plus `serde` for WebSocket sessions) |
+| `ureq` | | `transport` + blocking `UreqHttpClient` (`ureq 3`) |
+| `reqwest` | | `transport` + async `ReqwestHttpClient` (`reqwest 0.13`) |
+| `tungstenite` | | `transport` + blocking `TungsteniteWsClient` (`tungstenite` + `rustls`) |
+| `tokio-tungstenite` | | `transport` + async `TokioTungsteniteWsClient` (`tokio-tungstenite` + `rustls`) |
 
 ## MSRV
 
