@@ -43,6 +43,120 @@ fn version_and_environments() {
   );
   assert_eq!(Venue::Robinhood.as_str(), "robinhood");
   assert_eq!(Network::Testnet.as_str(), "testnet");
+  for env in [
+    Environment::LIGHTER_MAINNET,
+    Environment::LIGHTER_TESTNET,
+    Environment::ROBINHOOD_MAINNET,
+    Environment::ROBINHOOD_TESTNET,
+  ] {
+    assert!(!env.rest_base_url().is_empty());
+    assert!(!env.ws_url().is_empty());
+    assert!(!env.explorer_base_url().is_empty());
+    assert_eq!(env.http_base_url(EndpointKind::Rest), env.rest_base_url());
+    assert_eq!(
+      env.http_base_url(EndpointKind::Explorer),
+      env.explorer_base_url()
+    );
+  }
+}
+
+#[test]
+fn rate_limit_budget_edge_cases() {
+  let cfg = RateLimitConfig::default();
+  assert_eq!(cfg, RateLimitConfig::standard_default());
+  let mut std_b = RateLimitBudget::with_standard_defaults(0);
+  assert_eq!(std_b.try_acquire(0, 0), Ok(()));
+  let mut prem_b = RateLimitBudget::with_premium_defaults(0);
+  assert_eq!(prem_b.available(0), 24_000);
+
+  // window_ms == 0 normalizes to 1ms; max_weight == 0 always rejects.
+  let mut zero_w = RateLimitBudget::new(RateLimitConfig::new(0, 0), 10);
+  assert_eq!(zero_w.config().window_ms(), 1);
+  assert_eq!(zero_w.try_acquire(1, 10), Err(1));
+  // Shorter cooldown does not shorten an already longer cooldown.
+  std_b.record_rate_limited(100, 10_000);
+  std_b.record_rate_limited(100, 1_000);
+  assert_eq!(std_b.cooldown_remaining_ms(100), 10_000);
+}
+
+#[test]
+fn optimistic_nonce_state_exhaustion_and_edge_cases() {
+  // Uninitialized allocate_skip & rollback_last
+  let mut uninit = OptimisticNonceState::uninitialized();
+  assert_eq!(
+    uninit.allocate_skip(Nonce::new(5)),
+    Err(NonceError::Uninitialized)
+  );
+  assert_eq!(
+    uninit.rollback_last(Nonce::new(0)),
+    Err(NonceError::RollbackMismatch)
+  );
+
+  // Negative/exhausted nonce
+  let mut neg = OptimisticNonceState::seeded(Nonce::NIL);
+  assert_eq!(neg.allocate(), Err(NonceError::Exhausted));
+
+  // Allocate & rollback at MAX_NONCE boundary
+  let mut at_max = OptimisticNonceState::seeded(Nonce::new(MAX_NONCE));
+  assert_eq!(at_max.allocate(), Ok(Nonce::new(MAX_NONCE)));
+  assert_eq!(at_max.allocate(), Err(NonceError::Uninitialized));
+  assert_eq!(
+    at_max.rollback_last(Nonce::new(MAX_NONCE - 1)),
+    Err(NonceError::RollbackMismatch)
+  );
+  assert_eq!(at_max.rollback_last(Nonce::new(MAX_NONCE)), Ok(()));
+  assert_eq!(at_max.allocate(), Ok(Nonce::new(MAX_NONCE)));
+
+  // allocate_skip reaching MAX_NONCE and out-of-range targets
+  let mut near_max = OptimisticNonceState::seeded(Nonce::new(MAX_NONCE - 5));
+  assert_eq!(
+    near_max.allocate_skip(Nonce::new(MAX_NONCE + 1)),
+    Err(NonceError::InvalidSkipTarget)
+  );
+  assert_eq!(
+    near_max.allocate_skip(Nonce::new(MAX_NONCE)),
+    Ok(Nonce::new(MAX_NONCE))
+  );
+  assert_eq!(near_max.next_nonce(), None);
+
+  // Older Consumed nonce does not regress confirmed_nonce; ApiRejected on stale nonce or
+  // NON_INCREASING_NONCE / ACCOUNT_NONCE_NOT_FOUND triggers resync; ResyncRequired on skip.
+  let mut state = OptimisticNonceState::seeded(Nonce::new(10));
+  assert_eq!(state.allocate(), Ok(Nonce::new(10)));
+  assert_eq!(state.allocate(), Ok(Nonce::new(11)));
+  assert_eq!(
+    state.record_outcome(Nonce::new(11), NonceOutcome::Consumed),
+    NonceRecoveryAction::Continue
+  );
+  assert_eq!(
+    state.record_outcome(Nonce::new(10), NonceOutcome::Consumed),
+    NonceRecoveryAction::Continue
+  );
+  assert_eq!(state.confirmed_nonce(), Some(Nonce::new(11)));
+
+  assert_eq!(
+    state.record_outcome(
+      Nonce::new(9),
+      NonceOutcome::ApiRejected(ErrorCode::INVALID_PARAM)
+    ),
+    NonceRecoveryAction::ResyncFromServer
+  );
+  assert_eq!(
+    state.allocate_skip(Nonce::new(20)),
+    Err(NonceError::ResyncRequired)
+  );
+
+  for code in [
+    ErrorCode::NON_INCREASING_NONCE,
+    ErrorCode::ACCOUNT_NONCE_NOT_FOUND,
+  ] {
+    state.sync_from_server(Nonce::new(20));
+    let n = state.allocate().unwrap();
+    assert_eq!(
+      state.record_outcome(n, NonceOutcome::ApiRejected(code)),
+      NonceRecoveryAction::ResyncFromServer
+    );
+  }
 }
 
 #[test]
@@ -160,6 +274,19 @@ mod heap_tests {
     // Quoting key remains unaffected when taker key needs resync.
     assert_eq!(pool.allocate(acc, k_quote), Ok(Nonce::new(101)));
     assert_eq!(pool.allocate(acc, k_take), Err(NonceError::ResyncRequired));
+    assert!(pool.get(acc, k_quote).is_some());
+    assert!(pool.get(acc, ApiKeyIndex::new(99)).is_none());
+    assert_eq!(
+      pool.record_outcome(
+        acc,
+        ApiKeyIndex::new(99),
+        Nonce::new(1),
+        NonceOutcome::Consumed
+      ),
+      Err(NonceError::Uninitialized)
+    );
+    pool.sync_from_server(acc, k_take, Nonce::new(2));
+    assert_eq!(pool.allocate(acc, k_take), Ok(Nonce::new(2)));
   }
 
   #[test]
@@ -224,9 +351,24 @@ mod heap_tests {
   fn auth_token_redaction_and_signed_tx_conversions() {
     let token = AuthToken::try_new("1735689600:42:4:deadbeef").unwrap();
     assert_eq!(token.as_str(), "1735689600:42:4:deadbeef");
+    assert_eq!(token.to_utf8_bytes().as_str(), "1735689600:42:4:deadbeef");
+    assert_eq!(
+      token.clone().into_inner().as_str(),
+      "1735689600:42:4:deadbeef"
+    );
     assert_eq!(std::format!("{token:?}"), "AuthToken([REDACTED])");
     assert!(AuthToken::try_new("").is_err());
     assert!(AuthToken::try_new("bad token").is_err());
+    assert!(AuthToken::try_new("bad\ntoken").is_err());
+
+    let plain_signed = SignedTx::new(TxType::L2CancelOrder, r#"{"Sig":"x"}"#);
+    assert_eq!(
+      plain_signed.clone().into_rest_request().price_protection(),
+      None
+    );
+    let plain_ws = plain_signed.into_ws_request(None);
+    assert_eq!(plain_ws.id(), None);
+    assert_eq!(plain_ws.price_protection(), None);
 
     let req = SignTxRequest::new(
       ChainId::LIGHTER_MAINNET,
@@ -279,18 +421,42 @@ mod serde_proto_tests {
   use lightercurl_types::{
     Decimal,
     enums::{CandleResolution, ErrorCode, MarketKind, TxType},
-    ids::{AccountIndex, ApiKeyIndex, BatchNumber, BlockHeight, MarketId, Nonce},
-    ws::{Subscription, WsMessage, WsOrderBookUpdate},
+    ids::{AccountIndex, ApiKeyIndex, AssetId, BatchNumber, BlockHeight, MarketId, Nonce},
+    rest::tx::ReqSendTx,
+    ws::{
+      AccountMarketSubscription, CandleSubscription, Subscription, UpDownCandleSubscription,
+      WsMessage, WsOrderBookUpdate, WsSendTxBatchData, WsSendTxData,
+    },
   };
 
   use crate::{
-    DecodeError, EncodeError, EndpointKind, Environment, HttpMethod, HttpOperation, SignedTx,
+    DecodeError, EncodeError, EndpointKind, Endpoints, Environment, HttpMethod, HttpOperation,
+    SignedTx,
     http::{
-      account::{GetAccount, GetAccountActiveOrders, GetAccountLimits, GetApiKeys, GetNextNonce},
-      explorer::{GetExplorerBatch, GetExplorerBlock, GetExplorerMarkets},
-      market::{GetCandles, GetFundingRates, GetOrderBookOrders, GetOrderBooks},
-      system::{GetContractAddress, GetStatus, GetSystemConfig},
-      tx::{GetTx, SendTx, SendTxBatch},
+      account::{
+        GetAccount, GetAccountActiveOrders, GetAccountInactiveOrders, GetAccountLimits,
+        GetAccountOrders, GetAccountPnL, GetAccountsByL1Address, GetApiKeys, GetLiquidations,
+        GetNextNonce, GetPositionFunding, GetPublicPoolsMetadata,
+      },
+      decode_enveloped_response, decode_explorer_response, decode_json, decode_lighter_response,
+      encode_json,
+      explorer::{
+        GetExplorerAccountLogs, GetExplorerBatch, GetExplorerBatches, GetExplorerBlock,
+        GetExplorerBlocks, GetExplorerLog, GetExplorerMarkets, GetExplorerTotal,
+      },
+      market::{
+        GetAssetDetails, GetCandles, GetExchangeStats, GetFundingRates, GetFundings,
+        GetMarkPriceCandles, GetOrderBookDetails, GetOrderBookOrders, GetOrderBooks,
+        GetRecentTrades, GetTrades, SortDirection, TradeSortBy,
+      },
+      system::{
+        GetAnnouncements, GetContractAddress, GetFeeTiers, GetLayer1BasicInfo, GetStatus,
+        GetSystemConfig, GetTransferFeeInfo, GetWithdrawalDelay,
+      },
+      tx::{
+        GetBridgeSupportedNetworks, GetDepositHistory, GetFastBridgeInfo, GetFastWithdrawalInfo,
+        GetTransferHistory, GetTx, GetTxFromL1TxHash, GetWithdrawHistory, SendTx, SendTxBatch,
+      },
     },
     ws::{
       L2BookError, L2BookState, SubscriptionState, WsEvent, WsOutboundKind, WsSession,
@@ -770,5 +936,1137 @@ mod serde_proto_tests {
       session.poll_transmit(20_000).unwrap().kind(),
       WsOutboundKind::Subscribe
     );
+  }
+
+  #[test]
+  fn all_system_market_account_tx_and_explorer_http_operations() {
+    let acc = AccountIndex::new(42);
+    let m = MarketId::new(0);
+    let addr = Address::from_str("0x3b4d794a66304f130a4db8f2551b0070dfcf5ca7").unwrap();
+    let eps = Endpoints::official(Environment::LIGHTER_TESTNET);
+
+    // Blanket impl HttpOperation for &T + url_for
+    let status_ref = &GetStatus;
+    assert_eq!(status_ref.weight(), 1);
+    let st_req = status_ref.encode_request().unwrap();
+    assert_eq!(st_req.url_for(&eps), "https://api.testnet.lighter.xyz/");
+    assert_eq!(
+      status_ref
+        .decode_response(200, br#"{"status":200,"network_id":300,"timestamp":1}"#)
+        .unwrap()
+        .network_id(),
+      300
+    );
+
+    // System ops
+    assert_eq!(
+      GetContractAddress
+        .decode_response(
+          200,
+          br#"{"contract_address":"0x3b4d794a66304f130a4db8f2551b0070dfcf5ca7"}"#
+        )
+        .unwrap()
+        .contract_address(),
+      addr
+    );
+    assert!(
+      GetSystemConfig
+        .decode_response(
+          200,
+          br#"{"code":200,"liquidity_pool_index":1,"staking_pool_index":2,"funding_fee_rebate_account_index":3,"market_maker_incentive_account_index":4,"fee_collector_account_index":5,"liquidity_pool_cooldown_period":1,"staking_pool_lockup_period":1,"max_integrator_spot_taker_fee":1,"max_integrator_spot_maker_fee":1,"max_integrator_perps_taker_fee":1,"max_integrator_perps_maker_fee":1}"#
+        )
+        .unwrap()
+        .code()
+        .is_ok()
+    );
+    assert_eq!(
+      GetLayer1BasicInfo
+        .encode_request()
+        .unwrap()
+        .path_and_query(),
+      "/api/v1/layer1BasicInfo"
+    );
+    assert!(
+      GetLayer1BasicInfo
+        .decode_response(
+          200,
+          br#"{"code":200,"l1_providers":[],"l1_providers_health":true,"validator_info":[],"contract_addresses":[],"latest_l1_generic_block":1,"latest_l1_governance_block":1,"latest_l1_desert_block":1}"#
+        )
+        .unwrap()
+        .code()
+        .is_ok()
+    );
+    assert_eq!(
+      GetWithdrawalDelay
+        .encode_request()
+        .unwrap()
+        .path_and_query(),
+      "/api/v1/withdrawalDelay"
+    );
+    assert_eq!(
+      GetWithdrawalDelay
+        .decode_response(200, br#"{"seconds":600}"#)
+        .unwrap()
+        .seconds(),
+      600
+    );
+    let tf = GetTransferFeeInfo::new(acc)
+      .with_to_account_index(AccountIndex::new(99))
+      .with_asset_id(AssetId::new(3));
+    assert_eq!(
+      tf.encode_request().unwrap().path_and_query(),
+      "/api/v1/transferFeeInfo?account_index=42&to_account_index=99&asset_id=3"
+    );
+    assert_eq!(
+      tf.decode_response(200, br#"{"code":200,"transfer_fee_usdc":0}"#)
+        .unwrap()
+        .transfer_fee_usdc(),
+      0
+    );
+    assert_eq!(
+      GetAnnouncements.encode_request().unwrap().path_and_query(),
+      "/api/v1/announcement"
+    );
+    assert!(
+      GetAnnouncements
+        .decode_response(200, br#"{"code":200,"announcements":[]}"#)
+        .unwrap()
+        .announcements()
+        .is_empty()
+    );
+    assert_eq!(
+      GetFeeTiers.encode_request().unwrap().path_and_query(),
+      "/api/v1/feeTiers"
+    );
+    assert!(
+      GetFeeTiers
+        .decode_response(
+          200,
+          br#"{"user_tiers":[],"bo_tiers":[],"staking_tiers":[]}"#
+        )
+        .unwrap()
+        .user_tiers()
+        .is_empty()
+    );
+
+    // Market ops
+    assert!(
+      GetOrderBooks::all()
+        .decode_response(200, br#"{"code":200,"order_books":[]}"#)
+        .unwrap()
+        .order_books()
+        .is_empty()
+    );
+    let obd = GetOrderBookDetails::all()
+      .with_market_id(m)
+      .with_filter(MarketKind::Perps);
+    assert_eq!(
+      obd.encode_request().unwrap().path_and_query(),
+      "/api/v1/orderBookDetails?market_id=0&filter=perps"
+    );
+    assert!(
+      obd
+        .decode_response(200, br#"{"code":200}"#)
+        .unwrap()
+        .code()
+        .is_ok()
+    );
+    assert!(
+      GetOrderBookOrders::new(m, 5)
+        .decode_response(
+          200,
+          br#"{"code":200,"total_asks":0,"asks":[],"total_bids":0,"bids":[]}"#
+        )
+        .unwrap()
+        .code()
+        .is_ok()
+    );
+    assert!(GetRecentTrades::new(m, 0).encode_request().is_err());
+    let rt = GetRecentTrades::new(m, 10);
+    assert_eq!(
+      rt.encode_request().unwrap().path_and_query(),
+      "/api/v1/recentTrades?market_id=0&limit=10"
+    );
+    assert!(
+      rt.decode_response(200, br#"{"code":200,"trades":[]}"#)
+        .unwrap()
+        .trades()
+        .is_empty()
+    );
+    assert!(
+      GetTrades::new(TradeSortBy::Timestamp, 0)
+        .encode_request()
+        .is_err()
+    );
+    let trades = GetTrades::new(TradeSortBy::BlockHeight, 25)
+      .with_sort_dir(SortDirection::Asc)
+      .with_market_id(m)
+      .with_account_index(acc)
+      .with_cursor("c1")
+      .with_auth_token("tok");
+    let tr_req = trades.encode_request().unwrap();
+    assert_eq!(
+      tr_req.path_and_query(),
+      "/api/v1/trades?sort_by=block_height&limit=25&sort_dir=asc&market_id=0&account_index=42&cursor=c1"
+    );
+    assert_eq!(tr_req.auth_token(), Some("tok"));
+    assert!(
+      trades
+        .decode_response(200, br#"{"code":200,"trades":[]}"#)
+        .unwrap()
+        .trades()
+        .is_empty()
+    );
+    assert!(
+      GetCandles::new(m, CandleResolution::OneMinute, 100, 200, 0)
+        .encode_request()
+        .is_err()
+    );
+    let candles =
+      GetCandles::new(m, CandleResolution::OneMinute, 100, 200, 5).with_set_timestamp_to_end(true);
+    assert!(
+      candles
+        .encode_request()
+        .unwrap()
+        .path_and_query()
+        .contains("set_timestamp_to_end=true")
+    );
+    assert!(
+      candles
+        .decode_response(200, br#"{"code":200,"r":"1m","c":[]}"#)
+        .unwrap()
+        .candles()
+        .is_empty()
+    );
+    assert!(
+      GetMarkPriceCandles::new(m, CandleResolution::OneHour, 100, 200, 0)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetMarkPriceCandles::new(m, CandleResolution::OneHour, 200, 100, 5)
+        .encode_request()
+        .is_err()
+    );
+    let mpc = GetMarkPriceCandles::new(m, CandleResolution::OneHour, 100, 200, 5)
+      .with_set_timestamp_to_end(false);
+    assert!(
+      mpc
+        .encode_request()
+        .unwrap()
+        .path_and_query()
+        .contains("set_timestamp_to_end=false")
+    );
+    assert!(
+      mpc
+        .decode_response(200, br#"{"code":200,"r":"1h","c":[]}"#)
+        .unwrap()
+        .candles()
+        .is_empty()
+    );
+    assert!(
+      GetFundingRates
+        .decode_response(200, br#"{"code":200,"funding_rates":[]}"#)
+        .unwrap()
+        .funding_rates()
+        .is_empty()
+    );
+    assert!(
+      GetFundings::new(m, CandleResolution::OneHour, 10, 20, 0)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetFundings::new(m, CandleResolution::OneHour, 20, 10, 5)
+        .encode_request()
+        .is_err()
+    );
+    let fnd = GetFundings::new(m, CandleResolution::OneHour, 10, 20, 5);
+    assert_eq!(
+      fnd.encode_request().unwrap().path_and_query(),
+      "/api/v1/fundings?market_id=0&resolution=1h&start_timestamp=10&end_timestamp=20&count_back=5"
+    );
+    assert!(
+      fnd
+        .decode_response(200, br#"{"code":200,"resolution":"1h","fundings":[]}"#)
+        .unwrap()
+        .fundings()
+        .is_empty()
+    );
+    assert_eq!(
+      GetExchangeStats.encode_request().unwrap().path_and_query(),
+      "/api/v1/exchangeStats"
+    );
+    assert_eq!(
+      GetExchangeStats
+        .decode_response(
+          200,
+          br#"{"code":200,"total":0,"order_book_stats":[],"daily_usd_volume":0.0,"daily_trades_count":0}"#
+        )
+        .unwrap()
+        .total(),
+      0
+    );
+    let ad = GetAssetDetails::all().with_asset_id(AssetId::new(3));
+    assert_eq!(
+      ad.encode_request().unwrap().path_and_query(),
+      "/api/v1/assetDetails?asset_id=3"
+    );
+    assert!(
+      ad.decode_response(200, br#"{"code":200,"asset_details":[]}"#)
+        .unwrap()
+        .asset_details()
+        .is_empty()
+    );
+
+    // Account ops
+    assert!(
+      GetAccount::by_index(acc)
+        .decode_response(200, br#"{"code":200,"total":0,"accounts":[]}"#)
+        .unwrap()
+        .accounts()
+        .is_empty()
+    );
+    let by_l1 = GetAccountsByL1Address::new(addr);
+    assert!(
+      by_l1
+        .encode_request()
+        .unwrap()
+        .path_and_query()
+        .starts_with("/api/v1/accountsByL1Address?l1_address=0x")
+    );
+    assert!(
+      by_l1
+        .decode_response(
+          200,
+          br#"{"code":200,"l1_address":"0x3b4d794a66304f130a4db8f2551b0070dfcf5ca7","sub_accounts":[]}"#
+        )
+        .unwrap()
+        .sub_accounts()
+        .is_empty()
+    );
+    assert!(
+      GetApiKeys::all(acc)
+        .decode_response(200, br#"{"code":200,"api_keys":[]}"#)
+        .unwrap()
+        .api_keys()
+        .is_empty()
+    );
+    assert_eq!(
+      GetNextNonce::new(acc, ApiKeyIndex::new(4))
+        .decode_response(200, br#"{"code":200,"nonce":11}"#)
+        .unwrap()
+        .nonce(),
+      Nonce::new(11)
+    );
+    assert!(
+      GetAccountLimits::new(acc, "tok")
+        .decode_response(
+          200,
+          br#"{"code":200,"max_llp_percentage":50,"user_tier":"standard","can_create_public_pool":false,"max_llp_amount":"0","current_maker_fee_tick":0,"current_taker_fee_tick":0,"effective_lit_stakes":"0","leased_lit":"0","user_tier_name":"Standard"}"#
+        )
+        .unwrap()
+        .code()
+        .is_ok()
+    );
+    assert!(matches!(
+      GetAccountPnL::new(acc, CandleResolution::OneDay, 1, 2, 10, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      GetAccountPnL::new(acc, CandleResolution::OneDay, 1, 2, 0, "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetAccountPnL::new(acc, CandleResolution::OneDay, 2, 1, 10, "tok")
+        .encode_request()
+        .is_err()
+    );
+    let pnl = GetAccountPnL::new(acc, CandleResolution::OneDay, 10, 20, 5, "tok")
+      .with_ignore_transfers(true);
+    assert!(
+      pnl
+        .encode_request()
+        .unwrap()
+        .path_and_query()
+        .contains("ignore_transfers=true")
+    );
+    assert!(
+      pnl
+        .decode_response(200, br#"{"code":200,"resolution":"1d","pnl":[]}"#)
+        .unwrap()
+        .pnl()
+        .is_empty()
+    );
+    assert!(matches!(
+      GetPositionFunding::new(acc, 10, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      GetPositionFunding::new(acc, 0, "tok")
+        .encode_request()
+        .is_err()
+    );
+    let pf = GetPositionFunding::new(acc, 10, "tok")
+      .with_market_id(m)
+      .with_cursor("c")
+      .with_side("long");
+    assert!(
+      pf.encode_request()
+        .unwrap()
+        .path_and_query()
+        .contains("side=long")
+    );
+    assert!(
+      pf.decode_response(200, br#"{"code":200,"position_fundings":[]}"#)
+        .unwrap()
+        .position_fundings()
+        .is_empty()
+    );
+    assert!(matches!(
+      GetLiquidations::new(acc, 10, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      GetLiquidations::new(acc, 0, "tok")
+        .encode_request()
+        .is_err()
+    );
+    let liq = GetLiquidations::new(acc, 10, "tok")
+      .with_market_id(m)
+      .with_cursor("c");
+    assert!(
+      liq
+        .encode_request()
+        .unwrap()
+        .path_and_query()
+        .starts_with("/api/v1/liquidations?")
+    );
+    assert!(
+      liq
+        .decode_response(200, br#"{"code":200,"liquidations":[]}"#)
+        .unwrap()
+        .liquidations()
+        .is_empty()
+    );
+    assert!(GetPublicPoolsMetadata::new(0, 0).encode_request().is_err());
+    let pools = GetPublicPoolsMetadata::new(0, 10)
+      .with_filter("all")
+      .with_account_index(acc);
+    assert!(
+      pools
+        .encode_request()
+        .unwrap()
+        .path_and_query()
+        .contains("filter=all")
+    );
+    assert!(
+      pools
+        .decode_response(200, br#"{"code":200,"public_pools":[]}"#)
+        .unwrap()
+        .public_pools()
+        .is_empty()
+    );
+    assert!(matches!(
+      GetAccountActiveOrders::new(acc, m, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      GetAccountActiveOrders::new(acc, m, "tok")
+        .decode_response(200, br#"{"code":200,"orders":[]}"#)
+        .unwrap()
+        .orders()
+        .is_empty()
+    );
+    assert!(matches!(
+      GetAccountInactiveOrders::new(acc, 5, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      GetAccountInactiveOrders::new(acc, 0, "tok")
+        .encode_request()
+        .is_err()
+    );
+    let inact = GetAccountInactiveOrders::new(acc, 5, "tok")
+      .with_market_id(m)
+      .with_cursor("c")
+      .with_between_timestamps_start_sec(10)
+      .with_between_timestamps_end_sec(20);
+    assert!(
+      inact
+        .encode_request()
+        .unwrap()
+        .path_and_query()
+        .contains("between_timestamps=10-20")
+    );
+    assert!(
+      inact
+        .decode_response(200, br#"{"code":200,"orders":[]}"#)
+        .unwrap()
+        .orders()
+        .is_empty()
+    );
+    assert!(matches!(
+      GetAccountOrders::new(acc, 5, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      GetAccountOrders::new(acc, 0, "tok")
+        .encode_request()
+        .is_err()
+    );
+    let ao = GetAccountOrders::new(acc, 5, "tok")
+      .with_market_id(m)
+      .with_cursor("c");
+    assert!(
+      ao.encode_request()
+        .unwrap()
+        .path_and_query()
+        .starts_with("/api/v1/accountOrders?")
+    );
+    assert!(
+      ao.decode_response(200, br#"{"code":200,"orders":[]}"#)
+        .unwrap()
+        .orders()
+        .is_empty()
+    );
+
+    // Tx ops
+    let empty_tx = SendTx::from(ReqSendTx::new(TxType::L2CreateOrder, ""));
+    assert!(empty_tx.encode_request().is_err());
+    assert!(
+      SendTx::from(SignedTx::new(TxType::L2CancelOrder, r#"{"a":1}"#))
+        .decode_response(
+          200,
+          br#"{"code":200,"tx_hash":"0x1","predicted_execution_time_ms":1}"#
+        )
+        .unwrap()
+        .code()
+        .is_ok()
+    );
+    assert!(SendTxBatch::from_signed_txs(&[]).is_err());
+    let many: std::vec::Vec<SignedTx> = (0..51)
+      .map(|_| SignedTx::new(TxType::L2CancelOrder, "{}"))
+      .collect();
+    assert!(SendTxBatch::from_signed_txs(&many).is_err());
+    assert!(SendTxBatch::from_signed_txs(&[SignedTx::new(TxType::L2CancelOrder, "")]).is_err());
+    let empty_batch = SendTxBatch::new(lightercurl_types::rest::tx::ReqSendTxBatch::new("", "[]"));
+    assert!(empty_batch.encode_request().is_err());
+    let ok_batch =
+      SendTxBatch::from_signed_txs(&[SignedTx::new(TxType::L2CancelOrder, "{}")]).unwrap();
+    assert_eq!(ok_batch.weight(), 1);
+    assert_eq!(
+      ok_batch
+        .decode_response(
+          200,
+          br#"{"code":200,"tx_hash":["0x1"],"predicted_execution_time_ms":1}"#
+        )
+        .unwrap()
+        .tx_hash()
+        .len(),
+      1
+    );
+    assert!(GetTx::by_hash("").encode_request().is_err());
+    let tx_seq = GetTx::by_sequence_index(42);
+    assert_eq!(
+      tx_seq.encode_request().unwrap().path_and_query(),
+      "/api/v1/tx?by=sequence_index&value=42"
+    );
+    let enriched_json = br#"{"hash":"0x1","type":14,"info":"{}","event_info":"{}","status":2,"transaction_index":0,"l1_address":"0x0","account_index":1,"nonce":1,"expire_at":1,"block_height":1,"queued_at":1,"executed_at":1,"sequence_index":42,"parent_hash":"","api_key_index":4}"#;
+    assert_eq!(
+      tx_seq.decode_response(200, enriched_json).unwrap().hash(),
+      "0x1"
+    );
+    assert!(GetTxFromL1TxHash::new("").encode_request().is_err());
+    let l1_tx = GetTxFromL1TxHash::new("0xabc");
+    assert_eq!(
+      l1_tx.encode_request().unwrap().path_and_query(),
+      "/api/v1/txFromL1TxHash?hash=0xabc"
+    );
+    assert_eq!(
+      l1_tx.decode_response(200, enriched_json).unwrap().hash(),
+      "0x1"
+    );
+    assert!(matches!(
+      GetDepositHistory::new(acc, addr, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let dh = GetDepositHistory::new(acc, addr, "tok")
+      .with_cursor("c")
+      .with_filter("all");
+    assert!(
+      dh.encode_request()
+        .unwrap()
+        .path_and_query()
+        .contains("filter=all")
+    );
+    assert!(
+      dh.decode_response(200, br#"{"code":200,"deposits":[]}"#)
+        .unwrap()
+        .deposits()
+        .is_empty()
+    );
+    assert!(matches!(
+      GetWithdrawHistory::new(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let wh = GetWithdrawHistory::new(acc, "tok")
+      .with_cursor("c")
+      .with_filter("secure");
+    assert!(
+      wh.encode_request()
+        .unwrap()
+        .path_and_query()
+        .contains("filter=secure")
+    );
+    assert!(
+      wh.decode_response(200, br#"{"code":200,"withdraws":[]}"#)
+        .unwrap()
+        .withdraws()
+        .is_empty()
+    );
+    assert!(matches!(
+      GetTransferHistory::new(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let th = GetTransferHistory::new(acc, "tok").with_cursor("c");
+    assert!(
+      th.encode_request()
+        .unwrap()
+        .path_and_query()
+        .contains("cursor=c")
+    );
+    assert!(
+      th.decode_response(200, br#"{"code":200,"transfers":[]}"#)
+        .unwrap()
+        .transfers()
+        .is_empty()
+    );
+    assert_eq!(
+      GetBridgeSupportedNetworks
+        .encode_request()
+        .unwrap()
+        .path_and_query(),
+      "/api/v1/deposit/networks"
+    );
+    assert!(
+      GetBridgeSupportedNetworks
+        .decode_response(200, br#"{"code":200,"networks":[]}"#)
+        .unwrap()
+        .networks()
+        .is_empty()
+    );
+    assert_eq!(
+      GetFastBridgeInfo.encode_request().unwrap().path_and_query(),
+      "/api/v1/fastbridge/info"
+    );
+    assert!(
+      GetFastBridgeInfo
+        .decode_response(200, br#"{"code":200,"fast_bridge_limit":"100"}"#)
+        .unwrap()
+        .code()
+        .is_ok()
+    );
+    assert!(matches!(
+      GetFastWithdrawalInfo::new(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let fwi = GetFastWithdrawalInfo::new(acc, "tok");
+    assert_eq!(
+      fwi.encode_request().unwrap().path_and_query(),
+      "/api/v1/fastwithdraw/info?account_index=42"
+    );
+    assert!(
+      fwi
+        .decode_response(
+          200,
+          br#"{"code":200,"to_account_index":1,"withdraw_limit":"100","max_withdrawal_amount":"50"}"#
+        )
+        .unwrap()
+        .code()
+        .is_ok()
+    );
+
+    // Explorer ops
+    let e_blocks = GetExplorerBlocks::default().with_limit(5).with_offset(1);
+    assert_eq!(
+      e_blocks.encode_request().unwrap().path_and_query(),
+      "/blocks?limit=5&offset=1"
+    );
+    assert!(e_blocks.decode_response(200, br#"[]"#).unwrap().is_empty());
+    assert_eq!(
+      GetExplorerBlock::new(BlockHeight::new(1))
+        .decode_response(
+          200,
+          br#"{"block_height":1,"created_at":1,"updated_at":"2026-12-07T00:00:00Z","block_size":0}"#
+        )
+        .unwrap()
+        .block_height(),
+      BlockHeight::new(1)
+    );
+    let e_batches = GetExplorerBatches::default().with_limit(5).with_offset(2);
+    assert_eq!(
+      e_batches.encode_request().unwrap().path_and_query(),
+      "/batches?limit=5&offset=2"
+    );
+    assert!(e_batches.decode_response(200, br#"[]"#).unwrap().is_empty());
+    assert_eq!(
+      GetExplorerBatch::new(BatchNumber::new(7))
+        .decode_response(
+          200,
+          br#"{"batch_number":7,"updated_at":"2026-12-07T00:00:00Z","batch_size":1}"#
+        )
+        .unwrap()
+        .batch_number(),
+      BatchNumber::new(7)
+    );
+    assert_eq!(
+      GetExplorerMarkets
+        .encode_request()
+        .unwrap()
+        .path_and_query(),
+      "/markets"
+    );
+    assert_eq!(
+      GetExplorerTotal.encode_request().unwrap().path_and_query(),
+      "/total"
+    );
+    assert_eq!(
+      GetExplorerTotal
+        .decode_response(200, br#"{"blocks":1,"batches":2,"accounts":3,"txs":4}"#)
+        .unwrap()
+        .txs(),
+      4
+    );
+    assert!(GetExplorerLog::new("").encode_request().is_err());
+    let e_log = GetExplorerLog::new("0xab");
+    assert_eq!(
+      e_log.encode_request().unwrap().path_and_query(),
+      "/logs/0xab"
+    );
+    assert_eq!(
+      e_log
+        .decode_response(
+          200,
+          br#"{"tx_type":"T","hash":"0xab","time":"2026-12-07T00:00:00Z","pubdata":{},"pubdata_type":"Trade","block_number":1}"#
+        )
+        .unwrap()
+        .hash(),
+      "0xab"
+    );
+    assert!(GetExplorerAccountLogs::new("").encode_request().is_err());
+    let e_acc_logs = GetExplorerAccountLogs::new("42")
+      .with_limit(5)
+      .with_offset(0);
+    assert_eq!(
+      e_acc_logs.encode_request().unwrap().path_and_query(),
+      "/accounts/42/logs?limit=5&offset=0"
+    );
+    assert!(
+      e_acc_logs
+        .decode_response(200, br#"[]"#)
+        .unwrap()
+        .is_empty()
+    );
+  }
+
+  #[test]
+  fn http_codec_and_error_paths() {
+    let encoded = encode_json(&42u32).unwrap();
+    assert_eq!(decode_json::<u32>(&encoded).unwrap(), 42);
+
+    // From<serde_json::Error> conversions
+    let raw_err = serde_json::from_str::<u32>("not-json").unwrap_err();
+    assert!(matches!(DecodeError::from(raw_err), DecodeError::Json(_)));
+    let raw_err2 = serde_json::from_str::<u32>("not-json").unwrap_err();
+    assert!(matches!(EncodeError::from(raw_err2), EncodeError::Json(_)));
+
+    // decode_lighter_response branches
+    assert!(matches!(
+      decode_lighter_response::<u32>(500, b"plain error"),
+      Err(DecodeError::HttpStatus(_))
+    ));
+    assert!(matches!(
+      decode_lighter_response::<u32>(400, br#"{"code":200,"message":"ok"}"#),
+      Err(DecodeError::HttpStatus(_))
+    ));
+    assert!(matches!(
+      decode_lighter_response::<u32>(200, br#"{"code":21104,"message":"bad nonce"}"#),
+      Err(DecodeError::Api(e)) if e.code() == ErrorCode::INVALID_NONCE
+    ));
+    assert!(matches!(
+      decode_lighter_response::<u32>(200, b"not-json"),
+      Err(DecodeError::Json(_))
+    ));
+
+    // decode_enveloped_response non-200 code on 200 HTTP
+    let env_err = decode_enveloped_response::<lightercurl_types::rest::system::ResultCode>(
+      200,
+      br#"{"code":21104}"#,
+      lightercurl_types::rest::system::ResultCode::code,
+      lightercurl_types::rest::system::ResultCode::message,
+    );
+    assert!(matches!(env_err, Err(DecodeError::Api(e)) if e.code() == ErrorCode::INVALID_NONCE));
+
+    // decode_explorer_response branches
+    assert!(matches!(
+      decode_explorer_response::<u32>(500, b"boom"),
+      Err(DecodeError::HttpStatus(_))
+    ));
+    assert!(matches!(
+      decode_explorer_response::<u32>(200, br#"{"error":"missing"}"#),
+      Err(DecodeError::Explorer(m)) if m.as_str() == "missing"
+    ));
+    assert!(matches!(
+      decode_explorer_response::<u32>(200, b"not-json"),
+      Err(DecodeError::Json(_))
+    ));
+  }
+
+  #[test]
+  fn l2_book_state_reset_and_error_paths() {
+    let snap: WsOrderBookUpdate = serde_json::from_str(
+      r#"{"channel":"order_book:0","offset":1,"timestamp":1,"order_book":{"code":0,"asks":[{"price":"101","size":"1"},{"price":"102","size":"0"}],"bids":[{"price":"100","size":"2"}],"offset":1,"nonce":10}}"#,
+    )
+    .unwrap();
+    let wrong_chan: WsOrderBookUpdate = serde_json::from_str(
+      r#"{"channel":"order_book:1","offset":1,"timestamp":1,"order_book":{"code":0,"asks":[],"bids":[],"offset":1,"nonce":10}}"#,
+    )
+    .unwrap();
+    assert!(matches!(
+      L2BookState::from_snapshot(MarketId::new(0), &wrong_chan),
+      Err(L2BookError::ChannelMismatch(_))
+    ));
+
+    let mut book = L2BookState::from_snapshot(MarketId::new(0), &snap).unwrap();
+    assert!(matches!(
+      book.reset_snapshot(&wrong_chan),
+      Err(L2BookError::ChannelMismatch(_))
+    ));
+    assert!(matches!(
+      book.apply_update(&wrong_chan),
+      Err(L2BookError::ChannelMismatch(_))
+    ));
+
+    // Update existing price + delete non-existent price
+    let upd: WsOrderBookUpdate = serde_json::from_str(
+      r#"{"channel":"order_book:0","offset":2,"timestamp":2,"order_book":{"code":0,"asks":[{"price":"101","size":"5"},{"price":"999","size":"0"}],"bids":[{"price":"100","size":"7"}],"offset":2,"begin_nonce":10,"nonce":11}}"#,
+    )
+    .unwrap();
+    book.apply_update(&upd).unwrap();
+    assert_eq!(book.best_ask().unwrap().size(), Decimal::from(5u8));
+    assert_eq!(book.best_bid().unwrap().size(), Decimal::from(7u8));
+
+    // Reset to empty snapshot -> best_bid/best_ask/mid_price/spread are None
+    let empty_snap: WsOrderBookUpdate = serde_json::from_str(
+      r#"{"channel":"order_book:0","offset":3,"timestamp":3,"order_book":{"code":0,"asks":[],"bids":[],"offset":3,"nonce":12}}"#,
+    )
+    .unwrap();
+    book.reset_snapshot(&empty_snap).unwrap();
+    assert!(book.best_bid().is_none());
+    assert!(book.best_ask().is_none());
+    assert!(book.mid_price().is_none());
+    assert!(book.spread().is_none());
+  }
+
+  #[test]
+  fn ws_session_exhaustive_channels_errors_and_throttling() {
+    let mut def = WsSession::with_defaults();
+    assert_eq!(def.config(), WsSessionConfig::default());
+    assert!(!def.is_connected());
+    assert_eq!(def.subscription_count(), 0);
+    assert_eq!(def.poll_timeout(), None);
+    def.handle_timeout(1_000);
+    assert!(def.poll_transmit(1_000).is_none());
+    assert!(matches!(
+      def.set_connection_auth(""),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(!def.unsubscribe(&Subscription::Height).unwrap());
+    assert!(
+      def
+        .send_tx(WsSendTxData::new(TxType::L2CancelOrder, "{}"))
+        .is_err()
+    );
+    assert!(
+      def
+        .send_tx_batch(WsSendTxBatchData::new("[15]", "[{}]"))
+        .is_err()
+    );
+
+    // market_ids validation + max_subscriptions + unpaced session (max_outbound = 0)
+    let mut small = WsSession::new(
+      WsSessionConfig::public_default()
+        .with_max_subscriptions(2)
+        .with_max_outbound_messages_per_minute(0)
+        .with_ping_interval_ms(1_000)
+        .with_pong_timeout_ms(500),
+    );
+    assert!(
+      small
+        .subscribe_with_options(
+          Subscription::MarketStatsBatch,
+          None,
+          Some(std::vec::Vec::new()),
+          None
+        )
+        .is_err()
+    );
+    let too_many: std::vec::Vec<MarketId> = (0..501).map(MarketId::new).collect();
+    assert!(
+      small
+        .subscribe_with_options(Subscription::MarketStatsBatch, None, Some(too_many), None)
+        .is_err()
+    );
+    small.handle_connected(0).unwrap();
+    small.set_connection_auth("tok-conn").unwrap();
+    assert_eq!(small.poll_transmit(0).unwrap().kind(), WsOutboundKind::Auth);
+    small.clear_connection_auth();
+    assert!(!small.is_authenticated());
+
+    assert!(
+      small
+        .subscribe_with_options(
+          Subscription::MarketStatsBatch,
+          None,
+          Some(std::vec![MarketId::new(0)]),
+          Some(true)
+        )
+        .unwrap()
+    );
+    let sub_frame = small.poll_transmit(0).unwrap();
+    assert_eq!(sub_frame.kind(), WsOutboundKind::Subscribe);
+    assert!(sub_frame.as_str().contains("\"partial\":true"));
+
+    assert!(small.subscribe(Subscription::Height, None).unwrap());
+    let _ = small.poll_transmit(0).unwrap();
+    assert!(
+      small
+        .subscribe(Subscription::OrderBook(MarketId::new(0)), None)
+        .is_err()
+    );
+
+    // Unsubscribe with market_ids
+    assert!(small.unsubscribe(&Subscription::MarketStatsBatch).unwrap());
+    let unsub_f = small.poll_transmit(0).unwrap();
+    assert!(unsub_f.as_str().contains("market_ids"));
+    let _ = small.poll_event();
+
+    // SendTx empty + SendTxBatch empty + valid SendTxBatch + SendTxBatchResponse + Error + bytes
+    assert!(
+      small
+        .send_tx(WsSendTxData::new(TxType::L2CancelOrder, ""))
+        .is_err()
+    );
+    assert!(
+      small
+        .send_tx_batch(WsSendTxBatchData::new("", "[{}]"))
+        .is_err()
+    );
+    small
+      .send_tx_batch(WsSendTxBatchData::new("[15]", "[{}]").with_id("b1"))
+      .unwrap();
+    assert_eq!(
+      small.poll_transmit(0).unwrap().kind(),
+      WsOutboundKind::SendTxBatch
+    );
+    small
+      .handle_message_bytes(
+        br#"{"type":"jsonapi/sendtxbatch","id":"b1","code":200,"tx_hash":["0x1"]}"#,
+        10,
+      )
+      .unwrap();
+    assert!(matches!(
+      small.poll_event(),
+      Some(WsEvent::SendTxBatchResponse(_))
+    ));
+    small
+      .handle_message_str(r#"{"error":{"code":30005,"message":"bad"}}"#, 20)
+      .unwrap();
+    assert!(matches!(
+      small.poll_event(),
+      Some(WsEvent::ProtocolError(_))
+    ));
+
+    // Heartbeat timeout path
+    small.handle_timeout(1_020);
+    assert_eq!(
+      small.poll_transmit(1_020).unwrap().kind(),
+      WsOutboundKind::Ping
+    );
+    small.handle_timeout(1_520);
+    assert!(matches!(
+      small.poll_event(),
+      Some(WsEvent::HeartbeatTimeout)
+    ));
+    assert_eq!(small.poll_timeout(), None);
+
+    // Outbound pacing throttle + Pong bypass + timeout unblock
+    let mut paced = WsSession::new(
+      WsSessionConfig::public_default()
+        .with_max_outbound_messages_per_minute(1)
+        .with_outbound_rate_window_ms(1_000)
+        .with_ping_interval_ms(0),
+    );
+    paced.handle_connected(0).unwrap();
+    paced.subscribe(Subscription::Height, None).unwrap();
+    paced
+      .subscribe(Subscription::OrderBook(MarketId::new(0)), None)
+      .unwrap();
+    assert!(paced.poll_transmit(0).is_some());
+    assert!(paced.poll_transmit(0).is_none());
+    assert_eq!(paced.poll_timeout(), Some(1_000));
+    // Server ping queues Pong which bypasses rate limit
+    paced.handle_message_str(r#"{"type":"ping"}"#, 100).unwrap();
+    assert_eq!(
+      paced.poll_transmit(100).unwrap().kind(),
+      WsOutboundKind::Pong
+    );
+    paced.handle_timeout(1_000);
+    assert!(paced.poll_transmit(1_000).is_some());
+
+    // Cover all 22 Subscribed* arms in subscribed_response_channel
+    let mut all_ch =
+      WsSession::new(WsSessionConfig::public_default().with_max_outbound_messages_per_minute(0));
+    all_ch.handle_connected(0).unwrap();
+    let m = MarketId::new(0);
+    let acc = AccountIndex::new(42);
+    let candle = CandleSubscription::new(m, CandleResolution::OneMinute);
+    let am = AccountMarketSubscription::new(m, acc);
+    let subs: &[(Subscription, Option<&str>, &str)] = &[
+      (
+        Subscription::OrderBook(m),
+        None,
+        r#"{"type":"subscribed/order_book","channel":"order_book:0","offset":1,"timestamp":1,"order_book":{"code":0,"asks":[],"bids":[],"offset":1,"nonce":1}}"#,
+      ),
+      (
+        Subscription::Ticker(m),
+        None,
+        r#"{"type":"subscribed/ticker","channel":"ticker:0","nonce":1,"timestamp":1,"ticker":{"s":"ETH"}}"#,
+      ),
+      (
+        Subscription::MarketStats(m),
+        None,
+        r#"{"type":"subscribed/market_stats","channel":"market_stats:0","market_stats":{"market_id":0,"index_price":"1","mark_price":"1","open_interest":"0","last_trade_price":"1","current_funding_rate":"0","funding_rate":"0","funding_timestamp":1,"daily_base_token_volume":0.0,"daily_quote_token_volume":0.0,"daily_price_low":1.0,"daily_price_high":1.0,"daily_price_change":0.0}}"#,
+      ),
+      (
+        Subscription::SpotMarketStats(m),
+        None,
+        r#"{"type":"subscribed/spot_market_stats","channel":"spot_market_stats:0","spot_market_stats":{"market_id":0,"mid_price":"1","last_trade_price":"1","daily_base_token_volume":0.0,"daily_quote_token_volume":0.0,"daily_price_low":1.0,"daily_price_high":1.0,"daily_price_change":0.0}}"#,
+      ),
+      (
+        Subscription::Trade(m),
+        None,
+        r#"{"type":"subscribed/trade","channel":"trade:0","trades":[],"liquidation_trades":[]}"#,
+      ),
+      (
+        Subscription::Candle(candle),
+        None,
+        r#"{"type":"subscribed/candle","channel":"candle:0:1m","timestamp":1,"candles":[]}"#,
+      ),
+      (
+        Subscription::MarkPriceCandle(candle),
+        None,
+        r#"{"type":"subscribed/mark_price_candle","channel":"mark_price_candle:0:1m","timestamp":1,"candles":[]}"#,
+      ),
+      (
+        Subscription::Height,
+        None,
+        r#"{"type":"subscribed/height","channel":"height","height":1}"#,
+      ),
+      (
+        Subscription::AccountAll(acc),
+        None,
+        r#"{"type":"subscribed/account_all","account":42,"channel":"account_all:42"}"#,
+      ),
+      (
+        Subscription::AccountMarket(am),
+        Some("tok"),
+        r#"{"type":"subscribed/account_market","account":42,"channel":"account_market:0:42"}"#,
+      ),
+      (
+        Subscription::UserStats(acc),
+        None,
+        r#"{"type":"subscribed/user_stats","channel":"user_stats:42","stats":{"collateral":"0","portfolio_value":"0","leverage":"0","available_balance":"0","margin_usage":"0","buying_power":"0"},"timestamp":1}"#,
+      ),
+      (
+        Subscription::AccountTx(acc),
+        Some("tok"),
+        r#"{"type":"subscribed/account_tx","channel":"account_tx:42","txs":[]}"#,
+      ),
+      (
+        Subscription::AccountAllOrders(acc),
+        Some("tok"),
+        r#"{"type":"subscribed/account_all_orders","channel":"account_all_orders:42","orders":{}}"#,
+      ),
+      (
+        Subscription::AccountOrders(am),
+        Some("tok"),
+        r#"{"type":"subscribed/account_orders","account":42,"channel":"account_orders:0","nonce":1,"orders":{}}"#,
+      ),
+      (
+        Subscription::AccountAllTrades(acc),
+        None,
+        r#"{"type":"subscribed/account_all_trades","channel":"account_all_trades:42"}"#,
+      ),
+      (
+        Subscription::AccountAllPositions(acc),
+        None,
+        r#"{"type":"subscribed/account_all_positions","channel":"account_all_positions:42"}"#,
+      ),
+      (
+        Subscription::AccountAllAssets(acc),
+        Some("tok"),
+        r#"{"type":"subscribed/account_all_assets","assets":{},"channel":"account_all_assets:42","timestamp":1}"#,
+      ),
+      (
+        Subscription::AccountSpotAvgEntryPrices(acc),
+        Some("tok"),
+        r#"{"type":"subscribed/account_spot_avg_entry_prices","avg_entry_prices":{},"channel":"account_spot_avg_entry_prices:42","timestamp":1}"#,
+      ),
+      (
+        Subscription::PoolData(acc),
+        None,
+        r#"{"type":"subscribed/pool_data","channel":"pool_data:42","account":42}"#,
+      ),
+      (
+        Subscription::PoolInfo(acc),
+        None,
+        r#"{"type":"subscribed/pool_info","channel":"pool_info:42","pool_info":{"status":1,"operator_fee":"0","min_operator_share_rate":"0","total_shares":0,"operator_shares":0,"annual_percentage_yield":0.0,"sharpe_ratio":0.0}}"#,
+      ),
+      (
+        Subscription::Notification(acc),
+        Some("tok"),
+        r#"{"type":"subscribed/notification","channel":"notification:42","notifs":[]}"#,
+      ),
+      (
+        Subscription::LivePoints(acc),
+        Some("tok"),
+        r#"{"type":"subscribed/live_points","channel":"live_points:42","total_live_points":1.0}"#,
+      ),
+    ];
+    for (sub, auth, json) in subs {
+      all_ch
+        .subscribe(sub.clone(), auth.map(std::string::String::from))
+        .unwrap();
+      let _ = all_ch.poll_transmit(0);
+      all_ch.handle_message_str(json, 1).unwrap();
+      assert_eq!(
+        all_ch.subscription_state(sub),
+        Some(SubscriptionState::Active)
+      );
+      assert!(matches!(all_ch.poll_event(), Some(WsEvent::Subscribed(_))));
+      assert!(matches!(all_ch.poll_event(), Some(WsEvent::Message(_))));
+    }
+    // Also exercise UpDownCandleSubscription builder + non-subscribed message branch
+    let _ = UpDownCandleSubscription::new("eth", "15m", "1s");
+    all_ch
+      .handle_message_str(
+        r#"{"type":"update/height","channel":"height","height":2}"#,
+        2,
+      )
+      .unwrap();
+    assert!(matches!(all_ch.poll_event(), Some(WsEvent::Message(_))));
   }
 }

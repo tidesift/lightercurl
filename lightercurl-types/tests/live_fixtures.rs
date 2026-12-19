@@ -7,16 +7,17 @@ use core::str::FromStr;
 use lightercurl_types::{
   Decimal, Utf8Bytes,
   enums::{
-    AccountTradingMode, BatchStatus, CancelAllTimeInForce, CandleResolution, ErrorCode,
-    FundingDirection, GroupingType, KeyType, L2TxAttributeType, MarginMode, MarginUpdateDirection,
-    MarketStatus, MarketType, OrderStatus, OrderType, PositionSign, TimeInForce, TradeType,
-    TxStatus, TxType,
+    AccountTradingMode, AssetRouteType, BatchStatus, CancelAllTimeInForce, CandleResolution,
+    ErrorCode, FundingDirection, GroupingType, KeyType, L2TxAttributeType, MarginMode,
+    MarginUpdateDirection, MarketOutcome, MarketStatus, MarketType, OrderStatus, OrderType,
+    PositionSign, RfqDirection, SelfTradeBehavior, SelfTradeEquality, SettlementType, TimeInForce,
+    TradeType, TxStatus, TxType,
   },
   error::ApiError,
   ids::{AccountIndex, ApiKeyIndex, AssetId, MarketId, Nonce},
   rest::{
     account::{
-      AccountApiKeys, AccountLimits, DetailedAccounts, NextNonce, RespPublicPoolsMetadata,
+      Account, AccountApiKeys, AccountLimits, DetailedAccounts, NextNonce, RespPublicPoolsMetadata,
       SubAccounts,
     },
     explorer::{
@@ -24,7 +25,7 @@ use lightercurl_types::{
       ExplorerTradePubDataEnvelope,
     },
     market::{
-      AssetDetails, Candles, ExchangeStats, FundingRates, Fundings, MarkPriceCandles,
+      AssetDetails, Candles, ExchangeStats, FundingRates, Fundings, MarkPriceCandles, OrderBook,
       OrderBookDetails, OrderBookOrders, OrderBooks, Trades,
     },
     system::{
@@ -664,4 +665,564 @@ fn non_strict_serde_tolerates_unknown_fields_and_tx_types() {
   assert!(msg.is_pong());
   let tx_type: TxType = decode("200");
   assert_eq!(tx_type, TxType::Unknown(200));
+}
+
+#[test]
+fn all_int_enums_serde_round_trip_and_error_paths() {
+  fn check_int_enum<T>(valid: &[T], invalid_json: &[&str])
+  where
+    T: Copy + core::fmt::Debug + PartialEq + serde::Serialize + serde::de::DeserializeOwned,
+  {
+    for &item in valid {
+      let raw = serde_json::to_string(&item).unwrap();
+      let back: T = serde_json::from_str(&raw).unwrap();
+      assert_eq!(back, item);
+    }
+    for &bad in invalid_json {
+      assert!(
+        serde_json::from_str::<T>(bad).is_err(),
+        "expected error decoding {bad} into {}",
+        core::any::type_name::<T>()
+      );
+    }
+  }
+
+  check_int_enum(
+    &[
+      TxType::Empty,
+      TxType::L2CreateOrder,
+      TxType::L2CancelAllOrders,
+      TxType::L2ChangeEcdsaPubKey,
+    ],
+    &["-1", "256", "99999999999999999999", r#""14""#],
+  );
+  check_int_enum(
+    &[
+      TxStatus::Failed,
+      TxStatus::Pending,
+      TxStatus::Executed,
+      TxStatus::PendingFinalState,
+    ],
+    &["-1", "4", "9999999999999", "-9999999999999", r#""ok""#],
+  );
+  check_int_enum(
+    &[KeyType::Schnorr, KeyType::Ecdsa],
+    &["-1", "2", "300", r#""ecdsa""#],
+  );
+  check_int_enum(
+    &[MarginMode::Cross, MarginMode::Isolated],
+    &["-1", "2", "300", "true"],
+  );
+  check_int_enum(
+    &[MarginUpdateDirection::Remove, MarginUpdateDirection::Add],
+    &["-1", "2", "300", "null"],
+  );
+  check_int_enum(
+    &[AccountTradingMode::Classic, AccountTradingMode::Unified],
+    &["-1", "2", "300", "{}"],
+  );
+  check_int_enum(
+    &[PositionSign::Short, PositionSign::Long],
+    &["0", "-2", "2", "-999", "999", r#""long""#],
+  );
+  check_int_enum(
+    &[
+      GroupingType::None,
+      GroupingType::OneTriggersTheOther,
+      GroupingType::OneCancelsTheOther,
+      GroupingType::OneTriggersAOneCancelsTheOther,
+    ],
+    &["-1", "4", "300", "[]"],
+  );
+  check_int_enum(
+    &[
+      CancelAllTimeInForce::Immediate,
+      CancelAllTimeInForce::Scheduled,
+      CancelAllTimeInForce::AbortScheduled,
+    ],
+    &["-1", "3", "300", "false"],
+  );
+  check_int_enum(
+    &[AssetRouteType::Perps, AssetRouteType::Spot],
+    &["-1", "2", "300", r#""spot""#],
+  );
+  check_int_enum(
+    &[
+      SelfTradeBehavior::ExpireMaker,
+      SelfTradeBehavior::ExpireTaker,
+      SelfTradeBehavior::CancelBoth,
+      SelfTradeBehavior::Reduce,
+    ],
+    &["-1", "4", "300", "null"],
+  );
+  check_int_enum(
+    &[
+      SelfTradeEquality::AccountIndex,
+      SelfTradeEquality::MasterAccountIndex,
+    ],
+    &["-1", "2", "300", "null"],
+  );
+  check_int_enum(
+    &[
+      L2TxAttributeType::IntegratorAccountIndex,
+      L2TxAttributeType::IntegratorTakerFee,
+      L2TxAttributeType::IntegratorMakerFee,
+      L2TxAttributeType::SkipTxNonce,
+      L2TxAttributeType::CancelAllMarketIndex,
+      L2TxAttributeType::SelfTradeBehaviorMode,
+      L2TxAttributeType::SelfTradeEqualityMode,
+      L2TxAttributeType::OrderVersion,
+      L2TxAttributeType::RevokePubKeyWithoutL1Signature,
+    ],
+    &["-1", "0", "10", "300", "null"],
+  );
+  check_int_enum(
+    &[MarketOutcome::None, MarketOutcome::No, MarketOutcome::Yes],
+    &["-1", "3", "9999999999999", "-9999999999999", "null"],
+  );
+  check_int_enum(
+    &[SettlementType::Discrete, SettlementType::Continuous],
+    &["-1", "2", "9999999999999", "-9999999999999", "null"],
+  );
+  check_int_enum(
+    &[RfqDirection::Hidden, RfqDirection::Sell, RfqDirection::Buy],
+    &["-2", "2", "-99999", "99999", "null"],
+  );
+}
+
+#[test]
+fn all_subscriptions_channel_names_and_auth() {
+  let m = MarketId::new(7);
+  let acc = AccountIndex::new(42);
+  let candle = CandleSubscription::new(m, CandleResolution::OneHour);
+  let am = AccountMarketSubscription::new(m, acc);
+  let ud = UpDownCandleSubscription::new("btc", "15m", "30s");
+
+  let cases: &[(Subscription, &str, &str, bool)] = &[
+    (
+      Subscription::OrderBook(m),
+      "order_book/7",
+      "order_book:7",
+      false,
+    ),
+    (Subscription::Ticker(m), "ticker/7", "ticker:7", false),
+    (
+      Subscription::MarketStats(m),
+      "market_stats/7",
+      "market_stats:7",
+      false,
+    ),
+    (
+      Subscription::AllMarketStats,
+      "market_stats/all",
+      "market_stats:all",
+      false,
+    ),
+    (
+      Subscription::MarketStatsBatch,
+      "market_stats",
+      "market_stats",
+      false,
+    ),
+    (
+      Subscription::SpotMarketStats(m),
+      "spot_market_stats/7",
+      "spot_market_stats:7",
+      false,
+    ),
+    (
+      Subscription::AllSpotMarketStats,
+      "spot_market_stats/all",
+      "spot_market_stats:all",
+      false,
+    ),
+    (
+      Subscription::SpotMarketStatsBatch,
+      "spot_market_stats",
+      "spot_market_stats",
+      false,
+    ),
+    (
+      Subscription::BoMarketStats(m),
+      "bo_market_stats/7",
+      "bo_market_stats:7",
+      false,
+    ),
+    (
+      Subscription::AllBoMarketStats,
+      "bo_market_stats/all",
+      "bo_market_stats:all",
+      false,
+    ),
+    (Subscription::Trade(m), "trade/7", "trade:7", false),
+    (
+      Subscription::Candle(candle),
+      "candle/7/1h",
+      "candle:7:1h",
+      false,
+    ),
+    (
+      Subscription::MarkPriceCandle(candle),
+      "mark_price_candle/7/1h",
+      "mark_price_candle:7:1h",
+      false,
+    ),
+    (
+      Subscription::UpDownCandle(ud),
+      "up_down_candle/btc/15m/30s",
+      "up_down_candle:btc:15m:30s",
+      false,
+    ),
+    (Subscription::Height, "height", "height", false),
+    (
+      Subscription::PoolData(acc),
+      "pool_data/42",
+      "pool_data:42",
+      false,
+    ),
+    (
+      Subscription::PoolInfo(acc),
+      "pool_info/42",
+      "pool_info:42",
+      false,
+    ),
+    (
+      Subscription::AccountAll(acc),
+      "account_all/42",
+      "account_all:42",
+      false,
+    ),
+    (
+      Subscription::AccountMarket(am),
+      "account_market/7/42",
+      "account_market:7:42",
+      true,
+    ),
+    (
+      Subscription::UserStats(acc),
+      "user_stats/42",
+      "user_stats:42",
+      false,
+    ),
+    (
+      Subscription::AccountTx(acc),
+      "account_tx/42",
+      "account_tx:42",
+      true,
+    ),
+    (
+      Subscription::AccountAllOrders(acc),
+      "account_all_orders/42",
+      "account_all_orders:42",
+      true,
+    ),
+    (
+      Subscription::AccountOrders(am),
+      "account_orders/7/42",
+      "account_orders:7",
+      true,
+    ),
+    (
+      Subscription::AccountAllTrades(acc),
+      "account_all_trades/42",
+      "account_all_trades:42",
+      false,
+    ),
+    (
+      Subscription::AccountAllPositions(acc),
+      "account_all_positions/42",
+      "account_all_positions:42",
+      false,
+    ),
+    (
+      Subscription::AccountAllAssets(acc),
+      "account_all_assets/42",
+      "account_all_assets:42",
+      true,
+    ),
+    (
+      Subscription::AccountSpotAvgEntryPrices(acc),
+      "account_spot_avg_entry_prices/42",
+      "account_spot_avg_entry_prices:42",
+      true,
+    ),
+    (
+      Subscription::Notification(acc),
+      "notification/42",
+      "notification:42",
+      true,
+    ),
+    (Subscription::Rfq, "rfq", "rfq", true),
+    (
+      Subscription::LivePoints(acc),
+      "live_points/42",
+      "live_points:42",
+      true,
+    ),
+  ];
+
+  for (sub, chan, resp, needs_auth) in cases {
+    assert_eq!(sub.channel_name(), *chan);
+    assert_eq!(sub.response_channel(), *resp);
+    assert_eq!(sub.requires_auth(), *needs_auth);
+  }
+
+  for req in [WsRequest::Ping, WsRequest::Pong] {
+    let raw = serde_json::to_string(&req).unwrap();
+    let back: WsRequest = serde_json::from_str(&raw).unwrap();
+    assert_eq!(back, req);
+  }
+}
+
+#[test]
+fn all_ws_messages_round_trip_and_message_type() {
+  let control_cases: &[(&str, Option<&str>)] = &[
+    (
+      include_str!("fixtures/ws_connected.json"),
+      Some("connected"),
+    ),
+    (r#"{"type":"authenticated"}"#, Some("authenticated")),
+    (r#"{"type":"ping"}"#, Some("ping")),
+    (include_str!("fixtures/ws_pong.json"), Some("pong")),
+    (
+      r#"{"type":"shutdown","close_in_ms":5000}"#,
+      Some("shutdown"),
+    ),
+    (
+      r#"{"type":"unsubscribed","channel":"order_book:0"}"#,
+      Some("unsubscribed"),
+    ),
+    (
+      r#"{"type":"jsonapi/sendtx","id":"tx1","code":200,"tx_hash":"0xaa"}"#,
+      Some("jsonapi/sendtx"),
+    ),
+    (
+      r#"{"type":"jsonapi/sendtxbatch","id":"b1","code":200,"tx_hash":["0xaa"]}"#,
+      Some("jsonapi/sendtxbatch"),
+    ),
+    (include_str!("fixtures/ws_error.json"), None),
+  ];
+
+  for (raw, expected_type) in control_cases {
+    let msg: WsMessage = decode(raw);
+    assert_eq!(msg.message_type(), *expected_type);
+    let encoded = serde_json::to_string(&msg).unwrap();
+    let back: WsMessage = decode(&encoded);
+    assert_eq!(back, msg);
+  }
+
+  let channel_pairs: &[(&str, &str)] = &[
+    (
+      include_str!("fixtures/ws_subscribed_order_book.json"),
+      "order_book",
+    ),
+    (include_str!("fixtures/ws_subscribed_ticker.json"), "ticker"),
+    (
+      include_str!("fixtures/ws_subscribed_market_stats_single.json"),
+      "market_stats",
+    ),
+    (
+      include_str!("fixtures/ws_subscribed_spot_market_stats_single.json"),
+      "spot_market_stats",
+    ),
+    (include_str!("fixtures/ws_subscribed_trade.json"), "trade"),
+    (include_str!("fixtures/ws_subscribed_candle.json"), "candle"),
+    (
+      include_str!("fixtures/ws_subscribed_mark_price_candle.json"),
+      "mark_price_candle",
+    ),
+    (include_str!("fixtures/ws_subscribed_height.json"), "height"),
+    (
+      include_str!("fixtures/ws_subscribed_account_all.json"),
+      "account_all",
+    ),
+    (
+      r#"{"type":"subscribed/account_market","account":42,"channel":"account_market:0:42"}"#,
+      "account_market",
+    ),
+    (
+      include_str!("fixtures/ws_subscribed_user_stats.json"),
+      "user_stats",
+    ),
+    (
+      r#"{"type":"subscribed/account_tx","channel":"account_tx:42","txs":[]}"#,
+      "account_tx",
+    ),
+    (
+      r#"{"type":"subscribed/account_all_orders","channel":"account_all_orders:42","orders":{}}"#,
+      "account_all_orders",
+    ),
+    (
+      r#"{"type":"subscribed/account_orders","account":42,"channel":"account_orders:0","nonce":1,"orders":{}}"#,
+      "account_orders",
+    ),
+    (
+      include_str!("fixtures/ws_subscribed_account_all_trades.json"),
+      "account_all_trades",
+    ),
+    (
+      include_str!("fixtures/ws_subscribed_account_all_positions.json"),
+      "account_all_positions",
+    ),
+    (
+      r#"{"type":"subscribed/account_all_assets","assets":{},"channel":"account_all_assets:42","timestamp":1796600000000}"#,
+      "account_all_assets",
+    ),
+    (
+      r#"{"type":"subscribed/account_spot_avg_entry_prices","avg_entry_prices":{},"channel":"account_spot_avg_entry_prices:42","timestamp":1796600000000}"#,
+      "account_spot_avg_entry_prices",
+    ),
+    (
+      r#"{"type":"subscribed/pool_data","channel":"pool_data:42","account":42}"#,
+      "pool_data",
+    ),
+    (
+      include_str!("fixtures/ws_subscribed_pool_info.json"),
+      "pool_info",
+    ),
+    (
+      r#"{"type":"subscribed/notification","channel":"notification:42","notifs":[]}"#,
+      "notification",
+    ),
+    (
+      r#"{"type":"subscribed/live_points","channel":"live_points:42","total_live_points":42.5}"#,
+      "live_points",
+    ),
+  ];
+
+  for (sub_raw, suffix) in channel_pairs {
+    let expected_sub = format!("subscribed/{suffix}");
+    let sub_msg: WsMessage = decode(sub_raw);
+    assert_eq!(sub_msg.message_type(), Some(expected_sub.as_str()));
+    let sub_enc = serde_json::to_string(&sub_msg).unwrap();
+    let sub_back: WsMessage = decode(&sub_enc);
+    assert_eq!(sub_back, sub_msg);
+
+    let upd_raw = sub_raw.replacen("\"subscribed/", "\"update/", 1);
+    let expected_upd = format!("update/{suffix}");
+    let upd_msg: WsMessage = decode(&upd_raw);
+    assert_eq!(upd_msg.message_type(), Some(expected_upd.as_str()));
+    let upd_enc = serde_json::to_string(&upd_msg).unwrap();
+    let upd_back: WsMessage = decode(&upd_enc);
+    assert_eq!(upd_back, upd_msg);
+  }
+}
+
+#[test]
+fn utils_serde_helpers_and_tx_explorer_coverage() {
+  // empty_str_decimal via Account (Some, "", null, serialize round-trip, and errors)
+  let base_acc = r#"{"code":0,"account_type":0,"account_trading_mode":0,"index":1,"l1_address":"0x3b4d794a66304f130a4db8f2551b0070dfcf5ca7","cancel_all_time":0,"total_order_count":0,"total_isolated_order_count":0,"pending_order_count":0,"available_balance":"__VAL__","status":1,"collateral":"0","transaction_time":0}"#;
+  let acc_some: Account = decode(&base_acc.replace("__VAL__", "123.45"));
+  assert_eq!(
+    acc_some.available_balance(),
+    Some(Decimal::from_str("123.45").unwrap())
+  );
+  let acc_some_json = serde_json::to_string(&acc_some).unwrap();
+  assert_eq!(decode::<Account>(&acc_some_json), acc_some);
+
+  let acc_empty: Account = decode(&base_acc.replace("__VAL__", ""));
+  assert_eq!(acc_empty.available_balance(), None);
+  let acc_empty_json = serde_json::to_string(&acc_empty).unwrap();
+  assert_eq!(decode::<Account>(&acc_empty_json), acc_empty);
+
+  let acc_null: Account = decode(&base_acc.replace("\"__VAL__\"", "null"));
+  assert_eq!(acc_null.available_balance(), None);
+  assert!(serde_json::from_str::<Account>(&base_acc.replace("__VAL__", "not-a-num")).is_err());
+  assert!(serde_json::from_str::<Account>(&base_acc.replace("\"__VAL__\"", "123")).is_err());
+
+  // str_i64 via OrderBook (serialize, string/i64/u64 deserialize, and errors)
+  let books: OrderBooks = decode(include_str!("fixtures/order_books.json"));
+  let ob = &books.order_books()[0];
+  let ob_json = serde_json::to_string(ob).unwrap();
+  assert_eq!(decode::<OrderBook>(&ob_json), *ob);
+  let ob_num_json = ob_json.replace(
+    &format!("\"created_at\":\"{}\"", ob.created_at()),
+    &format!("\"created_at\":{}", ob.created_at()),
+  );
+  assert_eq!(
+    decode::<OrderBook>(&ob_num_json).created_at(),
+    ob.created_at()
+  );
+  let ob_neg_json = ob_json.replace(
+    &format!("\"created_at\":\"{}\"", ob.created_at()),
+    "\"created_at\":-5",
+  );
+  assert_eq!(decode::<OrderBook>(&ob_neg_json).created_at(), -5);
+  let ob_overflow_json = ob_json.replace(
+    &format!("\"created_at\":\"{}\"", ob.created_at()),
+    "\"created_at\":18446744073709551615",
+  );
+  assert!(serde_json::from_str::<OrderBook>(&ob_overflow_json).is_err());
+  let ob_bad_type = ob_json.replace(
+    &format!("\"created_at\":\"{}\"", ob.created_at()),
+    "\"created_at\":true",
+  );
+  assert!(serde_json::from_str::<OrderBook>(&ob_bad_type).is_err());
+
+  // json_object_str rich round-trip: escapes, surrogates, numbers, arrays, nested objects, whitespace
+  let rich_info = " \t\r\n{\"s\":\"a\\\"b\\\\c\\/d\\be\\ff\\ng\\rh\\ti\\u0001\\u0041\\uD83D\\uDE00\",\"zero\":0,\"u\":18446744073709551615,\"neg\":-9223372036854775808,\"f1\":1.25,\"f2\":1.25e+1,\"f3\":-2.5E-1,\"t\":true,\"f\":false,\"n\":null,\"arr\":[],\"arr2\":[1,\"x\",null,{\"k\":true}],\"obj\":{}} \n";
+  let rich_req = WsRequest::SendTx(WsSendTxData::new(TxType::L2CancelAllOrders, rich_info));
+  let rich_wire = serde_json::to_string(&rich_req).unwrap();
+  let rich_back: WsRequest = decode(&rich_wire);
+  let rich_wire2 = serde_json::to_string(&rich_back).unwrap();
+  assert_eq!(rich_wire, rich_wire2);
+
+  // json_object_str serialize error paths
+  let deep = format!("{}1{}", "{\"a\":".repeat(66), "}".repeat(66));
+  let bad_tx_infos: &[&str] = &[
+    "",
+    "[]",
+    "{} trailing",
+    deep.as_str(),
+    "{1:2}",
+    r#"{"a":?}"#,
+    r#"{"a":tru}"#,
+    r#"{"a":fals}"#,
+    r#"{"a":nul}"#,
+    r#"{"a" 1}"#,
+    r#"{"a":1 "b":2}"#,
+    r#"{"a":[1 2]}"#,
+    r#"{"a":"unterminated"#,
+    "{\"a\":\"\\",
+    r#"{"a":"\x"}"#,
+    "{\"a\":\"\x01\"}",
+    r#"{"a":"\u12"}"#,
+    r#"{"a":"\uZZZZ"}"#,
+    r#"{"a":"\uD83D"}"#,
+    r#"{"a":"\uD83Dabc"}"#,
+    r#"{"a":"\uD83D\u0041"}"#,
+    r#"{"a":"\uDC00"}"#,
+    r#"{"a":-a}"#,
+    r#"{"a":1.}"#,
+    r#"{"a":1e+}"#,
+    r#"{"a":1e400}"#,
+  ];
+  for bad in bad_tx_infos {
+    let req = WsRequest::SendTx(WsSendTxData::new(TxType::L2CancelAllOrders, *bad));
+    assert!(
+      serde_json::to_string(&req).is_err(),
+      "expected json_object_str error for {bad:?}"
+    );
+  }
+
+  // json_object_str deserialize error paths (non-object & max depth)
+  assert!(serde_json::from_str::<WsSendTxData>(r#"{"tx_type":16,"tx_info":[1,2]}"#).is_err());
+  let deep_de = format!(r#"{{"tx_type":16,"tx_info":{deep}}}"#);
+  assert!(serde_json::from_str::<WsSendTxData>(&deep_de).is_err());
+
+  // L2TxAttributes + CreateOrderTxInfo + ExplorerTradePubData helpers
+  let mut attrs = L2TxAttributes::new();
+  assert!(attrs.is_empty());
+  assert_eq!(attrs.insert(L2TxAttributeType::OrderVersion, 3), None);
+  assert_eq!(attrs.as_raw().get(&8), Some(&3));
+
+  let ask_create: CreateOrderTxInfo = decode(
+    r#"{"AccountIndex":42,"ApiKeyIndex":4,"MarketIndex":0,"ClientOrderIndex":1001,"BaseAmount":10000,"Price":149050,"IsAsk":1,"Type":0,"TimeInForce":1,"ReduceOnly":1,"TriggerPrice":0,"OrderExpiry":1796700000000,"ExpiredAt":1796625000000,"Nonce":7,"Sig":"AAAA"}"#,
+  );
+  assert!(ask_create.is_ask());
+  assert!(ask_create.reduce_only());
+
+  let log: ExplorerLog<ExplorerTradePubDataEnvelope> =
+    decode(include_str!("fixtures/explorer_log_by_hash.json"));
+  let _ = log.pubdata().trade_pubdata().is_taker_ask();
 }
