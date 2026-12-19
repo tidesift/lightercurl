@@ -7,6 +7,8 @@ dedicated Testnet account. All wire encoding, transport I/O, and `strict-serde` 
 are exercised by `lightercurl`'s Rust test suite (`lightercurl/tests/live_wire.rs`).
 """
 
+import asyncio
+import inspect
 import json
 import os
 import secrets
@@ -39,7 +41,7 @@ def write_github_env(env_path: str, name: str, value: str, *, mask: bool = False
         fh.write(f"{name}<<{delimiter}\n{value}\n{delimiter}\n")
 
 
-def main() -> int:
+async def main() -> int:
     private_key = os.environ["LIGHTERCURL_TESTNET_API_PRIVATE_KEY"].strip()
     if private_key.startswith(("0x", "0X")):
         private_key = private_key[2:]
@@ -52,33 +54,43 @@ def main() -> int:
         account_index=account_index,
         api_private_keys={api_key_index: private_key},
     )
+    try:
+        check_err = signer.check_client()
+        if inspect.isawaitable(check_err):
+            check_err = await check_err
+        if check_err:
+            raise RuntimeError(f"SignerClient check_client failed: {check_err}")
 
-    auth_token, auth_err = signer.create_auth_token_with_expiry(
-        deadline=600,
-        api_key_index=api_key_index,
-    )
-    if auth_err or not auth_token:
-        raise RuntimeError(f"failed to create auth token: {auth_err}")
+        auth_token, auth_err = signer.create_auth_token_with_expiry(
+            deadline=600,
+            api_key_index=api_key_index,
+        )
+        if auth_err or not auth_token:
+            raise RuntimeError(f"failed to create auth token: {auth_err}")
 
-    nonce = fetch_next_nonce(account_index, api_key_index)
+        nonce = fetch_next_nonce(account_index, api_key_index)
 
-    ws_tx_type, ws_tx_info, _ws_hash, ws_err = signer.sign_cancel_all_orders(
-        time_in_force=lighter.SignerClient.CANCEL_ALL_TIF_IMMEDIATE,
-        timestamp_ms=0,
-        nonce=nonce,
-        api_key_index=api_key_index,
-    )
-    if ws_err or not ws_tx_info:
-        raise RuntimeError(f"failed to sign WS cancel_all tx: {ws_err}")
+        ws_tx_type, ws_tx_info, _ws_hash, ws_err = signer.sign_cancel_all_orders(
+            time_in_force=lighter.SignerClient.CANCEL_ALL_TIF_IMMEDIATE,
+            timestamp_ms=0,
+            nonce=nonce,
+            api_key_index=api_key_index,
+        )
+        if ws_err or not ws_tx_info:
+            raise RuntimeError(f"failed to sign WS cancel_all tx: {ws_err}")
 
-    rest_tx_type, rest_tx_info, _rest_hash, rest_err = signer.sign_cancel_all_orders(
-        time_in_force=lighter.SignerClient.CANCEL_ALL_TIF_IMMEDIATE,
-        timestamp_ms=0,
-        nonce=nonce + 1,
-        api_key_index=api_key_index,
-    )
-    if rest_err or not rest_tx_info:
-        raise RuntimeError(f"failed to sign REST cancel_all tx: {rest_err}")
+        rest_tx_type, rest_tx_info, _rest_hash, rest_err = signer.sign_cancel_all_orders(
+            time_in_force=lighter.SignerClient.CANCEL_ALL_TIF_IMMEDIATE,
+            timestamp_ms=0,
+            nonce=nonce + 1,
+            api_key_index=api_key_index,
+        )
+        if rest_err or not rest_tx_info:
+            raise RuntimeError(f"failed to sign REST cancel_all tx: {rest_err}")
+    finally:
+        close_res = signer.close()
+        if inspect.isawaitable(close_res):
+            await close_res
 
     write_github_env(github_env, "LIGHTERCURL_TESTNET_AUTH_TOKEN", str(auth_token), mask=True)
     write_github_env(github_env, "LIGHTERCURL_TESTNET_WS_TX_TYPE", str(ws_tx_type))
@@ -90,4 +102,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(asyncio.run(main()))
