@@ -258,7 +258,7 @@ mod transport_tests {
       &self,
       options: &ResolvedWsConnectOptions,
     ) -> Result<Self::Transport, <Self::Transport as SyncWsTransport>::Error> {
-      *self.seen_url.lock().unwrap() = Some(options.url().to_owned());
+      *self.seen_url.lock().unwrap() = Some(options.ws_url().to_owned());
       let frames = core::mem::take(&mut *self.inbound.lock().unwrap());
       Ok(MockWs::new(frames))
     }

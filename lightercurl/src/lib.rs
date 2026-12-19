@@ -5,9 +5,6 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
-#[cfg(all(not(feature = "std"), not(test), feature = "alloc"))]
-extern crate alloc as std;
-
 #[cfg(all(not(feature = "std"), test))]
 #[allow(unused_extern_crates, reason = "unit tests use std in no_std builds")]
 extern crate std;
@@ -24,8 +21,8 @@ pub use lightercurl_types::{Decimal, Utf8Bytes, enums, error, ids};
 #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
 pub use lightercurl_types::{rest, ws as ws_types};
 /// Shared HTTP and WebSocket transport layer (`tidecurl-transport`).
-#[cfg(all(feature = "std", feature = "transport"))]
-#[cfg_attr(docsrs, doc(cfg(all(feature = "std", feature = "transport"))))]
+#[cfg(feature = "transport")]
+#[cfg_attr(docsrs, doc(cfg(feature = "transport")))]
 pub use tidecurl_transport as transport;
 
 /// Synchronous and asynchronous HTTP clients for Lighter's REST and Explorer APIs.
