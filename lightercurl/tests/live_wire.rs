@@ -1,0 +1,539 @@
+//! Live Lighter wire-contract integration tests (`strict-serde` + real REST & WebSocket).
+//!
+//! All tests in this file are `#[ignore]` so offline CI stays fast and deterministic.
+//! - Tier 0 (`tier0_*`) requires zero secrets and runs via `.github/workflows/live-public.yml`.
+//! - Tier 1 & Tier 2 (`tier1_*`, `tier2_*`) run against a dedicated Lighter Testnet account via
+//!   `.github/workflows/testnet-live.yml` inside the protected `testnet-live` GitHub Environment.
+
+#![cfg(all(
+  feature = "std",
+  feature = "ureq",
+  feature = "tungstenite",
+  feature = "serde"
+))]
+
+use std::{
+  collections::BTreeSet,
+  thread,
+  time::{Duration, Instant},
+};
+
+use lightercurl::{
+  TungsteniteWsClient, UreqHttpClient, WsClientOptions,
+  proto::{
+    EndpointOptions, Environment, SignedTx,
+    http::{
+      account::{
+        GetAccount, GetAccountActiveOrders, GetAccountInactiveOrders, GetAccountLimits, GetApiKeys,
+        GetNextNonce,
+      },
+      market::{
+        GetAssetDetails, GetExchangeStats, GetFundingRates, GetOrderBookDetails,
+        GetOrderBookOrders, GetOrderBooks, GetRecentTrades,
+      },
+      system::{
+        GetAnnouncements, GetContractAddress, GetFeeTiers, GetLayer1BasicInfo, GetStatus,
+        GetSystemConfig, GetWithdrawalDelay,
+      },
+      tx::{GetTx, SendTx},
+    },
+    ws::WsEvent,
+  },
+  transport::HttpClientOptions,
+  types::{
+    enums::{MarketStatus, MarketType, TxType},
+    ids::{AccountIndex, ApiKeyIndex, MarketId},
+    ws::Subscription,
+  },
+};
+
+fn target_environment() -> Environment {
+  match std::env::var("LIGHTERCURL_LIVE_ENV")
+    .unwrap_or_else(|_| String::from("testnet"))
+    .to_ascii_lowercase()
+    .as_str()
+  {
+    "mainnet" => Environment::LIGHTER_MAINNET,
+    "testnet" => Environment::LIGHTER_TESTNET,
+    other => panic!("unsupported LIGHTERCURL_LIVE_ENV={other:?}; expected `testnet` or `mainnet`"),
+  }
+}
+
+fn live_http_client(env: Environment) -> UreqHttpClient {
+  let http_opts = HttpClientOptions::new()
+    .with_connect_timeout(Duration::from_secs(10))
+    .with_timeout(Duration::from_secs(20));
+  UreqHttpClient::from_options(&EndpointOptions::official(env), &http_opts)
+    .expect("official Lighter endpoint options are valid")
+}
+
+fn pick_active_perp_market(client: &UreqHttpClient) -> MarketId {
+  let books = client
+    .execute(&GetOrderBooks::all())
+    .expect("GET /api/v1/orderBooks failed");
+  assert!(books.code().is_ok(), "orderBooks code != OK");
+  assert!(!books.order_books().is_empty(), "orderBooks list is empty");
+  books
+    .order_books()
+    .iter()
+    .find(|b| b.status() == MarketStatus::Active && b.market_type() == MarketType::Perp)
+    .or_else(|| books.order_books().first())
+    .expect("at least one market")
+    .market_id()
+}
+
+fn pace() {
+  thread::sleep(Duration::from_millis(120));
+}
+
+#[test]
+#[ignore = "hits live Lighter REST API; run via live-public.yml"]
+fn tier0_public_rest_strict_serde() {
+  let env = target_environment();
+  let client = live_http_client(env);
+
+  let status = client.execute(&GetStatus).expect("GET / failed");
+  assert_eq!(status.status(), 200);
+  pace();
+
+  let contract = client
+    .execute(&GetContractAddress)
+    .expect("GET /info failed");
+  assert!(!contract.contract_address().is_zero());
+  pace();
+
+  let sys_cfg = client
+    .execute(&GetSystemConfig)
+    .expect("GET /api/v1/systemConfig failed");
+  assert!(sys_cfg.code().is_ok());
+  pace();
+
+  let l1 = client
+    .execute(&GetLayer1BasicInfo)
+    .expect("GET /api/v1/layer1BasicInfo failed");
+  assert!(l1.code().is_ok());
+  pace();
+
+  let delay = client
+    .execute(&GetWithdrawalDelay)
+    .expect("GET /api/v1/withdrawalDelay failed");
+  assert!(delay.seconds() >= 0);
+  pace();
+
+  let ann = client
+    .execute(&GetAnnouncements)
+    .expect("GET /api/v1/announcement failed");
+  assert!(ann.code().is_ok());
+  pace();
+
+  let tiers = client
+    .execute(&GetFeeTiers)
+    .expect("GET /api/v1/feeTiers failed");
+  assert!(!tiers.user_tiers().is_empty());
+  pace();
+
+  let market_id = pick_active_perp_market(&client);
+  pace();
+
+  let details = client
+    .execute(&GetOrderBookDetails::all())
+    .expect("GET /api/v1/orderBookDetails failed");
+  assert!(details.code().is_ok());
+  pace();
+
+  let orders = client
+    .execute(&GetOrderBookOrders::new(market_id, 10))
+    .expect("GET /api/v1/orderBookOrders failed");
+  assert!(orders.code().is_ok());
+  pace();
+
+  let recent = client
+    .execute(&GetRecentTrades::new(market_id, 5))
+    .expect("GET /api/v1/recentTrades failed");
+  assert!(recent.code().is_ok());
+  pace();
+
+  let fr = client
+    .execute(&GetFundingRates)
+    .expect("GET /api/v1/funding-rates failed");
+  assert!(fr.code().is_ok());
+  pace();
+
+  let stats = client
+    .execute(&GetExchangeStats)
+    .expect("GET /api/v1/exchangeStats failed");
+  assert!(stats.code().is_ok());
+  pace();
+
+  let assets = client
+    .execute(&GetAssetDetails::all())
+    .expect("GET /api/v1/assetDetails failed");
+  assert!(assets.code().is_ok());
+}
+
+#[test]
+#[ignore = "hits live Lighter WebSocket API; run via live-public.yml"]
+fn tier0_public_ws_subscribe_and_unsubscribe_strict_serde() {
+  let env = target_environment();
+  let http = live_http_client(env);
+  let market_id = pick_active_perp_market(&http);
+
+  let ws_opts = WsClientOptions::official(env);
+  let mut ws = TungsteniteWsClient::connect_default(&ws_opts).expect("WS connect failed");
+
+  // 1. Expect initial server `connected` greeting.
+  let connected = ws
+    .next_event(Some(Duration::from_secs(10)))
+    .expect("read connected frame failed")
+    .expect("timed out waiting for connected greeting");
+  assert!(
+    connected.is_connected(),
+    "expected WsEvent::Connected, got {connected:?}"
+  );
+
+  // 2. Subscribe to public order_book, market_stats, and height channels.
+  let ob_sub = Subscription::OrderBook(market_id);
+  let ms_sub = Subscription::MarketStats(market_id);
+  let height_sub = Subscription::Height;
+  assert!(ws.subscribe(ob_sub.clone(), None).expect("subscribe ob"));
+  assert!(ws.subscribe(ms_sub.clone(), None).expect("subscribe ms"));
+  assert!(
+    ws.subscribe(height_sub.clone(), None)
+      .expect("subscribe height")
+  );
+
+  let mut confirmed = BTreeSet::new();
+  let deadline = Instant::now() + Duration::from_secs(25);
+  while confirmed.len() < 3 && Instant::now() < deadline {
+    if let Some(ev) = ws
+      .next_event(Some(Duration::from_secs(5)))
+      .expect("WS decode failed while awaiting public snapshots")
+    {
+      match ev {
+        WsEvent::Subscribed(sub) => {
+          confirmed.insert(sub.channel_name());
+        }
+        WsEvent::ProtocolError(err) => {
+          panic!("unexpected WS protocol error during public subscribe: {err:?}");
+        }
+        _ => {}
+      }
+    }
+  }
+  assert!(
+    confirmed.contains(&ob_sub.channel_name()),
+    "did not receive subscribed/order_book snapshot; confirmed={confirmed:?}"
+  );
+  assert!(
+    confirmed.contains(&ms_sub.channel_name()),
+    "did not receive subscribed/market_stats snapshot; confirmed={confirmed:?}"
+  );
+  assert!(
+    confirmed.contains(&height_sub.channel_name()),
+    "did not receive subscribed/height snapshot; confirmed={confirmed:?}"
+  );
+
+  // 3. Unsubscribe order_book and drain server `{"type":"unsubscribed","channel":...}` ack
+  //    (regression guard for issue #7: must decode cleanly and never duplicate WsEvent::Unsubscribed).
+  assert!(ws.unsubscribe(&ob_sub).expect("unsubscribe ob"));
+  let local_unsub = ws
+    .next_event(Some(Duration::from_secs(2)))
+    .expect("read local unsubscribe event")
+    .expect("expected local WsEvent::Unsubscribed");
+  assert!(
+    matches!(local_unsub, WsEvent::Unsubscribed(ref s) if *s == ob_sub),
+    "expected local WsEvent::Unsubscribed, got {local_unsub:?}"
+  );
+
+  let drain_until = Instant::now() + Duration::from_secs(3);
+  while Instant::now() < drain_until {
+    if let Some(ev) = ws
+      .next_event(Some(Duration::from_millis(500)))
+      .expect("WS decode failed while draining server unsubscribed ack")
+    {
+      assert!(
+        !ev.is_unsubscribed(),
+        "received duplicate WsEvent::Unsubscribed: {ev:?}"
+      );
+      if let WsEvent::ProtocolError(err) = ev {
+        panic!("unexpected WS protocol error after unsubscribe: {err:?}");
+      }
+    }
+  }
+
+  // 4. Re-subscribe order_book and verify a fresh snapshot arrives cleanly.
+  assert!(ws.subscribe(ob_sub.clone(), None).expect("resubscribe ob"));
+  let resub_deadline = Instant::now() + Duration::from_secs(15);
+  let mut resub_confirmed = false;
+  while Instant::now() < resub_deadline {
+    if let Some(ev) = ws
+      .next_event(Some(Duration::from_secs(3)))
+      .expect("WS decode failed after resubscribe")
+    {
+      if matches!(ev, WsEvent::Subscribed(ref s) if *s == ob_sub) {
+        resub_confirmed = true;
+        break;
+      }
+      if let WsEvent::ProtocolError(err) = ev {
+        panic!("unexpected WS protocol error after resubscribe: {err:?}");
+      }
+    }
+  }
+  assert!(
+    resub_confirmed,
+    "did not receive snapshot after resubscribe"
+  );
+
+  ws.close().expect("WS close failed");
+}
+
+#[test]
+#[ignore = "hits authenticated Lighter Testnet endpoints; run via testnet-live.yml"]
+fn tier1_testnet_private_read_strict_serde() {
+  let account_index = AccountIndex::new(
+    std::env::var("LIGHTERCURL_TESTNET_ACCOUNT_INDEX")
+      .expect("LIGHTERCURL_TESTNET_ACCOUNT_INDEX must be set")
+      .parse::<i64>()
+      .expect("valid i64 account index"),
+  );
+  let api_key_index = ApiKeyIndex::try_new(
+    std::env::var("LIGHTERCURL_TESTNET_API_KEY_INDEX")
+      .unwrap_or_else(|_| String::from("4"))
+      .parse::<u8>()
+      .expect("valid u8 api key index"),
+  )
+  .expect("api key index in 0..=254");
+  let auth_token = std::env::var("LIGHTERCURL_TESTNET_AUTH_TOKEN")
+    .expect("LIGHTERCURL_TESTNET_AUTH_TOKEN must be set");
+
+  let client = live_http_client(Environment::LIGHTER_TESTNET);
+  let market_id = pick_active_perp_market(&client);
+  pace();
+
+  let acc = client
+    .execute(&GetAccount::by_index(account_index))
+    .expect("GET /api/v1/account failed");
+  assert!(acc.code().is_ok());
+  pace();
+
+  let keys = client
+    .execute(&GetApiKeys::all(account_index))
+    .expect("GET /api/v1/apikeys failed");
+  assert!(keys.code().is_ok());
+  pace();
+
+  let nonce = client
+    .execute(&GetNextNonce::new(account_index, api_key_index))
+    .expect("GET /api/v1/nextNonce failed");
+  assert!(nonce.code().is_ok());
+  pace();
+
+  // Regression guard for issue #8 (`bo_maker_fee_rate` under `strict-serde`).
+  let limits = client
+    .execute(&GetAccountLimits::new(account_index, auth_token.as_str()))
+    .expect("GET /api/v1/accountLimits failed under strict-serde");
+  assert!(limits.code().is_ok());
+  pace();
+
+  let active = client
+    .execute(&GetAccountActiveOrders::new(
+      account_index,
+      market_id,
+      auth_token.as_str(),
+    ))
+    .expect("GET /api/v1/accountActiveOrders failed");
+  assert!(active.code().is_ok());
+  pace();
+
+  let inactive = client
+    .execute(&GetAccountInactiveOrders::new(
+      account_index,
+      5,
+      auth_token.as_str(),
+    ))
+    .expect("GET /api/v1/accountInactiveOrders failed");
+  assert!(inactive.code().is_ok());
+
+  // Private WS subscribe + unsubscribe lifecycle under strict-serde.
+  let mut ws =
+    TungsteniteWsClient::connect_default(&WsClientOptions::testnet()).expect("WS connect failed");
+  let connected = ws
+    .next_event(Some(Duration::from_secs(10)))
+    .expect("read connected")
+    .expect("connected timeout");
+  assert!(connected.is_connected());
+
+  let priv_subs = [
+    Subscription::AccountAll(account_index),
+    Subscription::UserStats(account_index),
+    Subscription::AccountAllOrders(account_index),
+  ];
+  for sub in &priv_subs {
+    let auth = sub.requires_auth().then(|| auth_token.clone());
+    ws.subscribe(sub.clone(), auth)
+      .expect("private subscribe failed");
+  }
+
+  let mut confirmed = BTreeSet::new();
+  let deadline = Instant::now() + Duration::from_secs(25);
+  while confirmed.len() < priv_subs.len() && Instant::now() < deadline {
+    if let Some(ev) = ws
+      .next_event(Some(Duration::from_secs(5)))
+      .expect("private WS decode failed")
+    {
+      match ev {
+        WsEvent::Subscribed(sub) => {
+          confirmed.insert(sub.channel_name());
+        }
+        WsEvent::ProtocolError(err) => {
+          panic!("unexpected private WS protocol error: {err:?}");
+        }
+        _ => {}
+      }
+    }
+  }
+  assert_eq!(
+    confirmed.len(),
+    priv_subs.len(),
+    "missing private WS snapshots; confirmed={confirmed:?}"
+  );
+
+  for sub in &priv_subs {
+    assert!(ws.unsubscribe(sub).expect("private unsubscribe failed"));
+  }
+  let mut local_unsub_count = 0usize;
+  let drain_until = Instant::now() + Duration::from_secs(3);
+  while Instant::now() < drain_until {
+    if let Some(ev) = ws
+      .next_event(Some(Duration::from_millis(500)))
+      .expect("private WS decode failed while draining unsubscribed acks")
+    {
+      if ev.is_unsubscribed() {
+        local_unsub_count += 1;
+      }
+      if let WsEvent::ProtocolError(err) = ev {
+        panic!("unexpected private WS protocol error after unsubscribe: {err:?}");
+      }
+    }
+  }
+  assert_eq!(
+    local_unsub_count,
+    priv_subs.len(),
+    "expected exactly one local WsEvent::Unsubscribed per channel"
+  );
+  ws.close().expect("WS close failed");
+}
+
+#[test]
+#[ignore = "submits signed zero-side-effect cancel-all txs on Lighter Testnet; run via testnet-live.yml"]
+fn tier2_testnet_ws_sendtx_cancel_all_roundtrip() {
+  let account_index = AccountIndex::new(
+    std::env::var("LIGHTERCURL_TESTNET_ACCOUNT_INDEX")
+      .expect("LIGHTERCURL_TESTNET_ACCOUNT_INDEX must be set")
+      .parse::<i64>()
+      .expect("valid i64 account index"),
+  );
+  let api_key_index = ApiKeyIndex::try_new(
+    std::env::var("LIGHTERCURL_TESTNET_API_KEY_INDEX")
+      .unwrap_or_else(|_| String::from("4"))
+      .parse::<u8>()
+      .expect("valid u8 api key index"),
+  )
+  .expect("api key index in 0..=254");
+  let ws_tx_type = TxType::from_code(
+    std::env::var("LIGHTERCURL_TESTNET_WS_TX_TYPE")
+      .expect("LIGHTERCURL_TESTNET_WS_TX_TYPE must be set")
+      .parse::<u8>()
+      .expect("valid u8 tx type"),
+  );
+  let ws_tx_info = std::env::var("LIGHTERCURL_TESTNET_WS_TX_INFO")
+    .expect("LIGHTERCURL_TESTNET_WS_TX_INFO must be set");
+
+  let http = live_http_client(Environment::LIGHTER_TESTNET);
+  let nonce_before = http
+    .execute(&GetNextNonce::new(account_index, api_key_index))
+    .expect("GET /api/v1/nextNonce before sendtx")
+    .nonce()
+    .get();
+
+  // Regression guard for issue #6: WS `jsonapi/sendtx` must encode `tx_info` as a JSON object
+  // and decode the sequencer acceptance response with correlation `id` and `tx_hash`.
+  let mut ws =
+    TungsteniteWsClient::connect_default(&WsClientOptions::testnet()).expect("WS connect failed");
+  let connected = ws
+    .next_event(Some(Duration::from_secs(10)))
+    .expect("read connected")
+    .expect("connected timeout");
+  assert!(connected.is_connected());
+
+  let ws_req = SignedTx::new(ws_tx_type, ws_tx_info)
+    .with_price_protection(true)
+    .into_ws_request(Some("ci-ws-sendtx-1".into()));
+  ws.send_tx(ws_req).expect("send_tx over WS failed");
+
+  let ack_deadline = Instant::now() + Duration::from_secs(15);
+  let mut send_ack = None;
+  while Instant::now() < ack_deadline {
+    if let Some(ev) = ws
+      .next_event(Some(Duration::from_secs(3)))
+      .expect("WS decode failed waiting for jsonapi/sendtx response")
+    {
+      match ev {
+        WsEvent::SendTxResponse(resp) => {
+          send_ack = Some(resp);
+          break;
+        }
+        WsEvent::ProtocolError(err) => {
+          panic!("WS jsonapi/sendtx rejected by server: {err:?}");
+        }
+        _ => {}
+      }
+    }
+  }
+  let ack = send_ack.expect("timed out waiting for WsEvent::SendTxResponse");
+  assert_eq!(ack.id(), Some("ci-ws-sendtx-1"));
+  assert!(ack.code().is_ok(), "unexpected sendtx code: {ack:?}");
+  assert!(!ack.tx_hash().is_empty(), "empty tx_hash in sendtx ack");
+  ws.close().expect("WS close failed");
+
+  // Verify the transaction is indexed via REST `GET /api/v1/tx` and nonce advanced.
+  let mut tx_seen = false;
+  for _ in 0..10 {
+    thread::sleep(Duration::from_secs(1));
+    if let Ok(tx) = http.execute(&GetTx::by_hash(ack.tx_hash())) {
+      assert_eq!(tx.hash(), ack.tx_hash());
+      tx_seen = true;
+      break;
+    }
+  }
+  assert!(
+    tx_seen,
+    "submitted WS tx_hash={} not observed via GET /api/v1/tx",
+    ack.tx_hash()
+  );
+
+  // Optional REST `POST /api/v1/sendTx` verification with the next consecutive nonce.
+  if let (Ok(rest_type_raw), Ok(rest_tx_info)) = (
+    std::env::var("LIGHTERCURL_TESTNET_REST_TX_TYPE"),
+    std::env::var("LIGHTERCURL_TESTNET_REST_TX_INFO"),
+  ) && !rest_tx_info.is_empty()
+  {
+    let rest_tx_type = TxType::from_code(rest_type_raw.parse::<u8>().expect("valid u8 tx type"));
+    let rest_signed = SignedTx::new(rest_tx_type, rest_tx_info).with_price_protection(true);
+    let resp = http
+      .execute(&SendTx::from(rest_signed))
+      .expect("REST POST /api/v1/sendTx failed");
+    assert!(resp.code().is_ok(), "unexpected REST sendTx code: {resp:?}");
+    assert!(!resp.tx_hash().is_empty());
+  }
+
+  let nonce_after = http
+    .execute(&GetNextNonce::new(account_index, api_key_index))
+    .expect("GET /api/v1/nextNonce after sendtx")
+    .nonce()
+    .get();
+  assert!(
+    nonce_after > nonce_before,
+    "expected nextNonce to advance past {nonce_before}, got {nonce_after}"
+  );
+}

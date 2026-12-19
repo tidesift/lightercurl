@@ -1,0 +1,111 @@
+name: Testnet Account Live
+
+# Dedicated authenticated Lighter Testnet live wire verification lane.
+#
+# Security design:
+# - Runs ONLY on `main`, `workflow_dispatch`, or `schedule` inside the protected `testnet-live`
+#   GitHub Environment — NEVER on fork PRs.
+# - Uses a delegated Lighter Testnet API key (slot >= 4, Testnet only, cannot withdraw funds).
+# - Serialized via `concurrency` (`cancel-in-progress: false`) to prevent nonce races across runs.
+# - Tier 1 exercises authenticated read endpoints (`accountLimits`, `accountActiveOrders`,
+#   `accountInactiveOrders`, private WS subscribe/unsubscribe) under `strict-serde`.
+# - Tier 2 submits zero-side-effect signed `L2CancelAllOrders` transactions over WebSocket
+#   `jsonapi/sendtx` and REST `POST /api/v1/sendTx`, confirming sequencer acceptance, `GetTx`,
+#   and nonce advancement.
+# - If `LIGHTERCURL_TESTNET_API_PRIVATE_KEY` or `LIGHTERCURL_TESTNET_ACCOUNT_INDEX` is not yet
+#   configured in the `testnet-live` GitHub Environment, the job skips cleanly with a notice.
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'COPYRIGHT'
+      - 'LICENSE-*'
+      - '**.txt'
+  workflow_dispatch:
+  schedule:
+    # Weekly on Sunday at 04:17 UTC alongside the public live wire check.
+    - cron: '17 4 * * 0'
+
+concurrency:
+  group: lightercurl-testnet-live
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  testnet-live:
+    name: testnet-live
+    runs-on: ubuntu-latest
+    environment: testnet-live
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check testnet-live environment configuration
+        id: check-env
+        env:
+          HAS_KEY: ${{ secrets.LIGHTERCURL_TESTNET_API_PRIVATE_KEY != '' }}
+          ACCOUNT_INDEX: ${{ vars.LIGHTERCURL_TESTNET_ACCOUNT_INDEX }}
+        run: |
+          if [ "$HAS_KEY" != "true" ] || [ -z "${ACCOUNT_INDEX:-}" ]; then
+            echo "::notice::Testnet live account checks skipped — configure secret LIGHTERCURL_TESTNET_API_PRIVATE_KEY and variable LIGHTERCURL_TESTNET_ACCOUNT_INDEX in the 'testnet-live' GitHub Environment to enable them."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache cargo build and registry
+        if: steps.check-env.outputs.enabled == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-testnet-live-${{ hashFiles('**/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-testnet-live-
+
+      - name: Install Rust
+        if: steps.check-env.outputs.enabled == 'true'
+        run: rustup update stable --no-self-update && rustup default stable
+
+      - name: Install lighter-sdk external signer helper
+        if: steps.check-env.outputs.enabled == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/lighter-venv"
+          "$RUNNER_TEMP/lighter-venv/bin/pip" install --quiet --no-cache-dir lighter-sdk
+
+      - name: Mint short-lived Testnet auth token and signed cancel-all transactions
+        if: steps.check-env.outputs.enabled == 'true'
+        env:
+          LIGHTERCURL_TESTNET_API_PRIVATE_KEY: ${{ secrets.LIGHTERCURL_TESTNET_API_PRIVATE_KEY }}
+          LIGHTERCURL_TESTNET_ACCOUNT_INDEX: ${{ vars.LIGHTERCURL_TESTNET_ACCOUNT_INDEX }}
+          LIGHTERCURL_TESTNET_API_KEY_INDEX: ${{ vars.LIGHTERCURL_TESTNET_API_KEY_INDEX || '4' }}
+        run: "$RUNNER_TEMP/lighter-venv/bin/python" -B ci/mint_testnet_tx.py
+
+      - name: Tier 1 — authenticated Testnet REST & private WS strict-serde checks
+        if: steps.check-env.outputs.enabled == 'true'
+        env:
+          RUST_BACKTRACE: '0'
+          LIGHTERCURL_TESTNET_ACCOUNT_INDEX: ${{ vars.LIGHTERCURL_TESTNET_ACCOUNT_INDEX }}
+          LIGHTERCURL_TESTNET_API_KEY_INDEX: ${{ vars.LIGHTERCURL_TESTNET_API_KEY_INDEX || '4' }}
+        run: |
+          cargo test -p lightercurl --features ureq,tungstenite,strict-serde --test live_wire tier1_testnet_private_read_strict_serde -- --ignored --test-threads=1 --nocapture
+
+      - name: Tier 2 — live Testnet WS jsonapi/sendtx & REST sendTx cancel-all round-trip
+        if: steps.check-env.outputs.enabled == 'true'
+        env:
+          RUST_BACKTRACE: '0'
+          LIGHTERCURL_TESTNET_ACCOUNT_INDEX: ${{ vars.LIGHTERCURL_TESTNET_ACCOUNT_INDEX }}
+          LIGHTERCURL_TESTNET_API_KEY_INDEX: ${{ vars.LIGHTERCURL_TESTNET_API_KEY_INDEX || '4' }}
+        run: |
+          cargo test -p lightercurl --features ureq,tungstenite,strict-serde --test live_wire tier2_testnet_ws_sendtx_cancel_all_roundtrip -- --ignored --test-threads=1 --nocapture
