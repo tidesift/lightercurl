@@ -17,23 +17,24 @@ mod transport_tests {
   use std::{collections::VecDeque, sync::Mutex};
 
   use lightercurl_proto::{
-    EndpointOptions, Endpoints, Environment, HttpMethod,
+    EndpointOptions, Endpoints, Environment, HttpMethod, SignedTx,
     http::{
       AUTHORIZATION_HEADER,
       account::GetAccountActiveOrders,
       system::{GetStatus, GetSystemConfig},
+      tx::SendTx,
     },
     ws::{SubscriptionState, WsEvent, WsSessionConfig},
   };
   use lightercurl_types::{
-    enums::ErrorCode,
+    enums::{ErrorCode, TxType},
     ids::{AccountIndex, MarketId},
-    ws::Subscription,
+    ws::{Subscription, WsSendTxBatchData, WsSendTxData},
   };
   use tidecurl_transport::{
     AsyncHttpTransport, AsyncWsConnector, AsyncWsTransport, BoxHttpFuture, BoxWsFuture,
     RawHttpRequest, RawHttpResponse, ResolvedWsConnectOptions, SyncHttpTransport, SyncWsConnector,
-    SyncWsTransport, WsFrame,
+    SyncWsTransport, WsConnectOptions, WsFrame,
     http_types::{HeaderMap, StatusCode, Version},
   };
 
@@ -380,6 +381,8 @@ mod transport_tests {
       client.endpoints().environment(),
       Environment::LIGHTER_MAINNET
     );
+    let tn = crate::UreqHttpClient::testnet();
+    assert_eq!(tn.endpoints().environment(), Environment::LIGHTER_TESTNET);
     let custom = crate::UreqHttpClient::from_options(
       &EndpointOptions::official(Environment::LIGHTER_TESTNET),
       &tidecurl_transport::HttpClientOptions::new().with_timeout(Duration::from_secs(5)),
@@ -388,6 +391,14 @@ mod transport_tests {
     assert_eq!(
       custom.endpoints().environment(),
       Environment::LIGHTER_TESTNET
+    );
+    assert!(
+      crate::UreqHttpClient::from_options(
+        &EndpointOptions::official(Environment::LIGHTER_MAINNET)
+          .with_rest_base_url("ftp://bad.example"),
+        &tidecurl_transport::HttpClientOptions::new(),
+      )
+      .is_err()
     );
   }
 
@@ -399,6 +410,8 @@ mod transport_tests {
       client.endpoints().environment(),
       Environment::LIGHTER_TESTNET
     );
+    let mn = crate::ReqwestHttpClient::mainnet();
+    assert_eq!(mn.endpoints().environment(), Environment::LIGHTER_MAINNET);
     let custom = crate::ReqwestHttpClient::from_options(
       &EndpointOptions::official(Environment::LIGHTER_MAINNET),
       &tidecurl_transport::HttpClientOptions::new().with_timeout(Duration::from_secs(5)),
@@ -408,5 +421,276 @@ mod transport_tests {
       custom.endpoints().environment(),
       Environment::LIGHTER_MAINNET
     );
+    assert!(
+      crate::ReqwestHttpClient::from_options(
+        &EndpointOptions::official(Environment::LIGHTER_MAINNET)
+          .with_rest_base_url("ftp://bad.example"),
+        &tidecurl_transport::HttpClientOptions::new(),
+      )
+      .is_err()
+    );
+  }
+
+  struct FailingWsConnector;
+
+  impl SyncWsConnector for FailingWsConnector {
+    type Transport = MockWs;
+
+    fn connect(
+      &self,
+      _options: &ResolvedWsConnectOptions,
+    ) -> Result<Self::Transport, <Self::Transport as SyncWsTransport>::Error> {
+      Err(MockErr("connect refused"))
+    }
+  }
+
+  impl AsyncWsConnector for FailingWsConnector {
+    type Transport = MockWs;
+
+    fn connect<'a>(
+      &'a self,
+      _options: &'a ResolvedWsConnectOptions,
+    ) -> BoxWsFuture<'a, Result<Self::Transport, <Self::Transport as AsyncWsTransport>::Error>>
+    {
+      Box::pin(async { Err(MockErr("connect refused")) })
+    }
+  }
+
+  #[test]
+  fn http_clients_post_accessors_and_error_paths() {
+    let bad_ep = EndpointOptions::official(Environment::LIGHTER_MAINNET)
+      .with_rest_base_url("ftp://bad.example");
+    assert!(SyncHttpClient::from_endpoint_options(&bad_ep, MockHttp::new(vec![])).is_err());
+    assert!(AsyncHttpClient::from_endpoint_options(&bad_ep, MockHttp::new(vec![])).is_err());
+
+    let post_resp = br#"{"code":200,"tx_hash":"0x1","predicted_execution_time_ms":1}"#;
+    let mut sync_client = SyncHttpClient::from_endpoint_options(
+      &EndpointOptions::official(Environment::LIGHTER_TESTNET),
+      MockHttp::new(vec![Ok(raw_response(200, post_resp))]),
+    )
+    .unwrap();
+    assert_eq!(
+      sync_client.endpoints().environment(),
+      Environment::LIGHTER_TESTNET
+    );
+    let send_op = SendTx::from(SignedTx::new(TxType::L2CancelOrder, r#"{"Sig":"x"}"#));
+    assert!(sync_client.execute(&send_op).unwrap().code().is_ok());
+    let _ = sync_client.transport_mut();
+    let sync_reqs = sync_client.into_transport().take_requests();
+    assert_eq!(sync_reqs.len(), 1);
+    assert_eq!(sync_reqs[0].method(), HttpMethod::Post);
+
+    // Async official, accessors, encode error, transport error
+    let mut async_client = AsyncHttpClient::official(
+      Environment::LIGHTER_MAINNET,
+      MockHttp::new(vec![Err(MockErr("down"))]),
+    );
+    assert_eq!(
+      async_client.endpoints().environment(),
+      Environment::LIGHTER_MAINNET
+    );
+    let bad_op = GetAccountActiveOrders::new(AccountIndex::new(1), MarketId::new(0), "");
+    assert!(
+      block_on(async_client.execute(&bad_op))
+        .unwrap_err()
+        .is_encode()
+    );
+    assert!(
+      block_on(async_client.execute(&GetStatus))
+        .unwrap_err()
+        .is_transport()
+    );
+    let _ = async_client.transport_mut();
+    assert_eq!(async_client.into_transport().take_requests().len(), 1);
+  }
+
+  #[test]
+  fn ws_clients_options_operations_frames_and_errors() {
+    let def_opts = WsClientOptions::default()
+      .with_endpoints(EndpointOptions::official(Environment::LIGHTER_TESTNET))
+      .with_connect_options(WsConnectOptions::new(
+        "wss://api.testnet.lighter.xyz/stream",
+      ));
+    assert_eq!(
+      def_opts.endpoints(),
+      &EndpointOptions::official(Environment::LIGHTER_TESTNET)
+    );
+    assert_eq!(
+      def_opts.connect_options().url(),
+      "wss://api.testnet.lighter.xyz/stream"
+    );
+    assert_eq!(def_opts.session_config(), WsSessionConfig::public_default());
+    assert!(!def_opts.is_readonly());
+
+    // Invalid endpoint / transport failure / empty connection auth errors on connect
+    let bad_ep_opts = WsClientOptions::mainnet().with_endpoints(
+      EndpointOptions::official(Environment::LIGHTER_MAINNET).with_ws_url("https://not-ws.example"),
+    );
+    let ok_conn = MockWsConnector::new(vec![]);
+    assert!(
+      SyncWsClient::connect(&ok_conn, &bad_ep_opts)
+        .unwrap_err()
+        .is_endpoint_config()
+    );
+    assert!(
+      block_on(AsyncWsClient::connect(&ok_conn, &bad_ep_opts))
+        .unwrap_err()
+        .is_endpoint_config()
+    );
+    assert!(
+      SyncWsClient::connect(&FailingWsConnector, &WsClientOptions::testnet())
+        .unwrap_err()
+        .is_transport()
+    );
+    assert!(
+      block_on(AsyncWsClient::connect(
+        &FailingWsConnector,
+        &WsClientOptions::testnet()
+      ))
+      .unwrap_err()
+      .is_transport()
+    );
+    let empty_auth_opts = WsClientOptions::testnet().with_connection_auth_token("");
+    assert!(
+      SyncWsClient::connect(&MockWsConnector::new(vec![]), &empty_auth_opts)
+        .unwrap_err()
+        .is_encode()
+    );
+    assert!(
+      block_on(AsyncWsClient::connect(
+        &MockWsConnector::new(vec![]),
+        &empty_auth_opts
+      ))
+      .unwrap_err()
+      .is_encode()
+    );
+
+    // SyncWsClient: subscribe_with_options, send_tx, send_tx_batch, unsubscribe, Binary/Pong frames,
+    // no-ping session timeout branches, and accessors.
+    let no_ping_opts = WsClientOptions::testnet()
+      .with_session_config(WsSessionConfig::public_default().with_ping_interval_ms(0));
+    let sync_conn = MockWsConnector::new(vec![
+      Some(WsFrame::Pong(vec![9])),
+      Some(WsFrame::Binary(
+        br#"{"type":"jsonapi/sendtx","id":"t1","code":200,"tx_hash":"0x1"}"#.to_vec(),
+      )),
+      Some(WsFrame::Text(
+        r#"{"type":"jsonapi/sendtxbatch","id":"b1","code":200,"tx_hash":["0x1"]}"#.to_owned(),
+      )),
+      None,
+    ]);
+    let mut sync_ws = SyncWsClient::connect(&sync_conn, &no_ping_opts).unwrap();
+    assert!(sync_ws.next_timeout_delay().is_none());
+    let _ = sync_ws.session_mut();
+    let _ = sync_ws.transport_mut();
+    assert!(
+      sync_ws
+        .subscribe_with_options(
+          Subscription::MarketStatsBatch,
+          None,
+          Some(vec![MarketId::new(0)]),
+          Some(true),
+        )
+        .unwrap()
+    );
+    sync_ws
+      .send_tx(WsSendTxData::new(TxType::L2CancelOrder, r#"{"a":1}"#).with_id("t1"))
+      .unwrap();
+    sync_ws
+      .send_tx_batch(WsSendTxBatchData::new("[15]", "[{}]").with_id("b1"))
+      .unwrap();
+    assert!(
+      sync_ws
+        .unsubscribe(&Subscription::MarketStatsBatch)
+        .unwrap()
+    );
+    // Buffered local Unsubscribed event returns immediately on first next_event.
+    assert!(matches!(
+      sync_ws.next_event(Some(Duration::from_millis(5))).unwrap(),
+      Some(WsEvent::Unsubscribed(Subscription::MarketStatsBatch))
+    ));
+    // Pong skipped, Binary SendTxResponse decoded.
+    assert!(matches!(
+      sync_ws.next_event(Some(Duration::from_millis(5))).unwrap(),
+      Some(WsEvent::SendTxResponse(_))
+    ));
+    // None user timeout + None session timeout arm -> SendTxBatchResponse.
+    assert!(matches!(
+      sync_ws.next_event(None).unwrap(),
+      Some(WsEvent::SendTxBatchResponse(_))
+    ));
+    assert!(sync_ws.next_event(None).unwrap().is_none());
+    let sync_transport = sync_ws.into_transport();
+    assert_eq!(sync_transport.sent.len(), 4);
+
+    // AsyncWsClient: all methods, Binary/Ping/Pong/None frames, tick_timeout, accessors.
+    let async_conn = MockWsConnector::new(vec![
+      Some(WsFrame::Ping(vec![7])),
+      Some(WsFrame::Pong(vec![8])),
+      Some(WsFrame::Binary(
+        br#"{"type":"jsonapi/sendtx","id":"a1","code":200,"tx_hash":"0x2"}"#.to_vec(),
+      )),
+      None,
+    ]);
+    let mut async_ws = block_on(AsyncWsClient::connect(
+      &async_conn,
+      &WsClientOptions::testnet(),
+    ))
+    .unwrap();
+    assert_eq!(
+      async_ws.endpoints().environment(),
+      Environment::LIGHTER_TESTNET
+    );
+    assert!(async_ws.next_timeout_delay().is_some());
+    assert!(block_on(async_ws.tick_timeout()).unwrap().is_none());
+    let _ = async_ws.session();
+    let _ = async_ws.session_mut();
+    let _ = async_ws.transport_mut();
+    assert!(
+      block_on(async_ws.subscribe_with_options(
+        Subscription::MarketStatsBatch,
+        None,
+        Some(vec![MarketId::new(0)]),
+        Some(false),
+      ))
+      .unwrap()
+    );
+    block_on(
+      async_ws.send_tx(WsSendTxData::new(TxType::L2CancelOrder, r#"{"a":1}"#).with_id("a1")),
+    )
+    .unwrap();
+    block_on(async_ws.send_tx_batch(WsSendTxBatchData::new("[15]", "[{}]").with_id("ab1")))
+      .unwrap();
+    assert!(block_on(async_ws.unsubscribe(&Subscription::MarketStatsBatch)).unwrap());
+    assert!(matches!(
+      block_on(async_ws.next_event()).unwrap(),
+      WsEvent::Unsubscribed(Subscription::MarketStatsBatch)
+    ));
+    assert!(matches!(
+      block_on(async_ws.next_event()).unwrap(),
+      WsEvent::SendTxResponse(_)
+    ));
+    assert!(block_on(async_ws.next_event()).unwrap_err().is_closed());
+    let async_transport = async_ws.into_transport();
+    assert!(async_transport.sent.contains(&WsFrame::Pong(vec![7])));
+
+    #[cfg(feature = "tungstenite")]
+    {
+      assert!(
+        crate::TungsteniteWsClient::connect_default(&bad_ep_opts)
+          .unwrap_err()
+          .is_endpoint_config()
+      );
+    }
+    #[cfg(feature = "tokio-tungstenite")]
+    {
+      assert!(
+        block_on(crate::TokioTungsteniteWsClient::connect_default(
+          &bad_ep_opts
+        ))
+        .unwrap_err()
+        .is_endpoint_config()
+      );
+    }
   }
 }

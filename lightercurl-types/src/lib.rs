@@ -41,7 +41,12 @@ mod tests {
 
   use super::{
     Decimal, Utf8Bytes, VERSION,
-    enums::{CandleResolution, ErrorCode, KeyType, MarginMode, OrderType, TimeInForce, TxType},
+    enums::{
+      AccountTradingMode, AssetRouteType, CancelAllTimeInForce, CandleResolution, ErrorCode,
+      GroupingType, KeyType, L2TxAttributeType, MarginMode, MarginUpdateDirection, MarketOutcome,
+      OrderType, PositionSign, RfqDirection, SelfTradeBehavior, SelfTradeEquality, SettlementType,
+      TimeInForce, TxStatus, TxType,
+    },
     ids::{
       AccountIndex, ApiKeyIndex, ChainId, MAX_ACCOUNT_INDEX, MAX_API_KEY_INDEX, MAX_MARKET_INDEX,
       MAX_NONCE, MarketId, NIL_MARKET_INDEX, Nonce,
@@ -69,11 +74,46 @@ mod tests {
 
     let scaled = Decimal::from_scaled_i64(149_050, 2).unwrap();
     assert_eq!(scaled, price);
+    assert!(Decimal::from_scaled_i64(1, 29).is_none());
     assert_eq!(Decimal::from_scaled_u32(100, 2).unwrap(), Decimal::ONE);
+    assert!(Decimal::from_scaled_u32(1, 29).is_none());
+    assert!(Decimal::ZERO.is_zero());
+    assert!(!Decimal::ZERO.is_positive());
+    assert!(!Decimal::ZERO.is_negative());
     assert_eq!(
       price.checked_add(Decimal::ONE).unwrap(),
       Decimal::from_str("1491.50").unwrap()
     );
+    assert_eq!(
+      price.checked_sub(Decimal::ONE).unwrap(),
+      Decimal::from_str("1489.50").unwrap()
+    );
+    assert_eq!(
+      Decimal::TEN.checked_mul(Decimal::TEN).unwrap(),
+      Decimal::from(100u32)
+    );
+    assert_eq!(
+      Decimal::TEN.checked_div(Decimal::from(2u8)).unwrap(),
+      Decimal::from(5u16)
+    );
+    assert!(Decimal::ONE.checked_div(Decimal::ZERO).is_none());
+    assert_eq!(Decimal::ONE + Decimal::ONE, Decimal::from(2u64));
+    assert_eq!(Decimal::TEN - Decimal::ONE, Decimal::from(9i8));
+    assert_eq!(Decimal::from(-10i16), -Decimal::TEN);
+    assert_eq!(Decimal::from(42i32), Decimal::from(42i64));
+    assert_eq!(
+      Decimal::try_from("12.34").unwrap(),
+      Decimal::from_str("12.34").unwrap()
+    );
+    assert!(Decimal::try_from("not-a-decimal").is_err());
+    #[cfg(any(feature = "std", feature = "alloc"))]
+    {
+      let owned = std::string::String::from("56.78");
+      assert_eq!(
+        Decimal::try_from(owned).unwrap(),
+        Decimal::from_str("56.78").unwrap()
+      );
+    }
   }
 
   #[test]
@@ -117,26 +157,204 @@ mod tests {
 
   #[test]
   fn protocol_enums_round_trip() {
+    for code in 0u8..=255 {
+      let tx = TxType::from_code(code);
+      assert_eq!(tx.as_code(), code);
+      assert_eq!(TxType::from(code), tx);
+      assert_eq!(u8::from(tx), code);
+      assert_eq!(std::format!("{tx}"), std::format!("{code}"));
+    }
     assert_eq!(TxType::from_code(14), TxType::L2CreateOrder);
     assert_eq!(TxType::L2ChangeEcdsaPubKey.as_code(), 54);
     assert_eq!(TxType::from_code(200), TxType::Unknown(200));
     assert!(TxType::from_code(200).is_unknown());
     assert_eq!(TxType::from_code(200).unwrap_unknown(), 200);
-    assert_eq!(std::format!("{}", TxType::L2CreateOrder), "14");
 
-    assert_eq!(OrderType::from_tx_code(0).unwrap(), OrderType::Limit);
-    assert_eq!(
-      OrderType::from_str("stop-loss-limit").unwrap(),
-      OrderType::StopLossLimit
-    );
-    assert_eq!(TimeInForce::from_tx_code(2).unwrap(), TimeInForce::PostOnly);
+    for (code, expected) in [
+      (0, TxStatus::Failed),
+      (1, TxStatus::Pending),
+      (2, TxStatus::Executed),
+      (3, TxStatus::PendingFinalState),
+    ] {
+      assert_eq!(TxStatus::try_from(code).unwrap(), expected);
+      assert_eq!(expected.as_code(), code);
+    }
+    assert!(TxStatus::try_from(-1).is_err());
+    assert!(TxStatus::try_from(4).is_err());
+
+    for (code, expected) in [(0, KeyType::Schnorr), (1, KeyType::Ecdsa)] {
+      assert_eq!(KeyType::try_from(code).unwrap(), expected);
+      assert_eq!(expected.as_code(), code);
+    }
+    assert!(KeyType::try_from(2).is_err());
+
+    for (code, expected) in [(0, MarginMode::Cross), (1, MarginMode::Isolated)] {
+      assert_eq!(MarginMode::try_from(code).unwrap(), expected);
+      assert_eq!(expected.as_code(), code);
+    }
+    assert!(MarginMode::try_from(2).is_err());
+
+    for (code, expected) in [
+      (0, MarginUpdateDirection::Remove),
+      (1, MarginUpdateDirection::Add),
+    ] {
+      assert_eq!(MarginUpdateDirection::try_from(code).unwrap(), expected);
+      assert_eq!(expected.as_code(), code);
+    }
+    assert!(MarginUpdateDirection::try_from(2).is_err());
+
+    for (code, expected) in [
+      (0, AccountTradingMode::Classic),
+      (1, AccountTradingMode::Unified),
+    ] {
+      assert_eq!(AccountTradingMode::try_from(code).unwrap(), expected);
+      assert_eq!(expected.as_code(), code);
+    }
+    assert!(AccountTradingMode::try_from(2).is_err());
+
+    for (code, expected) in [(-1, PositionSign::Short), (1, PositionSign::Long)] {
+      assert_eq!(PositionSign::try_from(code).unwrap(), expected);
+      assert_eq!(expected.as_code(), code);
+    }
+    assert!(PositionSign::try_from(0).is_err());
+
+    for (code, expected) in [
+      (0, GroupingType::None),
+      (1, GroupingType::OneTriggersTheOther),
+      (2, GroupingType::OneCancelsTheOther),
+      (3, GroupingType::OneTriggersAOneCancelsTheOther),
+    ] {
+      assert_eq!(GroupingType::try_from(code).unwrap(), expected);
+      assert_eq!(expected.as_code(), code);
+    }
+    assert!(GroupingType::try_from(4).is_err());
+
+    for (code, expected) in [
+      (0, CancelAllTimeInForce::Immediate),
+      (1, CancelAllTimeInForce::Scheduled),
+      (2, CancelAllTimeInForce::AbortScheduled),
+    ] {
+      assert_eq!(CancelAllTimeInForce::try_from(code).unwrap(), expected);
+      assert_eq!(expected.as_code(), code);
+    }
+    assert!(CancelAllTimeInForce::try_from(3).is_err());
+
+    for (code, expected) in [(0, AssetRouteType::Perps), (1, AssetRouteType::Spot)] {
+      assert_eq!(AssetRouteType::try_from(code).unwrap(), expected);
+      assert_eq!(expected.as_code(), code);
+    }
+    assert!(AssetRouteType::try_from(2).is_err());
+
+    for (code, expected) in [
+      (0, SelfTradeBehavior::ExpireMaker),
+      (1, SelfTradeBehavior::ExpireTaker),
+      (2, SelfTradeBehavior::CancelBoth),
+      (3, SelfTradeBehavior::Reduce),
+    ] {
+      assert_eq!(SelfTradeBehavior::try_from(code).unwrap(), expected);
+      assert_eq!(expected.as_code(), code);
+    }
+    assert!(SelfTradeBehavior::try_from(4).is_err());
+
+    for (code, expected) in [
+      (0, SelfTradeEquality::AccountIndex),
+      (1, SelfTradeEquality::MasterAccountIndex),
+    ] {
+      assert_eq!(SelfTradeEquality::try_from(code).unwrap(), expected);
+      assert_eq!(expected.as_code(), code);
+    }
+    assert!(SelfTradeEquality::try_from(2).is_err());
+
+    for (code, expected) in [
+      (1, L2TxAttributeType::IntegratorAccountIndex),
+      (2, L2TxAttributeType::IntegratorTakerFee),
+      (3, L2TxAttributeType::IntegratorMakerFee),
+      (4, L2TxAttributeType::SkipTxNonce),
+      (5, L2TxAttributeType::CancelAllMarketIndex),
+      (6, L2TxAttributeType::SelfTradeBehaviorMode),
+      (7, L2TxAttributeType::SelfTradeEqualityMode),
+      (8, L2TxAttributeType::OrderVersion),
+      (9, L2TxAttributeType::RevokePubKeyWithoutL1Signature),
+    ] {
+      assert_eq!(L2TxAttributeType::try_from(code).unwrap(), expected);
+      assert_eq!(expected.as_code(), code);
+    }
+    assert!(L2TxAttributeType::try_from(0).is_err());
+    assert!(L2TxAttributeType::try_from(10).is_err());
+
+    for (code, expected) in [
+      (0, MarketOutcome::None),
+      (1, MarketOutcome::No),
+      (2, MarketOutcome::Yes),
+    ] {
+      assert_eq!(MarketOutcome::try_from(code).unwrap(), expected);
+      assert_eq!(expected.as_code(), code);
+    }
+    assert!(MarketOutcome::try_from(-1).is_err());
+
+    for (code, expected) in [
+      (0, SettlementType::Discrete),
+      (1, SettlementType::Continuous),
+    ] {
+      assert_eq!(SettlementType::try_from(code).unwrap(), expected);
+      assert_eq!(expected.as_code(), code);
+    }
+    assert!(SettlementType::try_from(2).is_err());
+
+    for (code, expected) in [
+      (-1, RfqDirection::Hidden),
+      (0, RfqDirection::Sell),
+      (1, RfqDirection::Buy),
+    ] {
+      assert_eq!(RfqDirection::try_from(code).unwrap(), expected);
+      assert_eq!(expected.as_code(), code);
+    }
+    assert!(RfqDirection::try_from(2).is_err());
+
+    for (code, s, expected) in [
+      (0, "limit", OrderType::Limit),
+      (1, "market", OrderType::Market),
+      (2, "stop-loss", OrderType::StopLoss),
+      (3, "stop-loss-limit", OrderType::StopLossLimit),
+      (4, "take-profit", OrderType::TakeProfit),
+      (5, "take-profit-limit", OrderType::TakeProfitLimit),
+      (6, "twap", OrderType::Twap),
+      (7, "twap-sub", OrderType::TwapSub),
+      (8, "liquidation", OrderType::Liquidation),
+    ] {
+      assert_eq!(OrderType::from_tx_code(code).unwrap(), expected);
+      assert_eq!(expected.as_tx_code(), code);
+      assert_eq!(OrderType::from_str(s).unwrap(), expected);
+    }
+    assert!(OrderType::from_tx_code(9).is_err());
+    assert!(OrderType::from_str("unknown").is_err());
+
+    for (code, expected) in [
+      (0, TimeInForce::ImmediateOrCancel),
+      (1, TimeInForce::GoodTillTime),
+      (2, TimeInForce::PostOnly),
+    ] {
+      assert_eq!(TimeInForce::from_tx_code(code).unwrap(), expected);
+      assert_eq!(expected.as_tx_code(), Some(code));
+    }
     assert_eq!(TimeInForce::Unknown.as_tx_code(), None);
-    assert_eq!(
-      CandleResolution::from_str("15m").unwrap(),
-      CandleResolution::FifteenMinutes
-    );
-    assert_eq!(KeyType::try_from(1).unwrap(), KeyType::Ecdsa);
-    assert_eq!(MarginMode::try_from(0).unwrap(), MarginMode::Cross);
+    assert!(TimeInForce::from_tx_code(3).is_err());
+
+    for (s, expected) in [
+      ("1m", CandleResolution::OneMinute),
+      ("5m", CandleResolution::FiveMinutes),
+      ("15m", CandleResolution::FifteenMinutes),
+      ("30m", CandleResolution::ThirtyMinutes),
+      ("1h", CandleResolution::OneHour),
+      ("4h", CandleResolution::FourHours),
+      ("12h", CandleResolution::TwelveHours),
+      ("1d", CandleResolution::OneDay),
+      ("1w", CandleResolution::OneWeek),
+    ] {
+      assert_eq!(CandleResolution::from_str(s).unwrap(), expected);
+    }
+    assert!(CandleResolution::from_str("2h").is_err());
+
     assert!(ErrorCode::OK.is_ok());
     assert!(!ErrorCode::INVALID_NONCE.is_ok());
   }
