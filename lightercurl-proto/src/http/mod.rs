@@ -11,7 +11,8 @@ pub mod body;
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 pub mod codec;
-/// Typed Lighter Explorer API operations (`/blocks`, `/batches`, `/logs`, `/markets`, `/accounts`).
+/// Typed Lighter Explorer API operations (`/blocks`, `/batches`, `/logs`, `/markets`, `/accounts`,
+/// `/search`, `/stats/tx`, `/total`).
 pub mod explorer;
 /// Typed Lighter fee-credit lease operations (`/leaseOptions`, `/leases`, `/litLease`).
 pub mod fee_credits;
