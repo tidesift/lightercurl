@@ -18,7 +18,7 @@ use crate::{
       AccountAsset, AccountBinaryOptionsPosition, AccountPosition, Order, PositionFunding,
       PublicPoolInfo, PublicPoolShare,
     },
-    market::{Candle, MarkPriceCandle, Trade},
+    market::{AggregatedTrade, Candle, MarkPriceCandle, Trade},
     tx::EnrichedTx,
   },
 };
@@ -892,6 +892,30 @@ pub struct WsAccountAllTrades {
   daily_volume: Option<f64>,
 }
 
+/// Account aggregated trades snapshot or update (`subscribed/account_aggregated_trades` or
+/// `update/account_aggregated_trades`).
+///
+/// The initial `subscribed` message always carries an empty `trades` list. Each subsequent `update`
+/// carries cumulative totals per `(order_id, type, role)` subgroup.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct WsAccountAggregatedTrades {
+  /// The colon-delimited channel name (`"account_aggregated_trades:{account_id}"`).
+  #[view(get(const = false))]
+  channel: Utf8Bytes,
+  /// Cumulative order-grouped fill aggregates for the account.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
+  trades: Vec<AggregatedTrade>,
+}
+
 /// Account positions stream (`subscribed/account_all_positions` or `update/account_all_positions`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(get(const, attrs(inline)))]
@@ -1285,6 +1309,10 @@ pub enum WsMessage {
   SubscribedAccountAllTrades(Box<WsAccountAllTrades>),
   /// Account trades update (`"type": "update/account_all_trades"`).
   UpdateAccountAllTrades(Box<WsAccountAllTrades>),
+  /// Account aggregated trades snapshot (`"type": "subscribed/account_aggregated_trades"`).
+  SubscribedAccountAggregatedTrades(Box<WsAccountAggregatedTrades>),
+  /// Account aggregated trades update (`"type": "update/account_aggregated_trades"`).
+  UpdateAccountAggregatedTrades(Box<WsAccountAggregatedTrades>),
   /// Account positions snapshot (`"type": "subscribed/account_all_positions"`).
   SubscribedAccountAllPositions(Box<WsAccountAllPositions>),
   /// Account positions update (`"type": "update/account_all_positions"`).
@@ -1359,6 +1387,8 @@ impl WsMessage {
       Self::UpdateAccountOrders(_) => "update/account_orders",
       Self::SubscribedAccountAllTrades(_) => "subscribed/account_all_trades",
       Self::UpdateAccountAllTrades(_) => "update/account_all_trades",
+      Self::SubscribedAccountAggregatedTrades(_) => "subscribed/account_aggregated_trades",
+      Self::UpdateAccountAggregatedTrades(_) => "update/account_aggregated_trades",
       Self::SubscribedAccountAllPositions(_) => "subscribed/account_all_positions",
       Self::UpdateAccountAllPositions(_) => "update/account_all_positions",
       Self::SubscribedAccountAllAssets(_) => "subscribed/account_all_assets",
@@ -1463,6 +1493,10 @@ mod serde_impls {
     SubscribedAccountAllTrades(Box<WsAccountAllTrades>),
     #[serde(rename = "update/account_all_trades")]
     UpdateAccountAllTrades(Box<WsAccountAllTrades>),
+    #[serde(rename = "subscribed/account_aggregated_trades")]
+    SubscribedAccountAggregatedTrades(Box<WsAccountAggregatedTrades>),
+    #[serde(rename = "update/account_aggregated_trades")]
+    UpdateAccountAggregatedTrades(Box<WsAccountAggregatedTrades>),
     #[serde(rename = "subscribed/account_all_positions")]
     SubscribedAccountAllPositions(Box<WsAccountAllPositions>),
     #[serde(rename = "update/account_all_positions")]
@@ -1556,6 +1590,12 @@ mod serde_impls {
               TypedWsMessage::SubscribedAccountAllTrades(v.clone())
             }
             Self::UpdateAccountAllTrades(v) => TypedWsMessage::UpdateAccountAllTrades(v.clone()),
+            Self::SubscribedAccountAggregatedTrades(v) => {
+              TypedWsMessage::SubscribedAccountAggregatedTrades(v.clone())
+            }
+            Self::UpdateAccountAggregatedTrades(v) => {
+              TypedWsMessage::UpdateAccountAggregatedTrades(v.clone())
+            }
             Self::SubscribedAccountAllPositions(v) => {
               TypedWsMessage::SubscribedAccountAllPositions(v.clone())
             }
@@ -1633,6 +1673,12 @@ mod serde_impls {
           TypedWsMessage::UpdateAccountOrders(v) => Self::UpdateAccountOrders(v),
           TypedWsMessage::SubscribedAccountAllTrades(v) => Self::SubscribedAccountAllTrades(v),
           TypedWsMessage::UpdateAccountAllTrades(v) => Self::UpdateAccountAllTrades(v),
+          TypedWsMessage::SubscribedAccountAggregatedTrades(v) => {
+            Self::SubscribedAccountAggregatedTrades(v)
+          }
+          TypedWsMessage::UpdateAccountAggregatedTrades(v) => {
+            Self::UpdateAccountAggregatedTrades(v)
+          }
           TypedWsMessage::SubscribedAccountAllPositions(v) => {
             Self::SubscribedAccountAllPositions(v)
           }

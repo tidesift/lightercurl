@@ -1,0 +1,60 @@
+[
+  {
+    "type": "account",
+    "account_positions": {
+      "positions": {}
+    },
+    "account_logs": [
+      {
+        "tx_type": "L2MintShares",
+        "hash": "3e96af3b9056b78260ca6dfcbe8d93fa015c41e3e2e68d05dad85887902b8887514b8114756a5232",
+        "time": "2026-12-01T15:31:21.871Z",
+        "pubdata": {
+          "l2_mint_shares_pubdata": {
+            "account_index": "100",
+            "public_pool_index": 281474976710654,
+            "share_amount": "61220767",
+            "usdc_amount": "226236.743685"
+          }
+        },
+        "pubdata_type": "L2MintShares",
+        "status": "executed"
+      },
+      {
+        "tx_type": "L2Transfer",
+        "hash": "d71b5620f03acf32df55962ca4f066d09066049e0021df613a8101933706b17e56751137a6e4919a",
+        "time": "2026-12-01T15:21:00.137Z",
+        "pubdata": {
+          "l2_transfer_pubdata_v2": {
+            "from_account_index": "100",
+            "to_account_index": "731033",
+            "fee_account_index": "675395",
+            "asset_index": "USDC",
+            "from_route_type": "PERPS",
+            "to_route_type": "PERPS",
+            "amount": "19999.000000",
+            "usdc_fee": "1.000000"
+          }
+        },
+        "pubdata_type": "L2TransferV2",
+        "status": "executed"
+      }
+    ],
+    "account_assets": {
+      "assets": {
+        "2": {
+          "symbol": "LIT",
+          "asset_id": 2,
+          "balance": "23387.23999548",
+          "locked_balance": "0.00000000"
+        },
+        "3": {
+          "symbol": "USDC",
+          "asset_id": 3,
+          "balance": "0.005224",
+          "locked_balance": "0.000000"
+        }
+      }
+    }
+  }
+]

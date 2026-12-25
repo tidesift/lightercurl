@@ -3388,3 +3388,93 @@ impl fmt::Display for TxType {
     write!(f, "{}", self.as_code())
   }
 }
+
+/// Position direction string reported by Explorer `GET /accounts/{param}/positions` (`"short"` or
+/// `"long"`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum PositionSide {
+  /// Short position (`"short"`).
+  Short,
+  /// Long position (`"long"`).
+  Long,
+}
+
+impl FromStr for PositionSide {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "short" => Ok(Self::Short),
+      "long" => Ok(Self::Long),
+      _ => Err(ParseEnumError::new("PositionSide")),
+    }
+  }
+}
+
+/// Result category tag returned by Explorer `GET /search`.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum ExplorerSearchResultType {
+  /// Account match carrying assets, positions, and recent account logs (`"account"`).
+  Account,
+  /// Rollup block match (`"block"`).
+  Block,
+  /// Rollup batch match (`"batch"`).
+  Batch,
+  /// Single transaction log match (`"log"`).
+  Log,
+}
+
+impl FromStr for ExplorerSearchResultType {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "account" => Ok(Self::Account),
+      "block" => Ok(Self::Block),
+      "batch" => Ok(Self::Batch),
+      "log" => Ok(Self::Log),
+      _ => Err(ParseEnumError::new("ExplorerSearchResultType")),
+    }
+  }
+}
+
+/// Aggregation period accepted by Explorer `GET /stats/tx`.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(view = copy, as_str(attrs(inline)), display, is(attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum ExplorerStatsPeriod {
+  /// Hourly aggregation (`"1h"`).
+  #[default]
+  #[view(str = "1h")]
+  #[cfg_attr(feature = "serde", serde(rename = "1h"))]
+  OneHour,
+}
+
+impl FromStr for ExplorerStatsPeriod {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "1h" => Ok(Self::OneHour),
+      _ => Err(ParseEnumError::new("ExplorerStatsPeriod")),
+    }
+  }
+}
