@@ -470,10 +470,11 @@ def validate_sign_request(
         c_type = _require_int(child, "order_type")
         c_ro = _require_int(child, "reduce_only")
         c_ask = _require_int(child, "is_ask")
+        c_base = _require_int(child, "base_amount")
         c_exp = _require_int(child, "order_expiry")
-        if c_type not in (2, 3, 4, 5) or c_ro != 1 or c_ask == p_ask:
+        if c_type not in (2, 3, 4, 5) or c_ro != 1 or c_ask == p_ask or c_base != 0:
             raise GuardError(
-                "create_grouped_orders: child leg must be opposite-side reduce-only SL/TP"
+                "create_grouped_orders: child leg must be opposite-side reduce-only SL/TP with base_amount == 0"
             )
         _check_short_expiry(c_exp, now_ms, "create_grouped_orders[1]")
         return
@@ -787,18 +788,23 @@ async def _make_ci_signer(
 
 
 def _make_ephemeral_signer(
-    account_index: int, api_key_index: int = EPHEMERAL_API_KEY_INDEX
-) -> tuple[Any, str, bytes, str]:
-    """Create a local-only `SignerClient` backed by a fresh random key (zero network calls)."""
+    account_index: int,
+    api_key_index: int = EPHEMERAL_API_KEY_INDEX,
+    *,
+    schnorr: bool = False,
+) -> tuple[Any, str, bytes, str, str | None]:
+    """Create a local-only `SignerClient` backed by a fresh random key (zero network calls).
+
+    Returns `(client, eph_eth_priv_hex, eph_ecdsa_pub_sec1, eph_l1_addr, eph_schnorr_pub_hex)`.
+    """
     import lighter
     from lighter import signer_client as sc
 
-    eph_priv_hex, eph_pub_sec1, eph_l1_addr = _generate_ephemeral_secp256k1()
+    eph_eth_priv_hex, eph_pub_sec1, eph_l1_addr = _generate_ephemeral_secp256k1()
     client = object.__new__(lighter.SignerClient)
     client.url = TESTNET_URL
     client.chain_id = TESTNET_CHAIN_ID
     client.account_index = account_index
-    client.api_key_dict = {api_key_index: eph_priv_hex}
     client.api_client = None
     client.nonce_manager = None
     if hasattr(sc, "get_signer"):
@@ -809,8 +815,25 @@ def _make_ephemeral_signer(
         raise RuntimeError(
             "lighter.signer_client exposes neither get_signer nor initialize_signer"
         )
+
+    eph_schnorr_pub: str | None = None
+    if schnorr:
+        gen_schnorr = getattr(sc, "create_schnorr_api_key", None) or getattr(
+            lighter, "create_schnorr_api_key", None
+        )
+        if gen_schnorr is None:
+            raise RuntimeError("lighter-sdk does not expose create_schnorr_api_key")
+        s_priv, s_pub, s_err = gen_schnorr()
+        if s_err or not s_priv or not s_pub:
+            raise RuntimeError(f"create_schnorr_api_key failed: {s_err}")
+        l2_priv = s_priv[2:] if s_priv.lower().startswith("0x") else s_priv
+        eph_schnorr_pub = s_pub[2:] if s_pub.lower().startswith("0x") else s_pub
+        client.api_key_dict = {api_key_index: l2_priv}
+    else:
+        client.api_key_dict = {api_key_index: eph_eth_priv_hex}
+
     client.create_client(api_key_index)
-    return client, eph_priv_hex, eph_pub_sec1, eph_l1_addr
+    return client, eph_eth_priv_hex, eph_pub_sec1, eph_l1_addr, eph_schnorr_pub
 
 
 async def _close_signer(signer: Any) -> None:
@@ -834,6 +857,7 @@ def _sign_with_client(
     api_key_index: int,
     eph_priv_hex: str | None,
     eph_pub_sec1: bytes | None,
+    eph_schnorr_pub: str | None = None,
 ) -> tuple[int, str]:
     import lighter
     from lighter import signer_client as sc
@@ -920,30 +944,20 @@ def _sign_with_client(
             api_key_index=api_key_index,
         )
     elif op == "change_pub_key":
-        assert eph_priv_hex is not None
-        # 40-byte Schnorr public key (80 hex chars) triggers SignChangePubKey (tx_type = 8).
-        schnorr_pub = None
-        gen_schnorr = getattr(sc, "create_schnorr_api_key", None) or getattr(
-            lighter, "create_schnorr_api_key", None
-        )
-        if gen_schnorr is not None:
-            _k, pub_candidate, k_err = gen_schnorr()
-            if not k_err and pub_candidate:
-                schnorr_pub = pub_candidate
-        if not schnorr_pub:
-            schnorr_pub = secrets.token_hex(40)
+        assert eph_priv_hex is not None and eph_schnorr_pub is not None
+        # 40-byte Schnorr public key (`0x` + 80 hex chars) triggers SignChangePubKey (tx_type = 8).
         tx_type, tx_info, _h, err = signer.sign_change_api_key(
             eth_private_key=eph_priv_hex,
-            new_pubkey=schnorr_pub,
+            new_pubkey="0x" + eph_schnorr_pub,
             nonce=nonce,
             api_key_index=api_key_index,
         )
     elif op == "change_ecdsa_pub_key":
         assert eph_priv_hex is not None and eph_pub_sec1 is not None
-        # 33-byte compressed SEC1 pubkey (66 hex chars) triggers SignChangeECDSAPubKey (tx_type = 54).
+        # 33-byte compressed SEC1 pubkey (`0x` + 66 hex chars) triggers SignChangeECDSAPubKey (tx_type = 54).
         tx_type, tx_info, _h, err = signer.sign_change_api_key(
             eth_private_key=eph_priv_hex,
-            new_pubkey=eph_pub_sec1.hex(),
+            new_pubkey="0x" + eph_pub_sec1.hex(),
             nonce=nonce,
             api_key_index=api_key_index,
         )
@@ -1184,7 +1198,7 @@ async def cmd_auth_token() -> int:
 
 def cmd_ephemeral_auth_token() -> int:
     account_index = int(os.environ["LIGHTERCURL_TESTNET_ACCOUNT_INDEX"].strip())
-    signer, _eph_priv, eph_pub_sec1, eph_l1_addr = _make_ephemeral_signer(
+    signer, _eph_priv, eph_pub_sec1, eph_l1_addr, _schnorr = _make_ephemeral_signer(
         account_index, EPHEMERAL_API_KEY_INDEX
     )
     auth_token, auth_err = signer.create_auth_token_with_expiry(
@@ -1477,8 +1491,10 @@ async def cmd_sign(op: str, nonce: int, ephemeral: bool, params_json: str) -> in
     account_index = int(os.environ["LIGHTERCURL_TESTNET_ACCOUNT_INDEX"].strip())
     if ephemeral:
         # NEVER read LIGHTERCURL_TESTNET_API_PRIVATE_KEY when ephemeral=True.
-        signer, eph_priv, eph_pub, _eph_addr = _make_ephemeral_signer(
-            account_index, EPHEMERAL_API_KEY_INDEX
+        signer, eph_priv, eph_pub, _eph_addr, eph_schnorr_pub = _make_ephemeral_signer(
+            account_index,
+            EPHEMERAL_API_KEY_INDEX,
+            schnorr=(op == "change_pub_key"),
         )
         tx_type, tx_info = _sign_with_client(
             signer,
@@ -1489,6 +1505,7 @@ async def cmd_sign(op: str, nonce: int, ephemeral: bool, params_json: str) -> in
             EPHEMERAL_API_KEY_INDEX,
             eph_priv,
             eph_pub,
+            eph_schnorr_pub,
         )
     else:
         private_key, account_index, api_key_index, _sensitive = _load_ci_env()
@@ -1656,7 +1673,7 @@ class MintTestnetTxSelfTest(unittest.TestCase):
                 {
                     "market_index": 0,
                     "client_order_index": 0,
-                    "base_amount": 100,
+                    "base_amount": 0,
                     "price": 300_000,
                     "is_ask": 1,
                     "order_type": 5,

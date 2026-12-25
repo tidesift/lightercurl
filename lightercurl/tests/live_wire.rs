@@ -2973,14 +2973,15 @@ fn read_market_margin_settings(
   }
 }
 
-/// Verifies that a refused-on-purpose HTTP operation is rejected with a Lighter JSON API error
-/// code (never accepted with `code == 200`, never a transport error, HTML/WAF block, rate-limit
-/// error, or `strict-serde` decode failure).
+/// Verifies that a refused-on-purpose HTTP operation is rejected with the exact pinned Lighter
+/// JSON API error code (never accepted with `code == 200`, never a transport error, HTML/WAF
+/// block, or `strict-serde` decode failure).
 fn expect_http_refusal<T, E: std::fmt::Debug>(
   failures: &mut Vec<String>,
   label: &str,
   result: Result<T, HttpClientError<E>>,
   body_code: impl FnOnce(&T) -> ErrorCode,
+  expected: ErrorCode,
 ) {
   match result {
     Ok(resp) => {
@@ -2991,16 +2992,32 @@ fn expect_http_refusal<T, E: std::fmt::Debug>(
           label,
           "server unexpectedly accepted refused-on-purpose request (code=200)",
         );
+      } else if code != expected {
+        record_failure(
+          failures,
+          label,
+          format!(
+            "expected refusal code {}, got {}",
+            expected.get(),
+            code.get()
+          ),
+        );
       } else {
         eprintln!("REFUSED_HTTP_OK_ENVELOPE {label}: code={}", code.get());
       }
     }
     Err(err) => {
       if let Some(code) = api_error_code(&err) {
-        if code.is_ok() {
-          record_failure(failures, label, "API error unexpectedly reported code=200");
-        } else if code == ErrorCode::TOO_MANY_REQUEST {
-          record_failure(failures, label, "hit rate limit (23000) instead of refusal");
+        if code != expected {
+          record_failure(
+            failures,
+            label,
+            format!(
+              "expected refusal code {}, got {}",
+              expected.get(),
+              code.get()
+            ),
+          );
         } else {
           eprintln!("REFUSED_HTTP {label}: code={}", code.get());
         }
@@ -3016,28 +3033,30 @@ fn expect_http_refusal<T, E: std::fmt::Debug>(
 }
 
 /// Submits a refused-on-purpose signed L2 transaction and verifies refusal either synchronously
-/// (`DecodeError::Api` with non-200 code) or on settlement (`GetTx` status == `TxStatus::Failed`).
-/// Fails red if the server executes the transaction (`TxStatus::Executed`), and always re-queries
-/// `GetNextNonce` after the refusal rather than incrementing locally.
+/// (`DecodeError::Api` with a pinned `ErrorCode`) or on settlement (`GetTx` status ==
+/// `TxStatus::Failed`). Fails red if the server executes the transaction (`TxStatus::Executed`),
+/// and always re-queries `GetNextNonce` after the refusal rather than incrementing locally.
 fn submit_and_expect_tx_refusal(
   ctx: &TestnetCtx,
   failures: &mut Vec<String>,
   label: &str,
   signed: SignedTxOutput,
   ephemeral: bool,
+  expected_codes: &[ErrorCode],
 ) {
   let req = SendTx::from(SignedTx::new(signed.tx_type, signed.tx_info));
   match ctx.client.execute(&req) {
     Err(err) => {
       if let Some(code) = api_error_code(&err) {
-        if code.is_ok() {
+        if !expected_codes.contains(&code) {
           record_failure(
             failures,
             label,
-            "SendTx error unexpectedly reported code=200",
+            format!(
+              "expected refusal code in {expected_codes:?}, got {}",
+              code.get()
+            ),
           );
-        } else if code == ErrorCode::TOO_MANY_REQUEST {
-          record_failure(failures, label, "hit rate limit (23000) instead of refusal");
         } else {
           eprintln!(
             "REFUSED_L2_SYNC {label} (ephemeral={ephemeral}): code={}",
@@ -3055,10 +3074,21 @@ fn submit_and_expect_tx_refusal(
     Ok(resp) => {
       let body = resp.into_body();
       if !body.code().is_ok() {
-        eprintln!(
-          "REFUSED_L2_ENVELOPE {label} (ephemeral={ephemeral}): code={}",
-          body.code().get()
-        );
+        if !expected_codes.contains(&body.code()) {
+          record_failure(
+            failures,
+            label,
+            format!(
+              "expected refusal code in {expected_codes:?}, got {}",
+              body.code().get()
+            ),
+          );
+        } else {
+          eprintln!(
+            "REFUSED_L2_ENVELOPE {label} (ephemeral={ephemeral}): code={}",
+            body.code().get()
+          );
+        }
       } else {
         // HTTP 200 on SendTx is admission only; poll GetTx to verify on-chain failure.
         match poll_tx_settled(&ctx.client, body.tx_hash()) {
@@ -3560,7 +3590,7 @@ fn run_do_and_undo_l2_txs(ctx: &TestnetCtx, market: &LiveMarketChoice, failures:
       {
         "market_index": market.market_id.get(),
         "client_order_index": 0,
-        "base_amount": market.resting_base_scaled,
+        "base_amount": 0,
         "price": market.tp_limit_px,
         "is_ask": 1,
         "order_type": 5,
@@ -3719,6 +3749,7 @@ fn run_refused_http_ops(
     "GetFaucet (GET /api/v1/faucet, Address::ZERO)",
     ctx.client.execute(&GetFaucet::new(Address::ZERO)),
     |r| r.body().code(),
+    ErrorCode::new(23_201),
   );
   pace();
 
@@ -3731,6 +3762,7 @@ fn run_refused_http_ops(
       Decimal::ONE,
     )),
     |r| r.body().code(),
+    ErrorCode::INVALID_PARAM,
   );
   pace();
 
@@ -3747,6 +3779,7 @@ fn run_refused_http_ops(
       ephemeral.l1_signature.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::API_KEY_RESTRICTION_STALE,
   );
   pace();
 
@@ -3757,6 +3790,7 @@ fn run_refused_http_ops(
       .client
       .execute(&BuyVolumeQuota::claim(1, ZERO_L1_TX_HASH).with_auth(ephemeral.auth_token.clone())),
     |r| r.body().code(),
+    ErrorCode::BUY_VOLUME_QUOTA_DISABLED,
   );
   pace();
 
@@ -3769,6 +3803,7 @@ fn run_refused_http_ops(
       ephemeral.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 
@@ -3782,6 +3817,7 @@ fn run_refused_http_ops(
       ephemeral.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 
@@ -3793,6 +3829,7 @@ fn run_refused_http_ops(
       ephemeral.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 
@@ -3805,6 +3842,7 @@ fn run_refused_http_ops(
       ephemeral.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 
@@ -3817,6 +3855,7 @@ fn run_refused_http_ops(
       ephemeral.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 
@@ -3829,6 +3868,7 @@ fn run_refused_http_ops(
       ephemeral.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 
@@ -3841,6 +3881,7 @@ fn run_refused_http_ops(
       ephemeral.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 
@@ -3856,6 +3897,7 @@ fn run_refused_http_ops(
       .expect("valid api key index"),
     ),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 
@@ -3868,6 +3910,7 @@ fn run_refused_http_ops(
       ephemeral.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 
@@ -3884,6 +3927,7 @@ fn run_refused_http_ops(
       .with_auth(ephemeral.auth_token.clone()),
     ),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 
@@ -3895,6 +3939,7 @@ fn run_refused_http_ops(
         .with_auth(ctx.auth_token.clone()),
     ),
     |r| r.body().code(),
+    ErrorCode::NOT_FOUND,
   );
   pace();
 
@@ -3912,6 +3957,7 @@ fn run_refused_http_ops(
       .with_auth(ctx.auth_token.clone()),
     ),
     |r| r.body().code(),
+    ErrorCode::new(23_102),
   );
   pace();
 
@@ -3925,6 +3971,7 @@ fn run_refused_http_ops(
       ephemeral.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 
@@ -3937,6 +3984,7 @@ fn run_refused_http_ops(
       ctx.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::RFQ_NOT_WHITELISTED,
   );
   pace();
 
@@ -3949,6 +3997,7 @@ fn run_refused_http_ops(
       ctx.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::RFQ_NOT_FOUND,
   );
   pace();
 
@@ -3965,6 +4014,7 @@ fn run_refused_http_ops(
       ephemeral.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 
@@ -3978,6 +4028,7 @@ fn run_refused_http_ops(
       ephemeral.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 
@@ -3991,6 +4042,7 @@ fn run_refused_http_ops(
       ctx.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::GUILD_NOT_MEMBER,
   );
   pace();
 
@@ -4004,6 +4056,7 @@ fn run_refused_http_ops(
       ephemeral.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 
@@ -4016,6 +4069,7 @@ fn run_refused_http_ops(
       ephemeral.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 
@@ -4027,6 +4081,7 @@ fn run_refused_http_ops(
       ephemeral.auth_token.clone(),
     )),
     |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
   );
   pace();
 }
@@ -4063,7 +4118,7 @@ fn run_refused_l2_txs(ctx: &TestnetCtx, failures: &mut Vec<String>) -> String {
   let mut ephemeral_transfer_tx_info = String::from("{}");
 
   macro_rules! run_refused_tx {
-    ($op:literal, $tx_type:expr, $ty:ty, $ephemeral:expr, $params:expr) => {{
+    ($op:literal, $tx_type:expr, $ty:ty, $ephemeral:expr, $params:expr, $expected:expr) => {{
       let mut captured = None;
       match sign_refused_tx(ctx, $op, $ephemeral, &$params) {
         Err(err) => record_failure(failures, concat!($op, " (sign)"), err),
@@ -4082,7 +4137,7 @@ fn run_refused_l2_txs(ctx: &TestnetCtx, failures: &mut Vec<String>) -> String {
             );
           }
           captured = Some(signed.tx_info.clone());
-          submit_and_expect_tx_refusal(ctx, failures, $op, signed, $ephemeral);
+          submit_and_expect_tx_refusal(ctx, failures, $op, signed, $ephemeral, $expected);
         }
       }
       pace();
@@ -4095,109 +4150,148 @@ fn run_refused_l2_txs(ctx: &TestnetCtx, failures: &mut Vec<String>) -> String {
     TxType::L2ChangePubKey,
     ChangePubKeyTxInfo,
     true,
-    empty
+    empty,
+    &[
+      ErrorCode::FAIL_TO_L1_SIGNATURE,
+      ErrorCode::INVALID_SIGNATURE,
+      ErrorCode::API_KEY_NOT_FOUND,
+      ErrorCode::INVALID_PUBLIC_KEY,
+    ]
   );
   let _ = run_refused_tx!(
     "change_ecdsa_pub_key",
     TxType::L2ChangeEcdsaPubKey,
     ChangeEcdsaPubKeyTxInfo,
     true,
-    empty
+    empty,
+    &[
+      ErrorCode::FAIL_TO_L1_SIGNATURE,
+      ErrorCode::INVALID_SIGNATURE,
+      ErrorCode::API_KEY_NOT_FOUND,
+      ErrorCode::INVALID_PUBLIC_KEY,
+    ]
   );
   let _ = run_refused_tx!(
     "create_sub_account",
     TxType::L2CreateSubAccount,
     CreateSubAccountTxInfo,
     true,
-    empty
+    empty,
+    &[ErrorCode::API_KEY_NOT_FOUND]
   );
   let _ = run_refused_tx!(
     "create_public_pool",
     TxType::L2CreatePublicPool,
     CreatePublicPoolTxInfo,
     true,
-    empty
+    empty,
+    &[ErrorCode::API_KEY_NOT_FOUND]
   );
   let _ = run_refused_tx!(
     "update_public_pool",
     TxType::L2UpdatePublicPool,
     UpdatePublicPoolTxInfo,
     false,
-    pool_params
+    pool_params,
+    &[ErrorCode::ACCOUNT_NOT_FOUND]
   );
-  if let Some(info) = run_refused_tx!("transfer", TxType::L2Transfer, TransferTxInfo, true, empty) {
+  if let Some(info) = run_refused_tx!(
+    "transfer",
+    TxType::L2Transfer,
+    TransferTxInfo,
+    true,
+    empty,
+    &[ErrorCode::ACCOUNT_NOT_FOUND]
+  ) {
     ephemeral_transfer_tx_info = info;
   }
-  let _ = run_refused_tx!("withdraw", TxType::L2Withdraw, WithdrawTxInfo, true, empty);
+  let _ = run_refused_tx!(
+    "withdraw",
+    TxType::L2Withdraw,
+    WithdrawTxInfo,
+    true,
+    empty,
+    &[ErrorCode::API_KEY_NOT_FOUND]
+  );
   let _ = run_refused_tx!(
     "mint_shares",
     TxType::L2MintShares,
     MintSharesTxInfo,
     true,
-    pool_params
+    pool_params,
+    &[ErrorCode::API_KEY_NOT_FOUND]
   );
   let _ = run_refused_tx!(
     "burn_shares",
     TxType::L2BurnShares,
     BurnSharesTxInfo,
     false,
-    pool_params
+    pool_params,
+    &[ErrorCode::ACCOUNT_NOT_FOUND]
   );
   let _ = run_refused_tx!(
     "stake_assets",
     TxType::L2StakeAssets,
     StakeAssetsTxInfo,
     true,
-    pool_params
+    pool_params,
+    &[ErrorCode::ACCOUNT_NOT_FOUND]
   );
   let _ = run_refused_tx!(
     "unstake_assets",
     TxType::L2UnstakeAssets,
     UnstakeAssetsTxInfo,
     false,
-    pool_params
+    pool_params,
+    &[ErrorCode::ACCOUNT_NOT_FOUND]
   );
   let _ = run_refused_tx!(
     "update_account_config",
     TxType::L2UpdateAccountConfig,
     UpdateAccountConfigTxInfo,
     true,
-    empty
+    empty,
+    &[ErrorCode::API_KEY_NOT_FOUND]
   );
   let _ = run_refused_tx!(
     "update_account_asset_config",
     TxType::L2UpdateAccountAssetConfig,
     UpdateAccountAssetConfigTxInfo,
     true,
-    empty
+    empty,
+    &[ErrorCode::API_KEY_NOT_FOUND]
   );
   let _ = run_refused_tx!(
     "approve_integrator",
     TxType::L2ApproveIntegrator,
     ApproveIntegratorTxInfo,
     true,
-    empty
+    empty,
+    &[ErrorCode::ACCOUNT_NOT_FOUND]
   );
   let _ = run_refused_tx!(
     "bo_create_market",
     TxType::BinaryOptionsOperatorCreateMarket,
     BinaryOptionsOperatorCreateMarketTxInfo,
     true,
-    empty
+    empty,
+    &[ErrorCode::INVALID_ASSET_INDEX]
   );
   let _ = run_refused_tx!(
     "bo_settle_market",
     TxType::BinaryOptionsOperatorSettleMarket,
     BinaryOptionsOperatorSettleMarketTxInfo,
     true,
-    empty
+    empty,
+    &[ErrorCode::INTERNAL]
   );
   let _ = run_refused_tx!(
     "bo_update_market",
     TxType::BinaryOptionsOperatorUpdateMarket,
     BinaryOptionsOperatorUpdateMarketTxInfo,
     true,
-    empty
+    empty,
+    &[ErrorCode::INVALID_TIMESTAMPS]
   );
 
   ephemeral_transfer_tx_info
