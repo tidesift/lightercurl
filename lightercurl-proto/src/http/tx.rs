@@ -8,12 +8,12 @@ use alloy_primitives::Address;
 use lightercurl_types::ids::MAX_BATCH_TX_COUNT;
 #[cfg(feature = "serde")]
 use lightercurl_types::rest::tx::{
-  AccountTxs, BridgeSupportedNetworks, DepositHistory, EnrichedTx, RespFastWithdraw,
-  RespGetFastBridgeInfo, RespGetFastWithdrawalInfo, RespSendTx, RespSendTxBatch, TransferHistory,
-  WithdrawHistory,
+  AccountTxs, BridgeSupportedNetworks, CreateIntentAddressResp, Deposit, DepositHistory,
+  EnrichedTx, RespFastWithdraw, RespGetFastBridgeInfo, RespGetFastWithdrawalInfo, RespSendTx,
+  RespSendTxBatch, TransferHistory, WithdrawHistory,
 };
 use lightercurl_types::{
-  Utf8Bytes,
+  Decimal, Utf8Bytes,
   enums::TxType,
   ids::AccountIndex,
   rest::tx::{ReqSendTx, ReqSendTxBatch},
@@ -684,5 +684,108 @@ impl HttpOperation for FastWithdraw {
       RespFastWithdraw::code,
       RespFastWithdraw::message,
     )
+  }
+}
+
+/// `POST /api/v1/createIntentAddress` — Creates a CCTP bridge deposit intent address on a
+/// supported source chain.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(const, attrs(inline)))]
+pub struct CreateIntentAddress {
+  /// Source-chain decimal chain ID string (as listed by `GET /api/v1/deposit/networks`).
+  #[view(new(into), get(const = false))]
+  chain_id: Utf8Bytes,
+  /// Sender wallet Ethereum / EVM address on the source chain.
+  #[view(get(by = copy))]
+  from_addr: Address,
+  /// Deposit amount.
+  amount: Decimal,
+  /// Optional flag marking deposits originating from an external wallet address.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  is_external_deposit: Option<bool>,
+}
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for CreateIntentAddress {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Post;
+  const WEIGHT: u32 = 3_000;
+  type Output = CreateIntentAddressResp;
+
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    if self.chain_id.is_empty() {
+      return Err(EncodeError::InvalidInput("chain_id must not be empty"));
+    }
+    if !self.amount.is_positive() {
+      return Err(EncodeError::InvalidInput(
+        "amount must be greater than zero",
+      ));
+    }
+    let mut form = FormBuilder::new();
+    form.push_str("chain_id", self.chain_id.as_str());
+    let from_addr = std::format!("{:#x}", self.from_addr);
+    form.push_str("from_addr", from_addr.as_str());
+    form.push_display("amount", self.amount);
+    if let Some(ext) = self.is_external_deposit {
+      form.push_bool("is_external_deposit", ext);
+    }
+    Ok(EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/createIntentAddress",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
+    ))
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_enveloped_response(
+      status,
+      body,
+      CreateIntentAddressResp::code,
+      CreateIntentAddressResp::message,
+    )
+  }
+}
+
+/// `GET /api/v1/deposit/latest` — Fetches the latest CCTP bridge deposit record and stage for an
+/// L1 address.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
+pub struct GetLatestDeposit {
+  /// Target Ethereum L1 wallet address.
+  #[view(get(by = copy))]
+  l1_address: Address,
+}
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for GetLatestDeposit {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Get;
+  const WEIGHT: u32 = 100;
+  type Output = Deposit;
+
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    let mut qb = QueryBuilder::new("/api/v1/deposit/latest");
+    let hex = std::format!("{:#x}", self.l1_address);
+    qb.push_str("l1_address", hex.as_str());
+    Ok(EncodedRequest::get(
+      Self::ENDPOINT,
+      qb.finish(),
+      self.weight(),
+    ))
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_enveloped_response(status, body, Deposit::code, Deposit::message)
   }
 }
