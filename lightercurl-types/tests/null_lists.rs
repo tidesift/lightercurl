@@ -527,7 +527,7 @@ fn all_fixtures_accept_null_for_every_list_and_map() {
     ("ws_update_order_book.json", WsMessage),
   );
 
-  assert_eq!(stats.fixtures, 134);
+  assert_eq!(stats.fixtures, 137);
   assert!(
     stats.arrays >= 145,
     "expected at least 145 substituted arrays, got {}",
