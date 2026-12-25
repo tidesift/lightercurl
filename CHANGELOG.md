@@ -9,6 +9,21 @@ request.
 
 ## Unreleased
 
+### Added
+
+- Add `min_weight` (default `0`, `#[serde(default)]`, `with_min_weight`) to `RateLimitConfig` so `RateLimitBudget::try_acquire` charges `max(weight, min_weight)` for non-zero weights while keeping weight `0` free.
+- Add `RateLimitConfig` and `RateLimitBudget` constructors and weight-limit constants for Lighter Builder (`240,000`), Lighter on Robinhood Chain Builder (`150,000`), and Lighter on Robinhood Chain Plus (`120,000`) accounts.
+- Add provided method `HttpOperation::weight_on(&self, venue: Venue) -> u32` (defaulting to `self.weight()`) and override it for operations whose published weights differ on Lighter on Robinhood Chain (`GetAccount`, `GetTrades`, `GetExplorerBlock`, `GetExplorerAccountLogs`).
+
+### Changed
+
+- **Breaking:** Update `RateLimitConfig::standard_default()` to `24,000` weight per `60,000` ms with `min_weight = 400` (matching Lighter's 60 requests/min or `24,000 / weight` Standard rule) and remove `DEFAULT_STANDARD_WEIGHT_LIMIT`.
+- **Breaking:** Update every `HttpOperation::WEIGHT` to match Lighter's published REST and Explorer weights (with `GetStatus` (`/`) and `GetContractAddress` (`/info`) using the default REST weight of `300`), set `SendTx` and `SendTxBatch` to weight `6` (a batch counts as one request), and remove `SendTxBatch::tx_count` and `SendTxBatch::with_tx_count`.
+
+### Fixed
+
+- Accept JSON `null` (as well as `{}` and an omitted key) as empty for `L2TxAttributes` and `Sig` on signed L2 transaction bodies (`CreateOrderTxInfo`, `CancelOrderTxInfo`, `CancelAllOrdersTxInfo`, `ModifyOrderTxInfo`, `CreateGroupedOrdersTxInfo`, `UpdateLeverageTxInfo`, `UpdateMarginTxInfo`) under both `serde` and `strict-serde`, without changing serialized output or `EnrichedTx::info`.
+
 ## 0.0.3 (2026-12-19)
 
 ### Added
