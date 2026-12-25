@@ -5,7 +5,11 @@ use alloy_primitives::Address;
 use serde::{Deserialize, Serialize};
 use vitrina::View;
 
-use crate::{Utf8Bytes, enums::ErrorCode, ids::AccountIndex};
+use crate::{
+  Utf8Bytes,
+  enums::ErrorCode,
+  ids::{AccountIndex, BlockHeight},
+};
 
 /// Common status envelope returned by write endpoints (`code` + optional `message`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
@@ -47,6 +51,25 @@ pub struct ContractAddress {
   /// The Ethereum L1 `ZkLighter` contract address.
   #[view(get(by = copy))]
   contract_address: Address,
+}
+
+/// Current rollup block height returned by `GET /api/v1/currentHeight`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct CurrentHeight {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// The current L2 rollup block height.
+  height: BlockHeight,
 }
 
 /// Protocol-wide account indices, pool cooldowns, and integrator fee caps (`GET /api/v1/systemConfig`).

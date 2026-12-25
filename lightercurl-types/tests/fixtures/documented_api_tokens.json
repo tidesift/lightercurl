@@ -1,0 +1,24 @@
+{
+  "code": 200,
+  "api_tokens": [
+    {
+      "token_id": 1,
+      "name": "dashboard",
+      "account_index": 42,
+      "expiry": 1800000000,
+      "sub_account_access": false,
+      "revoked": false,
+      "scopes": "read.*"
+    },
+    {
+      "token_id": 2,
+      "api_token": "ro:42:all:1800000000:0000000000000000",
+      "name": "audit-reader",
+      "account_index": 42,
+      "expiry": 1800000000,
+      "sub_account_access": true,
+      "revoked": false,
+      "scopes": "read.*"
+    }
+  ]
+}

@@ -112,7 +112,7 @@ pub struct RespSendTxBatch {
   remaining_send_tx: Option<i64>,
 }
 
-/// Transaction hash wrapper returned by endpoints such as `POST /api/v1/fastwithdraw`.
+/// Transaction hash response envelope (`code`, optional `message`, and `tx_hash`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -130,6 +130,32 @@ pub struct TxHash {
   /// The transaction hash.
   #[view(get(const = false))]
   tx_hash: Utf8Bytes,
+}
+
+/// Fast-withdrawal submission response returned by `POST /api/v1/fastwithdraw`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct RespFastWithdraw {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// The L2 transaction hash.
+  #[view(get(const = false))]
+  tx_hash: Utf8Bytes,
+  /// The predicted execution timestamp in Unix milliseconds, if reported.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  predicted_execution_time_ms: Option<i64>,
 }
 
 /// Executed or pending L2 transaction record (`GET /api/v1/tx`, `GET /api/v1/txFromL1TxHash`,
@@ -194,6 +220,25 @@ pub struct EnrichedTx {
   /// The L1 verification timestamp (`0` if unverified).
   #[cfg_attr(feature = "serde", serde(default))]
   verified_at: Option<i64>,
+}
+
+/// Account transaction list returned by `GET /api/v1/accountTxs`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct AccountTxs {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// Account transactions in ascending sequence order.
+  txs: Vec<EnrichedTx>,
 }
 
 /// Optional key-value attribute map attached to signed L2 transactions (`L2TxAttributes`).

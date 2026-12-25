@@ -1,0 +1,11 @@
+{
+  "code": 200,
+  "token_id": 3,
+  "api_token": "ro:42:single:1800000000:0000000000000000",
+  "name": "bot-reader",
+  "account_index": 42,
+  "expiry": 1800000000,
+  "sub_account_access": false,
+  "revoked": false,
+  "scopes": "read.*"
+}
