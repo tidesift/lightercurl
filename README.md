@@ -30,7 +30,7 @@ Sans-I/O architecture:
 
 ## Status
 
-**Pre-release (`0.0.3`).** Layer 0 wire data models (`lightercurl-types`), Layer 1A Sans-I/O protocol core (`lightercurl-proto`), and Layer 2 HTTP/WebSocket transport clients (`lightercurl`) are available; pure-Rust signing and CLI are under active development.
+**Pre-release (`0.0.4`).** Layer 0 wire data models (`lightercurl-types`), Layer 1A Sans-I/O protocol core (`lightercurl-proto`), and Layer 2 HTTP/WebSocket transport clients (`lightercurl`) are available; pure-Rust signing and CLI are under active development.
 
 ## Quick example
 
