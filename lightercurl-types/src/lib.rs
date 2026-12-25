@@ -46,14 +46,15 @@ mod tests {
       CancelAllTimeInForce, CandleResolution, DisplayNameSource, ErrorCode, EventKind, EventSortBy,
       ExchangeMetricFilter, ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod,
       ExplorerSearchResultType, ExplorerStatsPeriod, ExportRecordType, ExportSideFilter,
-      ExportTradeTypeFilter, GroupingType, GuildDuelListStatus, GuildDuelMetric,
+      ExportTradeTypeFilter, FeeTierFilter, GroupingType, GuildDuelListStatus, GuildDuelMetric,
       GuildDuelOfferStatus, GuildDuelPayoutKind, GuildDuelPayoutStatus, GuildDuelStatus, KeyType,
       L2TxAttributeType, LeaderboardTimeWindow, LeaseStatus, MarginMode, MarginUpdateDirection,
       MarketFilterKind, MarketOutcome, MyGuildDuelsStatus, NotificationKind, OrderFillType,
       OrderType, PartnerStatsPeriod, PnlLeaderboardSortBy, PointsLeaderboardType, PositionSide,
       PositionSign, RfqDirection, RfqStatus, RfqUpdateStatus, SelfTradeBehavior, SelfTradeEquality,
       SettlementType, TimeInForce, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole,
-      TradeRoleFilter, TxStatus, TxType, UpDownCandleResolution, VolumeQuotaPurchaseStatus,
+      TradeRoleFilter, TransferHistoryType, TxStatus, TxType, UpDownCandleResolution,
+      VolumeQuotaPurchaseStatus,
     },
     ids::{
       AccountIndex, ApiKeyIndex, AssetId, ChainId, MAX_ACCOUNT_INDEX, MAX_API_KEY_INDEX,
@@ -732,6 +733,46 @@ mod tests {
     assert_eq!(ExplorerStatsPeriod::default(), ExplorerStatsPeriod::OneHour);
     assert_eq!(ExplorerStatsPeriod::OneHour.as_str(), "1h");
     assert!(ExplorerStatsPeriod::from_str("1d").is_err());
+
+    for (s, expected) in [
+      ("all", FeeTierFilter::All),
+      ("bo", FeeTierFilter::Bo),
+      ("perps", FeeTierFilter::Perps),
+      ("spot", FeeTierFilter::Spot),
+    ] {
+      assert_eq!(FeeTierFilter::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert_eq!(FeeTierFilter::default(), FeeTierFilter::All);
+    assert!(FeeTierFilter::from_str("perp").is_err());
+
+    for (s, expected) in [
+      ("all", TransferHistoryType::All),
+      ("L2Transfer", TransferHistoryType::L2Transfer),
+      ("L2MintShares", TransferHistoryType::L2MintShares),
+      ("L2BurnShares", TransferHistoryType::L2BurnShares),
+      ("L2StakeAssets", TransferHistoryType::L2StakeAssets),
+      ("L2UnstakeAssets", TransferHistoryType::L2UnstakeAssets),
+      (
+        "L2CreatePublicPool",
+        TransferHistoryType::L2CreatePublicPool,
+      ),
+      (
+        "L2CreateStakingPool",
+        TransferHistoryType::L2CreateStakingPool,
+      ),
+      ("L1BurnShares", TransferHistoryType::L1BurnShares),
+      ("L1UnstakeAssets", TransferHistoryType::L1UnstakeAssets),
+      (
+        "ReferralProgramPayout",
+        TransferHistoryType::ReferralProgramPayout,
+      ),
+    ] {
+      assert_eq!(TransferHistoryType::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert_eq!(TransferHistoryType::default(), TransferHistoryType::All);
+    assert!(TransferHistoryType::from_str("L2Deposit").is_err());
 
     assert!(ErrorCode::OK.is_ok());
     assert!(!ErrorCode::INVALID_NONCE.is_ok());
