@@ -660,6 +660,7 @@ fn subscribed_response_channel(msg: &WsMessage) -> Option<&str> {
     WsMessage::SubscribedAccountAllOrders(v) => Some(v.channel()),
     WsMessage::SubscribedAccountOrders(v) => Some(v.channel()),
     WsMessage::SubscribedAccountAllTrades(v) => Some(v.channel()),
+    WsMessage::SubscribedAccountAggregatedTrades(v) => Some(v.channel()),
     WsMessage::SubscribedAccountAllPositions(v) => Some(v.channel()),
     WsMessage::SubscribedAccountAllAssets(v) => Some(v.channel()),
     WsMessage::SubscribedAccountSpotAvgEntryPrices(v) => Some(v.channel()),

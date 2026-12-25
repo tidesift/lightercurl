@@ -589,12 +589,13 @@ mod serde_proto_tests {
     enums::{
       BridgeDepositStatus, BridgeDepositStep, CandleResolution, ErrorCode, EventKind, EventSortBy,
       ExchangeMetricFilter, ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod,
-      ExportRecordType, ExportSideFilter, ExportTradeTypeFilter, GuildDuelListStatus,
-      GuildDuelMetric, GuildDuelStatus, LeaderboardTimeWindow, LeaseStatus, MarketFilterKind,
-      MarketKind, MyGuildDuelsStatus, NotificationKind, OrderFillType, PartnerStatsPeriod,
-      PnlLeaderboardSortBy, PointsLeaderboardType, RfqDirection, RfqResponseStatus, RfqStatus,
-      RfqUpdateStatus, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole,
-      TradeRoleFilter, TradeType, TxType, UpDownCandleResolution, VolumeQuotaPurchaseStatus,
+      ExplorerSearchResultType, ExplorerStatsPeriod, ExportRecordType, ExportSideFilter,
+      ExportTradeTypeFilter, GuildDuelListStatus, GuildDuelMetric, GuildDuelStatus,
+      LeaderboardTimeWindow, LeaseStatus, MarketFilterKind, MarketKind, MyGuildDuelsStatus,
+      NotificationKind, OrderFillType, PartnerStatsPeriod, PnlLeaderboardSortBy,
+      PointsLeaderboardType, RfqDirection, RfqResponseStatus, RfqStatus, RfqUpdateStatus,
+      TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole, TradeRoleFilter, TradeType,
+      TxType, UpDownCandleResolution, VolumeQuotaPurchaseStatus,
     },
     ids::{AccountIndex, ApiKeyIndex, AssetId, BatchNumber, BlockHeight, MarketId, Nonce},
     rest::{rfq::RfqMetadata, tx::ReqSendTx},
@@ -624,8 +625,10 @@ mod serde_proto_tests {
       decode_enveloped_response, decode_explorer_response, decode_json, decode_lighter_response,
       encode_json,
       explorer::{
-        GetExplorerAccountLogs, GetExplorerBatch, GetExplorerBatches, GetExplorerBlock,
-        GetExplorerBlocks, GetExplorerLog, GetExplorerMarkets, GetExplorerTotal,
+        GetExplorerAccountAssets, GetExplorerAccountLogs, GetExplorerAccountPositions,
+        GetExplorerBatch, GetExplorerBatches, GetExplorerBlock, GetExplorerBlocks, GetExplorerLog,
+        GetExplorerMarketLogs, GetExplorerMarkets, GetExplorerTotal, GetExplorerTxStats,
+        SearchExplorer,
       },
       fee_credits::{GetLeaseOptions, GetLeases, LitLease},
       guilds::{
@@ -1874,6 +1877,94 @@ mod serde_proto_tests {
         .unwrap()
         .is_empty()
     );
+
+    assert!(GetExplorerAccountAssets::new("").encode_request().is_err());
+    let e_acc_assets = GetExplorerAccountAssets::new("0x1/2");
+    assert_eq!(
+      e_acc_assets.encode_request().unwrap().path_and_query(),
+      "/accounts/0x1%2F2/assets"
+    );
+    assert!(
+      e_acc_assets
+        .decode_response(200, br#"{"assets":{}}"#)
+        .unwrap()
+        .assets()
+        .is_empty()
+    );
+    assert!(
+      e_acc_assets
+        .decode_response(200, br#"{"assets":null}"#)
+        .unwrap()
+        .assets()
+        .is_empty()
+    );
+
+    assert!(
+      GetExplorerAccountPositions::new("")
+        .encode_request()
+        .is_err()
+    );
+    let e_acc_pos = GetExplorerAccountPositions::new("702389");
+    assert_eq!(
+      e_acc_pos.encode_request().unwrap().path_and_query(),
+      "/accounts/702389/positions"
+    );
+    assert!(
+      e_acc_pos
+        .decode_response(200, br#"{"positions":{}}"#)
+        .unwrap()
+        .positions()
+        .is_empty()
+    );
+    assert!(
+      e_acc_pos
+        .decode_response(200, br#"{"positions":null}"#)
+        .unwrap()
+        .positions()
+        .is_empty()
+    );
+
+    assert!(GetExplorerMarketLogs::new("").encode_request().is_err());
+    let e_mkt_logs = GetExplorerMarketLogs::new("eth-usdc")
+      .with_limit(25)
+      .with_offset(5);
+    assert_eq!(
+      e_mkt_logs.encode_request().unwrap().path_and_query(),
+      "/markets/eth-usdc/logs?limit=25&offset=5"
+    );
+    assert!(
+      e_mkt_logs
+        .decode_response(200, br#"[]"#)
+        .unwrap()
+        .is_empty()
+    );
+
+    assert!(SearchExplorer::new("").encode_request().is_err());
+    let e_search = SearchExplorer::new("440558152");
+    assert_eq!(
+      e_search.encode_request().unwrap().path_and_query(),
+      "/search?q=440558152"
+    );
+    let s_res = e_search
+      .decode_response(200, br#"[{"type":"account"}]"#)
+      .unwrap();
+    assert_eq!(s_res.len(), 1);
+    assert_eq!(s_res[0].result_type(), ExplorerSearchResultType::Account);
+
+    let e_stats = GetExplorerTxStats::new(ExplorerStatsPeriod::OneHour);
+    assert_eq!(e_stats, GetExplorerTxStats::default());
+    assert_eq!(
+      e_stats.encode_request().unwrap().path_and_query(),
+      "/stats/tx?aggregation_period=1h"
+    );
+    let stats = e_stats
+      .decode_response(
+        200,
+        br#"{"data":{"chart":{"types":["timestamp","count"],"data":[[1700000000,42]]}}}"#,
+      )
+      .unwrap();
+    assert_eq!(stats.data().chart().data().len(), 1);
+    assert_eq!(stats.data().chart().data()[0], [1_700_000_000, 42]);
   }
 
   #[test]
@@ -2216,6 +2307,11 @@ mod serde_proto_tests {
         r#"{"type":"subscribed/account_all_trades","channel":"account_all_trades:42"}"#,
       ),
       (
+        Subscription::AccountAggregatedTrades(acc),
+        None,
+        r#"{"type":"subscribed/account_aggregated_trades","channel":"account_aggregated_trades:42","trades":[]}"#,
+      ),
+      (
         Subscription::AccountAllPositions(acc),
         None,
         r#"{"type":"subscribed/account_all_positions","channel":"account_all_positions:42"}"#,
@@ -2550,7 +2646,7 @@ mod serde_proto_tests {
     assert_weights(&RequestJoinGuild::new(acc, 1, "tok"), 300, 300);
     assert_weights(&LeaveGuild::new(acc, "tok"), 300, 300);
 
-    // Explorer operations (8)
+    // Explorer operations (13)
     assert_weights(&GetExplorerBlocks::default(), 1, 1);
     assert_weights(&GetExplorerBlock::new(BlockHeight::new(1)), 5, 1);
     assert_weights(&GetExplorerBatches::default(), 1, 1);
@@ -2559,6 +2655,11 @@ mod serde_proto_tests {
     assert_weights(&GetExplorerTotal, 1, 1);
     assert_weights(&GetExplorerLog::new("0xab"), 1, 1);
     assert_weights(&GetExplorerAccountLogs::new("42"), 4, 2);
+    assert_weights(&GetExplorerAccountAssets::new("42"), 1, 1);
+    assert_weights(&GetExplorerAccountPositions::new("42"), 2, 2);
+    assert_weights(&GetExplorerMarketLogs::new("ETH"), 1, 1);
+    assert_weights(&SearchExplorer::new("42"), 3, 3);
+    assert_weights(&GetExplorerTxStats::default(), 1, 1);
   }
 
   #[test]
