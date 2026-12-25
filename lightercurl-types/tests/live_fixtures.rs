@@ -2114,9 +2114,20 @@ fn pr6_trading_account_and_money_models() {
     mo_get.api_key_indexes(),
     &[ApiKeyIndex::new(4), ApiKeyIndex::new(5)]
   );
+  assert_eq!(mo_get.next_change_at(), None);
   assert_eq!(
     decode::<RespGetMakerOnlyApiKeys>(&serde_json::to_string(&mo_get).unwrap()),
     mo_get
+  );
+
+  let mo_get_live: RespGetMakerOnlyApiKeys =
+    decode(r#"{"code":200,"api_key_indexes":[],"next_change_at":0}"#);
+  assert_eq!(mo_get_live.code(), ErrorCode::OK);
+  assert!(mo_get_live.api_key_indexes().is_empty());
+  assert_eq!(mo_get_live.next_change_at(), Some(0));
+  assert_eq!(
+    decode::<RespGetMakerOnlyApiKeys>(&serde_json::to_string(&mo_get_live).unwrap()),
+    mo_get_live
   );
 
   let mo_set: RespSetMakerOnlyApiKeys = decode(include_str!(
@@ -2594,9 +2605,20 @@ fn info_fee_credits_notifications_points_and_referral_models() {
   let ref_code: ReferralCode = decode(include_str!("fixtures/documented_referral_code.json"));
   assert_eq!(ref_code.code(), ErrorCode::OK);
   assert_eq!(ref_code.referral_code(), "LIGHTER42");
+  assert_eq!(ref_code.code_updated(), None);
   assert_eq!(
     decode::<ReferralCode>(&serde_json::to_string(&ref_code).unwrap()),
     ref_code
+  );
+
+  let ref_code_live: ReferralCode =
+    decode(r#"{"code":200,"referral_code":"LIGHTER42","code_updated":false}"#);
+  assert_eq!(ref_code_live.code(), ErrorCode::OK);
+  assert_eq!(ref_code_live.referral_code(), "LIGHTER42");
+  assert_eq!(ref_code_live.code_updated(), Some(false));
+  assert_eq!(
+    decode::<ReferralCode>(&serde_json::to_string(&ref_code_live).unwrap()),
+    ref_code_live
   );
 
   let upd_kb: RespUpdateKickback = decode(include_str!(

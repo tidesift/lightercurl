@@ -43,6 +43,7 @@ request.
 
 ### Fixed
 
+- Accept live response fields `next_change_at` on `RespGetMakerOnlyApiKeys` (`GET /api/v1/getMakerOnlyApiKeys`) and `code_updated` on `ReferralCode` (`GET /api/v1/referral/get`) under `strict-serde` in `lightercurl-types`.
 - Collect and report all failures in a single run across both `tier0_public_rest_strict_serde` and `tier1_testnet_private_read_strict_serde` in `lightercurl/tests/live_wire.rs`, and update `.github/workflows/testnet-live.yml` header comments to document `main` and `live/*` branch eligibility.
 - Encode `Address` query and form parameters using EIP-55 checksummed hex (`Display`) instead of all-lowercase hex across `lightercurl-proto` HTTP operations (required by case-sensitive Lighter endpoints such as `GET /api/v1/deposit/latest`).
 - Accept JSON `null` as an empty list or map for every non-optional `Vec` and `BTreeMap` (including nested `Vec<Vec<_>>`, `BTreeMap<_, Vec<_>>` values, and polymorphic `WsMarketStatsPayload` / `WsSpotMarketStatsPayload` maps) across REST and WebSocket response models in `lightercurl-types`, while preserving required-key errors, `#[serde(default)]` behavior, and unchanged serialization.

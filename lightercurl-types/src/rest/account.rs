@@ -1718,6 +1718,13 @@ pub struct RespGetMakerOnlyApiKeys {
     )
   )]
   api_key_indexes: Vec<ApiKeyIndex>,
+  /// Unix timestamp when maker-only API key settings may next be changed, if reported
+  /// (`0` when no cooldown is active).
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  next_change_at: Option<i64>,
 }
 
 /// Response envelope returned by `POST /api/v1/setMakerOnlyApiKeys`.
