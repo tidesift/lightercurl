@@ -1,0 +1,29 @@
+name: API Coverage
+
+# Compares Lighter's live API reference (REST/Explorer endpoints, WebSocket channels, and error
+# codes) against lightercurl's codebase. Runs weekly and on demand — never on pull requests.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly on Monday at 04:17 UTC.
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  api-coverage:
+    name: api-coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Self-test API coverage script
+        run: python3 ci/api_coverage.py --self-test
+
+      - name: Compare lightercurl against docs.lighter.xyz
+        run: python3 ci/api_coverage.py
