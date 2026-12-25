@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, string::String, vec::Vec};
 
 #[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use vitrina::View;
 
 use crate::{
@@ -198,13 +198,26 @@ pub struct EnrichedTx {
 /// Optional key-value attribute map attached to signed L2 transactions (`L2TxAttributes`).
 ///
 /// Up to 4 non-nil attributes from [`L2TxAttributeType`] (`1..=9`) may be present. Keys serialize as
-/// base-10 string integers matching Go's `map[uint8]int64` JSON encoding.
+/// base-10 string integers matching Go's `map[uint8]int64` JSON encoding. Deserialization treats
+/// JSON `null`, `{}`, and an omitted key identically as an empty attribute map.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, View)]
 #[view(skip)]
 #[repr(transparent)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "serde", serde(transparent))]
 pub struct L2TxAttributes(BTreeMap<u8, i64>);
+
+#[cfg(feature = "serde")]
+impl<'de> Deserialize<'de> for L2TxAttributes {
+  fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+  where
+    D: Deserializer<'de>,
+  {
+    Ok(Self(
+      Option::<BTreeMap<u8, i64>>::deserialize(deserializer)?.unwrap_or_default(),
+    ))
+  }
+}
 
 impl L2TxAttributes {
   /// Creates an empty attribute map.
@@ -282,7 +295,13 @@ pub struct CreateOrderTxInfo {
   nonce: Nonce,
   /// The base64-encoded signature string.
   #[view(get(const = false))]
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
   sig: Utf8Bytes,
   /// Optional L2 transaction attributes.
   #[cfg_attr(
@@ -331,7 +350,13 @@ pub struct CancelOrderTxInfo {
   nonce: Nonce,
   /// The base64-encoded signature string.
   #[view(get(const = false))]
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
   sig: Utf8Bytes,
   /// Optional L2 transaction attributes.
   #[cfg_attr(
@@ -366,7 +391,13 @@ pub struct CancelAllOrdersTxInfo {
   nonce: Nonce,
   /// The base64-encoded signature string.
   #[view(get(const = false))]
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
   sig: Utf8Bytes,
   /// Optional L2 transaction attributes.
   #[cfg_attr(
@@ -407,7 +438,13 @@ pub struct ModifyOrderTxInfo {
   nonce: Nonce,
   /// The base64-encoded signature string.
   #[view(get(const = false))]
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
   sig: Utf8Bytes,
   /// Optional L2 transaction attributes.
   #[cfg_attr(
@@ -486,7 +523,13 @@ pub struct CreateGroupedOrdersTxInfo {
   nonce: Nonce,
   /// The base64-encoded signature string.
   #[view(get(const = false))]
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
   sig: Utf8Bytes,
   /// Optional L2 transaction attributes.
   #[cfg_attr(
@@ -523,7 +566,13 @@ pub struct UpdateLeverageTxInfo {
   nonce: Nonce,
   /// The base64-encoded signature string.
   #[view(get(const = false))]
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
   sig: Utf8Bytes,
   /// Optional L2 transaction attributes.
   #[cfg_attr(
@@ -561,7 +610,13 @@ pub struct UpdateMarginTxInfo {
   nonce: Nonce,
   /// The base64-encoded signature string.
   #[view(get(const = false))]
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
   sig: Utf8Bytes,
   /// Optional L2 transaction attributes.
   #[cfg_attr(

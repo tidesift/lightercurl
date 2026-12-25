@@ -1226,3 +1226,146 @@ fn utils_serde_helpers_and_tx_explorer_coverage() {
     decode(include_str!("fixtures/explorer_log_by_hash.json"));
   let _ = log.pubdata().trade_pubdata().is_taker_ask();
 }
+
+#[test]
+fn signed_tx_bodies_accept_null_attributes_and_sig() {
+  fn assert_body<T>(
+    base_fields: &str,
+    attributes: impl Fn(&T) -> &L2TxAttributes,
+    sig: impl Fn(&T) -> &str,
+  ) where
+    T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + core::fmt::Debug,
+  {
+    let missing_attrs: T = decode(&format!("{{{base_fields},\"Sig\":\"AAAA\"}}"));
+    let null_attrs: T = decode(&format!(
+      "{{{base_fields},\"Sig\":\"AAAA\",\"L2TxAttributes\":null}}"
+    ));
+    let empty_attrs: T = decode(&format!(
+      "{{{base_fields},\"Sig\":\"AAAA\",\"L2TxAttributes\":{{}}}}"
+    ));
+    assert!(attributes(&missing_attrs).is_empty());
+    assert_eq!(null_attrs, missing_attrs);
+    assert_eq!(empty_attrs, missing_attrs);
+
+    // Serialization does not emit `L2TxAttributes` when empty.
+    let encoded_empty = serde_json::to_string(&null_attrs).unwrap();
+    assert!(!encoded_empty.contains("L2TxAttributes"));
+    assert_eq!(decode::<T>(&encoded_empty), missing_attrs);
+
+    let one_attr: T = decode(&format!(
+      "{{{base_fields},\"Sig\":\"AAAA\",\"L2TxAttributes\":{{\"4\":1}}}}"
+    ));
+    assert_eq!(attributes(&one_attr).len(), 1);
+    assert_eq!(
+      attributes(&one_attr).get(L2TxAttributeType::SkipTxNonce),
+      Some(1)
+    );
+    let encoded_one = serde_json::to_string(&one_attr).unwrap();
+    assert!(encoded_one.contains("\"L2TxAttributes\":{\"4\":1}"));
+    assert_eq!(decode::<T>(&encoded_one), one_attr);
+
+    // Non-map / non-null `L2TxAttributes` values must still fail.
+    assert!(
+      serde_json::from_str::<T>(&format!(
+        "{{{base_fields},\"Sig\":\"AAAA\",\"L2TxAttributes\":123}}"
+      ))
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<T>(&format!(
+        "{{{base_fields},\"Sig\":\"AAAA\",\"L2TxAttributes\":[]}}"
+      ))
+      .is_err()
+    );
+
+    // `Sig` accepts missing key, `null`, `""`, and base64 string; empty serializes as `""`.
+    let missing_sig: T = decode(&format!("{{{base_fields},\"L2TxAttributes\":null}}"));
+    let null_sig: T = decode(&format!(
+      "{{{base_fields},\"Sig\":null,\"L2TxAttributes\":null}}"
+    ));
+    let empty_sig: T = decode(&format!(
+      "{{{base_fields},\"Sig\":\"\",\"L2TxAttributes\":null}}"
+    ));
+    assert_eq!(sig(&missing_sig), "");
+    assert_eq!(null_sig, missing_sig);
+    assert_eq!(empty_sig, missing_sig);
+    assert_eq!(sig(&null_attrs), "AAAA");
+
+    let encoded_null_sig = serde_json::to_string(&null_sig).unwrap();
+    assert!(encoded_null_sig.contains("\"Sig\":\"\""));
+    assert_eq!(decode::<T>(&encoded_null_sig), missing_sig);
+
+    assert!(
+      serde_json::from_str::<T>(&format!(
+        "{{{base_fields},\"Sig\":123,\"L2TxAttributes\":null}}"
+      ))
+      .is_err()
+    );
+
+    #[cfg(feature = "strict-serde")]
+    assert!(
+      serde_json::from_str::<T>(&format!(
+        "{{{base_fields},\"Sig\":null,\"L2TxAttributes\":null,\"Unexpected\":1}}"
+      ))
+      .is_err()
+    );
+  }
+
+  // Standalone `L2TxAttributes` deserialization accepts `null`, `{}`, and populated maps.
+  assert!(decode::<L2TxAttributes>("null").is_empty());
+  assert!(decode::<L2TxAttributes>("{}").is_empty());
+  assert_eq!(
+    decode::<L2TxAttributes>(r#"{"4":1}"#).get(L2TxAttributeType::SkipTxNonce),
+    Some(1)
+  );
+  assert!(serde_json::from_str::<L2TxAttributes>("[]").is_err());
+  assert!(serde_json::from_str::<L2TxAttributes>(r#""bad""#).is_err());
+
+  assert_body::<CreateOrderTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"MarketIndex":0,"ClientOrderIndex":1001,"BaseAmount":10000,"Price":149050,"IsAsk":0,"Type":0,"TimeInForce":1,"ReduceOnly":0,"TriggerPrice":0,"OrderExpiry":1796700000000,"ExpiredAt":1796625000000,"Nonce":7"#,
+    CreateOrderTxInfo::attributes,
+    CreateOrderTxInfo::sig,
+  );
+  assert_body::<CancelOrderTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"MarketIndex":0,"Index":1001,"ExpiredAt":1796625000000,"Nonce":8"#,
+    CancelOrderTxInfo::attributes,
+    CancelOrderTxInfo::sig,
+  );
+  assert_body::<CancelAllOrdersTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"TimeInForce":0,"Time":0,"ExpiredAt":1796625000000,"Nonce":9"#,
+    CancelAllOrdersTxInfo::attributes,
+    CancelAllOrdersTxInfo::sig,
+  );
+  assert_body::<ModifyOrderTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"MarketIndex":0,"Index":1001,"BaseAmount":20000,"Price":149100,"TriggerPrice":0,"ExpiredAt":1796625000000,"Nonce":10"#,
+    ModifyOrderTxInfo::attributes,
+    ModifyOrderTxInfo::sig,
+  );
+  assert_body::<CreateGroupedOrdersTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"GroupingType":1,"Orders":[{"MarketIndex":0,"ClientOrderIndex":1,"BaseAmount":1000,"Price":149000,"IsAsk":0,"Type":0,"TimeInForce":1,"ReduceOnly":0,"TriggerPrice":0,"OrderExpiry":1796700000000}],"ExpiredAt":1796625000000,"Nonce":11"#,
+    CreateGroupedOrdersTxInfo::attributes,
+    CreateGroupedOrdersTxInfo::sig,
+  );
+  assert_body::<UpdateLeverageTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"MarketIndex":0,"InitialMarginFraction":500,"MarginMode":1,"ExpiredAt":1796625000000,"Nonce":12"#,
+    UpdateLeverageTxInfo::attributes,
+    UpdateLeverageTxInfo::sig,
+  );
+  assert_body::<UpdateMarginTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"MarketIndex":0,"USDCAmount":5000000,"Direction":1,"ExpiredAt":1796625000000,"Nonce":13"#,
+    UpdateMarginTxInfo::attributes,
+    UpdateMarginTxInfo::sig,
+  );
+
+  // `EnrichedTx::info` keeps the raw JSON string verbatim, and callers can decode it directly.
+  let raw_info = r#"{"AccountIndex":42,"ApiKeyIndex":4,"MarketIndex":0,"Index":1001,"ExpiredAt":1796625000000,"Nonce":8,"Sig":null,"L2TxAttributes":null}"#;
+  let enriched_json = format!(
+    r#"{{"code":200,"hash":"0x1","type":15,"info":{},"event_info":"{{}}","status":2,"transaction_index":0,"l1_address":"0x0","account_index":42,"nonce":8,"expire_at":1796625000000,"block_height":1,"queued_at":1,"executed_at":1,"sequence_index":1,"parent_hash":"","api_key_index":4}}"#,
+    serde_json::to_string(raw_info).unwrap()
+  );
+  let enriched: EnrichedTx = decode(&enriched_json);
+  assert_eq!(enriched.info(), raw_info);
+  let parsed_info: CancelOrderTxInfo = decode(enriched.info());
+  assert_eq!(parsed_info.sig(), "");
+  assert!(parsed_info.attributes().is_empty());
+}
