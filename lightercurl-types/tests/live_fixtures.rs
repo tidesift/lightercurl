@@ -892,7 +892,14 @@ fn all_subscriptions_channel_names_and_auth() {
       "bo_market_stats:all",
       false,
     ),
+    (
+      Subscription::BoMarketStatsBatch,
+      "bo_market_stats",
+      "bo_market_stats",
+      false,
+    ),
     (Subscription::Trade(m), "trade/7", "trade:7", false),
+    (Subscription::AllTrades, "trade/all", "trade:all", false),
     (
       Subscription::Candle(candle),
       "candle/7/1h",
@@ -1010,6 +1017,91 @@ fn all_subscriptions_channel_names_and_auth() {
     let back: WsRequest = serde_json::from_str(&raw).unwrap();
     assert_eq!(back, req);
   }
+}
+
+#[test]
+fn all_trades_reads_the_documented_messages() {
+  let trades_json = r#"[
+      {
+        "trade_id": 16164557907,
+        "trade_id_str": "16164557907",
+        "tx_hash": "019f2b9c9cc609196316a569541e135a739728e0837fcfb05c913534e305e503c01d5dcfeabeaf81",
+        "type": "trade",
+        "market_id": 0,
+        "size": "0.1336",
+        "price": "2181.83",
+        "usd_amount": "291.492488",
+        "ask_id": 281476612587355,
+        "ask_id_str": "281476612587355",
+        "bid_id": 562948334068259,
+        "bid_id_str": "562948334068259",
+        "ask_client_id": 363283,
+        "ask_client_id_str": "363283",
+        "bid_client_id": 23004521241,
+        "bid_client_id_str": "23004521241",
+        "ask_account_id": 57890,
+        "bid_account_id": 317068,
+        "is_maker_ask": false,
+        "block_height": 198321831,
+        "timestamp": 1773854156654,
+        "taker_fee": 196,
+        "maker_fee": 28,
+        "transaction_time": 1773854156686065
+      },
+      {
+        "trade_id": 16164557908,
+        "trade_id_str": "16164557908",
+        "tx_hash": "029f2b9c9cc609196316a569541e135a739728e0837fcfb05c913534e305e503c01d5dcfeabeaf82",
+        "type": "trade",
+        "market_id": 1,
+        "size": "0.0250",
+        "price": "84210.50",
+        "usd_amount": "2105.2625",
+        "ask_id": 281476612587400,
+        "ask_id_str": "281476612587400",
+        "bid_id": 562948334068300,
+        "bid_id_str": "562948334068300",
+        "ask_client_id": 363284,
+        "ask_client_id_str": "363284",
+        "bid_client_id": 23004521242,
+        "bid_client_id_str": "23004521242",
+        "ask_account_id": 57891,
+        "bid_account_id": 317069,
+        "is_maker_ask": true,
+        "block_height": 198321832,
+        "timestamp": 1773854156900,
+        "taker_fee": 196,
+        "maker_fee": 28,
+        "transaction_time": 1773854156901234
+      }
+    ]"#;
+
+  // Snapshot and update without `liquidation_trades` and without `nonce`.
+  let subscribed_raw =
+    format!(r#"{{"type":"subscribed/trade","channel":"trade:all","trades":{trades_json}}}"#);
+  let subscribed: WsMessage = decode(&subscribed_raw);
+  assert_eq!(subscribed.message_type(), Some("subscribed/trade"));
+  let snap = subscribed.unwrap_subscribed_trade();
+  assert_eq!(snap.channel(), "trade:all");
+  assert_eq!(snap.nonce(), None);
+  assert!(snap.liquidation_trades().is_empty());
+  assert_eq!(snap.trades().len(), 2);
+  assert_eq!(snap.trades()[0].market_id(), MarketId::new(0));
+  assert_eq!(snap.trades()[1].market_id(), MarketId::new(1));
+  assert_eq!(snap.trades()[0].trade_id(), TradeId::new(16_164_557_907));
+  assert_eq!(snap.trades()[1].trade_id(), TradeId::new(16_164_557_908));
+
+  let update_raw =
+    format!(r#"{{"type":"update/trade","channel":"trade:all","trades":{trades_json}}}"#);
+  let update: WsMessage = decode(&update_raw);
+  assert_eq!(update.message_type(), Some("update/trade"));
+  let upd = update.unwrap_update_trade();
+  assert_eq!(upd.channel(), "trade:all");
+  assert_eq!(upd.nonce(), None);
+  assert!(upd.liquidation_trades().is_empty());
+  assert_eq!(upd.trades().len(), 2);
+  assert_eq!(upd.trades()[0].market_id(), MarketId::new(0));
+  assert_eq!(upd.trades()[1].market_id(), MarketId::new(1));
 }
 
 #[test]
