@@ -75,4 +75,4 @@ jobs:
         env:
           LIGHTERCURL_LIVE_ENV: ${{ matrix.network }}
         run: |
-          cargo test -p lightercurl --features ureq,tungstenite,strict-serde --test live_wire ${{ matrix.test_filter }} -- --ignored --test-threads=1 --nocapture
+          cargo test -p lightercurl --features ureq,reqwest,tungstenite,tokio-tungstenite,strict-serde --test live_wire ${{ matrix.test_filter }} -- --ignored --test-threads=1 --nocapture
