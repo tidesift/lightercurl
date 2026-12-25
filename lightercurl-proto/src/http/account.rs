@@ -21,7 +21,7 @@ use vitrina::View;
 use crate::{
   error::{DecodeError, EncodeError},
   http::{EncodedRequest, HttpOperation, QueryBuilder},
-  network::{EndpointKind, HttpMethod},
+  network::{EndpointKind, HttpMethod, Venue},
 };
 
 /// Selector for `GET /api/v1/account` (`by=index` or `by=l1_address`).
@@ -66,8 +66,16 @@ impl GetAccount {
 impl HttpOperation for GetAccount {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = DetailedAccounts;
+
+  #[inline]
+  fn weight_on(&self, venue: Venue) -> u32 {
+    match venue {
+      Venue::Lighter => Self::WEIGHT,
+      Venue::Robinhood => 150,
+    }
+  }
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
     let mut qb = QueryBuilder::new("/api/v1/account");
@@ -114,7 +122,7 @@ pub struct GetAccountsByL1Address {
 impl HttpOperation for GetAccountsByL1Address {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = SubAccounts;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -157,7 +165,7 @@ impl GetApiKeys {
 impl HttpOperation for GetApiKeys {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 150;
   type Output = AccountApiKeys;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -197,7 +205,7 @@ pub struct GetNextNonce {
 impl HttpOperation for GetNextNonce {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 6;
   type Output = NextNonce;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -238,7 +246,7 @@ pub struct GetAccountLimits {
 impl HttpOperation for GetAccountLimits {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = AccountLimits;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -296,7 +304,7 @@ pub struct GetAccountPnL {
 impl HttpOperation for GetAccountPnL {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = AccountPnL;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -379,7 +387,7 @@ pub struct GetPositionFunding {
 impl HttpOperation for GetPositionFunding {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = PositionFundings;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -447,7 +455,7 @@ pub struct GetLiquidations {
 impl HttpOperation for GetLiquidations {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = LiquidationInfos;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -511,7 +519,7 @@ pub struct GetPublicPoolsMetadata {
 impl HttpOperation for GetPublicPoolsMetadata {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = RespPublicPoolsMetadata;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -559,7 +567,7 @@ pub struct GetAccountActiveOrders {
 impl HttpOperation for GetAccountActiveOrders {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 100;
   type Output = Orders;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -632,7 +640,7 @@ pub struct GetAccountInactiveOrders {
 impl HttpOperation for GetAccountInactiveOrders {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 100;
   type Output = Orders;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -701,7 +709,7 @@ pub struct GetAccountOrders {
 impl HttpOperation for GetAccountOrders {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 100;
   type Output = Orders;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {

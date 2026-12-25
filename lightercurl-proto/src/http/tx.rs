@@ -28,6 +28,8 @@ use crate::{
 };
 
 /// `POST /api/v1/sendTx` — Submits a single signed L2 transaction as form-encoded fields.
+///
+/// Weighs `6` from the separate transaction rate-limit bucket.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct SendTx {
@@ -54,7 +56,7 @@ impl From<SignedTx> for SendTx {
 impl HttpOperation for SendTx {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Post;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 6;
   type Output = RespSendTx;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -83,14 +85,13 @@ impl HttpOperation for SendTx {
 }
 
 /// `POST /api/v1/sendTxBatch` — Submits up to 50 signed L2 transactions in one form-encoded batch.
+///
+/// A batch counts as one request of weight `6` from the separate transaction rate-limit bucket.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct SendTxBatch {
   /// JSON-array-encoded `tx_types` and `tx_infos` strings.
   payload: ReqSendTxBatch,
-  /// Effective transaction count used for rate-limit weight scaling (defaults to `1`).
-  #[view(new(init(value = 1)), with(const, attrs(inline)))]
-  tx_count: u32,
 }
 
 impl SendTxBatch {
@@ -119,10 +120,7 @@ impl SendTxBatch {
     }
     let types_json = serde_json::to_string(&tx_types)?;
     let infos_json = serde_json::to_string(&tx_infos)?;
-    Ok(Self {
-      payload: ReqSendTxBatch::new(types_json, infos_json),
-      tx_count: txs.len() as u32,
-    })
+    Ok(Self::new(ReqSendTxBatch::new(types_json, infos_json)))
   }
 }
 
@@ -138,13 +136,8 @@ impl From<ReqSendTxBatch> for SendTxBatch {
 impl HttpOperation for SendTxBatch {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Post;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 6;
   type Output = RespSendTxBatch;
-
-  #[inline]
-  fn weight(&self) -> u32 {
-    self.tx_count.max(1)
-  }
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
     if self.payload.tx_types().is_empty() || self.payload.tx_infos().is_empty() {
@@ -214,7 +207,7 @@ impl GetTx {
 impl HttpOperation for GetTx {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = EnrichedTx;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -259,7 +252,7 @@ pub struct GetTxFromL1TxHash {
 impl HttpOperation for GetTxFromL1TxHash {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 50;
   type Output = EnrichedTx;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -318,7 +311,7 @@ pub struct GetDepositHistory {
 impl HttpOperation for GetDepositHistory {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = DepositHistory;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -382,7 +375,7 @@ pub struct GetWithdrawHistory {
 impl HttpOperation for GetWithdrawHistory {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = WithdrawHistory;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -435,7 +428,7 @@ pub struct GetTransferHistory {
 impl HttpOperation for GetTransferHistory {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = TransferHistory;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -471,7 +464,7 @@ pub struct GetBridgeSupportedNetworks;
 impl HttpOperation for GetBridgeSupportedNetworks {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = BridgeSupportedNetworks;
 
   #[inline]
@@ -503,7 +496,7 @@ pub struct GetFastBridgeInfo;
 impl HttpOperation for GetFastBridgeInfo {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = RespGetFastBridgeInfo;
 
   #[inline]
@@ -542,7 +535,7 @@ pub struct GetFastWithdrawalInfo {
 impl HttpOperation for GetFastWithdrawalInfo {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = RespGetFastWithdrawalInfo;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {

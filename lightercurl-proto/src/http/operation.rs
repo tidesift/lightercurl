@@ -9,7 +9,7 @@ use crate::{
   endpoints::Endpoints,
   error::{DecodeError, EncodeError},
   http::EncodedBody,
-  network::{EndpointKind, Environment, HttpMethod},
+  network::{EndpointKind, Environment, HttpMethod, Venue},
 };
 
 /// `Content-Type` header value for Lighter JSON requests.
@@ -134,10 +134,20 @@ pub trait HttpOperation {
   /// Typed Rust output returned after decoding the HTTP response.
   type Output;
 
-  /// Effective rate-limit weight for this request instance.
+  /// Effective rate-limit weight for this request instance on Lighter.
   #[inline]
   fn weight(&self) -> u32 {
     Self::WEIGHT
+  }
+
+  /// Effective rate-limit weight for this request instance on `venue`.
+  ///
+  /// Defaults to [`Self::weight`]. Operations whose published weight differs on Lighter on
+  /// Robinhood Chain override this method.
+  #[inline]
+  fn weight_on(&self, venue: Venue) -> u32 {
+    let _ = venue;
+    self.weight()
   }
 
   /// Encodes this operation into a wire-ready [`EncodedRequest`].
@@ -156,6 +166,11 @@ impl<T: HttpOperation + ?Sized> HttpOperation for &T {
   #[inline]
   fn weight(&self) -> u32 {
     (**self).weight()
+  }
+
+  #[inline]
+  fn weight_on(&self, venue: Venue) -> u32 {
+    (**self).weight_on(venue)
   }
 
   #[inline]

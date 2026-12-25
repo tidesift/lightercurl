@@ -4,8 +4,11 @@ use lightercurl_types::{
 };
 
 use crate::{
-  EndpointKind, Environment, Network, NonceError, NonceOutcome, NonceRecoveryAction,
-  OptimisticNonceState, RateLimitBudget, RateLimitConfig, VERSION, Venue,
+  DEFAULT_BUILDER_WEIGHT_LIMIT, DEFAULT_PREMIUM_WEIGHT_LIMIT,
+  DEFAULT_ROBINHOOD_BUILDER_WEIGHT_LIMIT, DEFAULT_ROBINHOOD_PLUS_WEIGHT_LIMIT,
+  DEFAULT_STANDARD_MIN_WEIGHT, DEFAULT_WINDOW_MS, EndpointKind, Environment, Network, NonceError,
+  NonceOutcome, NonceRecoveryAction, OptimisticNonceState, RateLimitBudget, RateLimitConfig,
+  VERSION, Venue,
 };
 
 #[test]
@@ -64,10 +67,48 @@ fn version_and_environments() {
 fn rate_limit_budget_edge_cases() {
   let cfg = RateLimitConfig::default();
   assert_eq!(cfg, RateLimitConfig::standard_default());
+  assert_eq!(cfg.max_weight(), DEFAULT_PREMIUM_WEIGHT_LIMIT);
+  assert_eq!(cfg.window_ms(), DEFAULT_WINDOW_MS);
+  assert_eq!(cfg.min_weight(), DEFAULT_STANDARD_MIN_WEIGHT);
+
   let mut std_b = RateLimitBudget::with_standard_defaults(0);
+  assert_eq!(std_b.available(0), 24_000);
+  // Zero-weight requests stay free even when `min_weight` is non-zero.
   assert_eq!(std_b.try_acquire(0, 0), Ok(()));
+  assert_eq!(std_b.available(0), 24_000);
+
   let mut prem_b = RateLimitBudget::with_premium_defaults(0);
-  assert_eq!(prem_b.available(0), 24_000);
+  assert_eq!(prem_b.config().min_weight(), 0);
+  assert_eq!(prem_b.available(0), DEFAULT_PREMIUM_WEIGHT_LIMIT);
+
+  let mut builder_b = RateLimitBudget::with_builder_defaults(0);
+  assert_eq!(builder_b.config(), RateLimitConfig::builder_default());
+  assert_eq!(builder_b.config().min_weight(), 0);
+  assert_eq!(builder_b.available(0), DEFAULT_BUILDER_WEIGHT_LIMIT);
+
+  let mut rh_builder_b = RateLimitBudget::with_robinhood_builder_defaults(0);
+  assert_eq!(
+    rh_builder_b.config(),
+    RateLimitConfig::robinhood_builder_default()
+  );
+  assert_eq!(rh_builder_b.config().min_weight(), 0);
+  assert_eq!(
+    rh_builder_b.available(0),
+    DEFAULT_ROBINHOOD_BUILDER_WEIGHT_LIMIT
+  );
+
+  let mut rh_plus_b = RateLimitBudget::with_robinhood_plus_defaults(0);
+  assert_eq!(
+    rh_plus_b.config(),
+    RateLimitConfig::robinhood_plus_default()
+  );
+  assert_eq!(rh_plus_b.config().min_weight(), 0);
+  assert_eq!(rh_plus_b.available(0), DEFAULT_ROBINHOOD_PLUS_WEIGHT_LIMIT);
+
+  // `RateLimitConfig::new` defaults `min_weight` to 0 and supports `with_min_weight`.
+  let custom = RateLimitConfig::new(1_000, 10_000);
+  assert_eq!(custom.min_weight(), 0);
+  assert_eq!(custom.with_min_weight(250).min_weight(), 250);
 
   // window_ms == 0 normalizes to 1ms; max_weight == 0 always rejects.
   let mut zero_w = RateLimitBudget::new(RateLimitConfig::new(0, 0), 10);
@@ -431,7 +472,7 @@ mod serde_proto_tests {
 
   use crate::{
     DecodeError, EncodeError, EndpointKind, Endpoints, Environment, HttpMethod, HttpOperation,
-    SignedTx,
+    RateLimitBudget, RateLimitConfig, SignedTx, Venue,
     http::{
       account::{
         GetAccount, GetAccountActiveOrders, GetAccountInactiveOrders, GetAccountLimits,
@@ -614,7 +655,7 @@ mod serde_proto_tests {
         .unwrap();
     assert_eq!(orders_req.auth_token(), Some("1700:42:4:sig"));
 
-    // SendTx form encoding & SendTxBatch weight scaling.
+    // SendTx form encoding & SendTxBatch fixed single-request weight.
     let send_req = SendTx::from(
       SignedTx::new(TxType::L2CreateOrder, r#"{"Sig":"00"}"#).with_price_protection(true),
     )
@@ -625,6 +666,7 @@ mod serde_proto_tests {
       send_req.content_type(),
       Some("application/x-www-form-urlencoded")
     );
+    assert_eq!(send_req.weight(), 6);
     let send_body = core::str::from_utf8(send_req.body_bytes()).unwrap();
     assert!(send_body.contains("tx_type=14"));
     assert!(send_body.contains("price_protection=true"));
@@ -634,9 +676,9 @@ mod serde_proto_tests {
       SignedTx::new(TxType::L2CancelOrder, r#"{"b":2}"#),
     ])
     .unwrap();
-    assert_eq!(batch.weight(), 2);
+    assert_eq!(batch.weight(), 6);
     let batch_req = batch.encode_request().unwrap();
-    assert_eq!(batch_req.weight(), 2);
+    assert_eq!(batch_req.weight(), 6);
 
     let tx_req = GetTx::by_hash("deadbeef").encode_request().unwrap();
     assert_eq!(tx_req.path_and_query(), "/api/v1/tx?by=hash&value=deadbeef");
@@ -947,7 +989,9 @@ mod serde_proto_tests {
 
     // Blanket impl HttpOperation for &T + url_for
     let status_ref = &GetStatus;
-    assert_eq!(status_ref.weight(), 1);
+    assert_eq!(status_ref.weight(), 300);
+    assert_eq!(status_ref.weight_on(Venue::Lighter), 300);
+    assert_eq!(status_ref.weight_on(Venue::Robinhood), 300);
     let st_req = status_ref.encode_request().unwrap();
     assert_eq!(st_req.url_for(&eps), "https://api.testnet.lighter.xyz/");
     assert_eq!(
@@ -1455,7 +1499,7 @@ mod serde_proto_tests {
     assert!(empty_batch.encode_request().is_err());
     let ok_batch =
       SendTxBatch::from_signed_txs(&[SignedTx::new(TxType::L2CancelOrder, "{}")]).unwrap();
-    assert_eq!(ok_batch.weight(), 1);
+    assert_eq!(ok_batch.weight(), 6);
     assert_eq!(
       ok_batch
         .decode_response(
@@ -2068,5 +2112,170 @@ mod serde_proto_tests {
       )
       .unwrap();
     assert!(matches!(all_ch.poll_event(), Some(WsEvent::Message(_))));
+  }
+
+  #[test]
+  fn all_http_operation_weights_match_published_table() {
+    fn assert_weights<Op: HttpOperation>(op: &Op, lighter: u32, robinhood: u32) {
+      let name = core::any::type_name::<Op>();
+      assert_eq!(Op::WEIGHT, lighter, "WEIGHT mismatch for {name}");
+      assert_eq!(op.weight(), lighter, "weight() mismatch for {name}");
+      assert_eq!(
+        op.weight_on(Venue::Lighter),
+        lighter,
+        "weight_on(Lighter) mismatch for {name}"
+      );
+      assert_eq!(
+        op.weight_on(Venue::Robinhood),
+        robinhood,
+        "weight_on(Robinhood) mismatch for {name}"
+      );
+      assert_eq!(
+        <&Op as HttpOperation>::weight_on(&op, Venue::Lighter),
+        lighter,
+        "&T weight_on(Lighter) mismatch for {name}"
+      );
+      assert_eq!(
+        <&Op as HttpOperation>::weight_on(&op, Venue::Robinhood),
+        robinhood,
+        "&T weight_on(Robinhood) mismatch for {name}"
+      );
+      assert_eq!(
+        op.encode_request().unwrap().weight(),
+        lighter,
+        "EncodedRequest::weight() mismatch for {name}"
+      );
+    }
+
+    let acc = AccountIndex::new(42);
+    let m = MarketId::new(0);
+    let addr = Address::ZERO;
+
+    // Account operations (12)
+    assert_weights(&GetAccount::by_index(acc), 300, 150);
+    assert_weights(&GetAccountLimits::new(acc, "tok"), 300, 300);
+    assert_weights(&GetAccountsByL1Address::new(addr), 300, 300);
+    assert_weights(&GetLiquidations::new(acc, 10, "tok"), 300, 300);
+    assert_weights(
+      &GetAccountPnL::new(acc, CandleResolution::OneDay, 10, 20, 5, "tok"),
+      300,
+      300,
+    );
+    assert_weights(&GetPositionFunding::new(acc, 10, "tok"), 300, 300);
+    assert_weights(&GetPublicPoolsMetadata::new(0, 10), 300, 300);
+    assert_weights(&GetApiKeys::all(acc), 150, 150);
+    assert_weights(&GetNextNonce::new(acc, ApiKeyIndex::new(4)), 6, 6);
+    assert_weights(&GetAccountActiveOrders::new(acc, m, "tok"), 100, 100);
+    assert_weights(&GetAccountInactiveOrders::new(acc, 10, "tok"), 100, 100);
+    assert_weights(&GetAccountOrders::new(acc, 10, "tok"), 100, 100);
+
+    // System operations (8)
+    assert_weights(&GetStatus, 300, 300);
+    assert_weights(&GetContractAddress, 300, 300);
+    assert_weights(&GetSystemConfig, 300, 300);
+    assert_weights(&GetLayer1BasicInfo, 300, 300);
+    assert_weights(&GetWithdrawalDelay, 300, 300);
+    assert_weights(&GetTransferFeeInfo::new(acc), 500, 500);
+    assert_weights(&GetAnnouncements, 300, 300);
+    assert_weights(&GetFeeTiers, 300, 300);
+
+    // Market operations (11)
+    assert_weights(&GetOrderBooks::all(), 300, 300);
+    assert_weights(&GetOrderBookDetails::all(), 300, 300);
+    assert_weights(&GetOrderBookOrders::new(m, 10), 300, 300);
+    assert_weights(&GetRecentTrades::new(m, 10), 600, 600);
+    assert_weights(&GetTrades::new(TradeSortBy::Timestamp, 10), 200, 600);
+    assert_weights(
+      &GetCandles::new(m, CandleResolution::OneHour, 100, 200, 5),
+      300,
+      300,
+    );
+    assert_weights(
+      &GetMarkPriceCandles::new(m, CandleResolution::OneHour, 100, 200, 5),
+      300,
+      300,
+    );
+    assert_weights(&GetFundingRates, 300, 300);
+    assert_weights(
+      &GetFundings::new(m, CandleResolution::OneHour, 10, 20, 5),
+      300,
+      300,
+    );
+    assert_weights(&GetExchangeStats, 300, 300);
+    assert_weights(&GetAssetDetails::all(), 300, 300);
+
+    // Transaction & bridge operations (10)
+    assert_weights(
+      &SendTx::from(SignedTx::new(TxType::L2CancelOrder, "{}")),
+      6,
+      6,
+    );
+    assert_weights(
+      &SendTxBatch::from_signed_txs(&[
+        SignedTx::new(TxType::L2CancelOrder, "{}"),
+        SignedTx::new(TxType::L2CancelOrder, "{}"),
+      ])
+      .unwrap(),
+      6,
+      6,
+    );
+    assert_weights(&GetTx::by_hash("deadbeef"), 300, 300);
+    assert_weights(&GetTxFromL1TxHash::new("0xabc"), 50, 50);
+    assert_weights(&GetDepositHistory::new(acc, addr, "tok"), 300, 300);
+    assert_weights(&GetWithdrawHistory::new(acc, "tok"), 300, 300);
+    assert_weights(&GetTransferHistory::new(acc, "tok"), 300, 300);
+    assert_weights(&GetBridgeSupportedNetworks, 300, 300);
+    assert_weights(&GetFastBridgeInfo, 300, 300);
+    assert_weights(&GetFastWithdrawalInfo::new(acc, "tok"), 300, 300);
+
+    // Explorer operations (8)
+    assert_weights(&GetExplorerBlocks::default(), 1, 1);
+    assert_weights(&GetExplorerBlock::new(BlockHeight::new(1)), 5, 1);
+    assert_weights(&GetExplorerBatches::default(), 1, 1);
+    assert_weights(&GetExplorerBatch::new(BatchNumber::new(1)), 1, 1);
+    assert_weights(&GetExplorerMarkets, 1, 1);
+    assert_weights(&GetExplorerTotal, 1, 1);
+    assert_weights(&GetExplorerLog::new("0xab"), 1, 1);
+    assert_weights(&GetExplorerAccountLogs::new("42"), 4, 2);
+  }
+
+  #[test]
+  fn standard_rate_limit_budget_window_quotas() {
+    // 60 requests of weight 300 fit in one 60 s window (`min_weight = 400` -> 60 * 400 = 24,000).
+    let mut b_300 = RateLimitBudget::with_standard_defaults(0);
+    for _ in 0..60 {
+      assert_eq!(b_300.try_acquire(300, 0), Ok(()));
+    }
+    assert_eq!(b_300.available(0), 0);
+    assert_eq!(b_300.try_acquire(300, 0), Err(1_000));
+    // Weight 0 remains free even when exhausted.
+    assert_eq!(b_300.try_acquire(0, 0), Ok(()));
+
+    // 48 requests of `transferFeeInfo` (weight 500 -> 48 * 500 = 24,000) fit in one window.
+    let mut b_tfi = RateLimitBudget::with_standard_defaults(0);
+    for _ in 0..48 {
+      assert_eq!(b_tfi.try_acquire(GetTransferFeeInfo::WEIGHT, 0), Ok(()));
+    }
+    assert_eq!(b_tfi.available(0), 0);
+    assert_eq!(b_tfi.try_acquire(GetTransferFeeInfo::WEIGHT, 0), Err(1_250));
+
+    // 8 requests of weight 3,000 (8 * 3,000 = 24,000) fit in one window.
+    let mut b_3000 = RateLimitBudget::with_standard_defaults(0);
+    for _ in 0..8 {
+      assert_eq!(b_3000.try_acquire(3_000, 0), Ok(()));
+    }
+    assert_eq!(b_3000.available(0), 0);
+    assert_eq!(b_3000.try_acquire(3_000, 0), Err(7_500));
+
+    // `RateLimitConfig` serde defaults `minWeight` to 0 when omitted and round-trips cleanly.
+    let legacy: RateLimitConfig =
+      serde_json::from_str(r#"{"maxWeight":24000,"windowMs":60000}"#).unwrap();
+    assert_eq!(legacy, RateLimitConfig::premium_default());
+    assert_eq!(legacy.min_weight(), 0);
+
+    let std_json = serde_json::to_string(&RateLimitConfig::standard_default()).unwrap();
+    let std_back: RateLimitConfig = serde_json::from_str(&std_json).unwrap();
+    assert_eq!(std_back, RateLimitConfig::standard_default());
+    assert_eq!(std_back.min_weight(), 400);
   }
 }
