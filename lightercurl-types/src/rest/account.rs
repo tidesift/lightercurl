@@ -612,6 +612,162 @@ pub struct AccountApiKeys {
   api_keys: Vec<ApiKey>,
 }
 
+/// Read-only API token metadata returned inside [`RespGetApiTokens`].
+///
+/// Redacts [`api_token`](Self::api_token) in [`Debug`](core::fmt::Debug) output.
+#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct ApiToken {
+  /// The unique read-only token identifier.
+  token_id: i64,
+  /// The bearer read-only API token string, when returned by the server.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  api_token: Option<Utf8Bytes>,
+  /// The human-readable token label.
+  #[view(get(const = false))]
+  #[cfg_attr(feature = "serde", serde(default))]
+  name: Utf8Bytes,
+  /// The owning account index.
+  account_index: AccountIndex,
+  /// The token expiration timestamp in Unix seconds.
+  expiry: i64,
+  /// Whether the token grants read access to sub-accounts as well.
+  #[cfg_attr(feature = "serde", serde(default))]
+  sub_account_access: bool,
+  /// Whether the token has been revoked.
+  #[cfg_attr(feature = "serde", serde(default))]
+  revoked: bool,
+  /// Granted read-only scopes (for example `"read.*"`).
+  #[view(get(const = false))]
+  #[cfg_attr(feature = "serde", serde(default))]
+  scopes: Utf8Bytes,
+}
+
+impl core::fmt::Debug for ApiToken {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    f.debug_struct("ApiToken")
+      .field("token_id", &self.token_id)
+      .field("api_token", &self.api_token.as_ref().map(|_| "[REDACTED]"))
+      .field("name", &self.name)
+      .field("account_index", &self.account_index)
+      .field("expiry", &self.expiry)
+      .field("sub_account_access", &self.sub_account_access)
+      .field("revoked", &self.revoked)
+      .field("scopes", &self.scopes)
+      .finish()
+  }
+}
+
+/// Response envelope returned by `GET /api/v1/tokens`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct RespGetApiTokens {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// Read-only API tokens registered for the account.
+  api_tokens: Vec<ApiToken>,
+}
+
+/// Created read-only API token returned by `POST /api/v1/tokens/create`.
+///
+/// Redacts [`api_token`](Self::api_token) in [`Debug`](core::fmt::Debug) output.
+#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct RespPostApiToken {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// The unique read-only token identifier.
+  token_id: i64,
+  /// The newly created bearer read-only API token string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  api_token: Option<Utf8Bytes>,
+  /// The human-readable token label.
+  #[view(get(const = false))]
+  #[cfg_attr(feature = "serde", serde(default))]
+  name: Utf8Bytes,
+  /// The owning account index.
+  account_index: AccountIndex,
+  /// The token expiration timestamp in Unix seconds.
+  expiry: i64,
+  /// Whether the token grants read access to sub-accounts as well.
+  #[cfg_attr(feature = "serde", serde(default))]
+  sub_account_access: bool,
+  /// Whether the token has been revoked.
+  #[cfg_attr(feature = "serde", serde(default))]
+  revoked: bool,
+  /// Granted read-only scopes (for example `"read.*"`).
+  #[view(get(const = false))]
+  #[cfg_attr(feature = "serde", serde(default))]
+  scopes: Utf8Bytes,
+}
+
+impl core::fmt::Debug for RespPostApiToken {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    f.debug_struct("RespPostApiToken")
+      .field("code", &self.code)
+      .field("message", &self.message)
+      .field("token_id", &self.token_id)
+      .field("api_token", &self.api_token.as_ref().map(|_| "[REDACTED]"))
+      .field("name", &self.name)
+      .field("account_index", &self.account_index)
+      .field("expiry", &self.expiry)
+      .field("sub_account_access", &self.sub_account_access)
+      .field("revoked", &self.revoked)
+      .field("scopes", &self.scopes)
+      .finish()
+  }
+}
+
+/// Response envelope returned by `POST /api/v1/tokens/revoke`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct RespRevokeApiToken {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// The revoked read-only token identifier.
+  token_id: i64,
+  /// Whether the token is now revoked.
+  #[cfg_attr(feature = "serde", serde(default))]
+  revoked: bool,
+}
+
 /// Next expected nonce returned by `GET /api/v1/nextNonce`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(get(const, attrs(inline)))]

@@ -14,11 +14,11 @@ use lightercurl_types::{
     TradeType, TxStatus, TxType,
   },
   error::ApiError,
-  ids::{AccountIndex, ApiKeyIndex, AssetId, MarketId, Nonce},
+  ids::{AccountIndex, ApiKeyIndex, AssetId, BlockHeight, MarketId, Nonce},
   rest::{
     account::{
-      Account, AccountApiKeys, AccountLimits, DetailedAccounts, NextNonce, RespPublicPoolsMetadata,
-      SubAccounts,
+      Account, AccountApiKeys, AccountLimits, ApiToken, DetailedAccounts, NextNonce,
+      RespGetApiTokens, RespPostApiToken, RespPublicPoolsMetadata, RespRevokeApiToken, SubAccounts,
     },
     explorer::{
       ExplorerBatch, ExplorerBlock, ExplorerLog, ExplorerMarket, ExplorerTotalValues,
@@ -29,17 +29,17 @@ use lightercurl_types::{
       OrderBookDetails, OrderBookOrders, OrderBooks, Trades,
     },
     system::{
-      Announcements, ContractAddress, FeeTiers, Layer1BasicInfo, Status, SystemConfig,
-      TransferFeeInfo, WithdrawalDelay,
+      Announcements, ContractAddress, CurrentHeight, FeeTiers, Layer1BasicInfo, ResultCode, Status,
+      SystemConfig, TransferFeeInfo, WithdrawalDelay,
     },
     tx::{
-      ApproveIntegratorTxInfo, BinaryOptionsOperatorCreateMarketTxInfo,
+      AccountTxs, ApproveIntegratorTxInfo, BinaryOptionsOperatorCreateMarketTxInfo,
       BinaryOptionsOperatorSettleMarketTxInfo, BinaryOptionsOperatorUpdateMarketTxInfo,
       BridgeSupportedNetworks, BurnSharesTxInfo, CancelAllOrdersTxInfo, CancelOrderTxInfo,
       ChangeEcdsaPubKeyTxInfo, ChangePubKeyTxInfo, CreateGroupedOrdersTxInfo, CreateOrderTxInfo,
       CreatePublicPoolTxInfo, CreateSubAccountTxInfo, EnrichedTx, L2TxAttributes, MintSharesTxInfo,
-      ModifyOrderTxInfo, ReqSendTx, ReqSendTxBatch, RespGetFastBridgeInfo, StakeAssetsTxInfo,
-      TransferTxInfo, UnstakeAssetsTxInfo, UpdateAccountAssetConfigTxInfo,
+      ModifyOrderTxInfo, ReqSendTx, ReqSendTxBatch, RespFastWithdraw, RespGetFastBridgeInfo,
+      StakeAssetsTxInfo, TransferTxInfo, UnstakeAssetsTxInfo, UpdateAccountAssetConfigTxInfo,
       UpdateAccountConfigTxInfo, UpdateLeverageTxInfo, UpdateMarginTxInfo, UpdatePublicPoolTxInfo,
       WithdrawTxInfo,
     },
@@ -1788,5 +1788,175 @@ fn additional_signed_tx_bodies_accessors_and_byte_arrays() {
       serde_json::from_str::<ChangeEcdsaPubKeyTxInfo>(&raw).is_err(),
       "expected [u8; 33] decode error for PubKey={bad_pk}"
     );
+  }
+}
+
+#[test]
+fn account_txs_height_tokens_fastwithdraw_and_faucet_models() {
+  // Live testnet capture for `GET /api/v1/currentHeight`.
+  let height: CurrentHeight = decode(include_str!("fixtures/current_height.json"));
+  assert_eq!(height.code(), ErrorCode::OK);
+  assert_eq!(height.message(), None);
+  assert_eq!(height.height(), BlockHeight::new(4575));
+  assert_eq!(
+    decode::<CurrentHeight>(&serde_json::to_string(&height).unwrap()),
+    height
+  );
+
+  // Documented `GET /api/v1/accountTxs` envelope.
+  let account_txs: AccountTxs = decode(include_str!("fixtures/documented_account_txs.json"));
+  assert_eq!(account_txs.code(), ErrorCode::OK);
+  assert_eq!(account_txs.message(), None);
+  assert_eq!(account_txs.txs().len(), 1);
+  assert_eq!(account_txs.txs()[0].account_index(), AccountIndex::new(42));
+  assert_eq!(account_txs.txs()[0].tx_type(), TxType::L2CreateOrder);
+  assert_eq!(account_txs.txs()[0].sequence_index(), 1001);
+  assert_eq!(
+    decode::<AccountTxs>(&serde_json::to_string(&account_txs).unwrap()),
+    account_txs
+  );
+
+  // Documented `GET /api/v1/tokens` envelope + `Debug` redaction of `api_token`.
+  let tokens: RespGetApiTokens = decode(include_str!("fixtures/documented_api_tokens.json"));
+  assert_eq!(tokens.code(), ErrorCode::OK);
+  assert_eq!(tokens.message(), None);
+  assert_eq!(tokens.api_tokens().len(), 2);
+
+  let first: &ApiToken = &tokens.api_tokens()[0];
+  assert_eq!(first.token_id(), 1);
+  assert_eq!(first.api_token(), None);
+  assert_eq!(first.name(), "dashboard");
+  assert_eq!(first.account_index(), AccountIndex::new(42));
+  assert_eq!(first.expiry(), 1_800_000_000);
+  assert!(!first.sub_account_access());
+  assert!(!first.revoked());
+  assert_eq!(first.scopes(), "read.*");
+
+  let second: &ApiToken = &tokens.api_tokens()[1];
+  let list_secret = "ro:42:all:1800000000:0000000000000000";
+  assert_eq!(second.token_id(), 2);
+  assert_eq!(second.api_token(), Some(list_secret));
+  assert!(second.sub_account_access());
+
+  let tokens_dbg = format!("{tokens:?}");
+  let tokens_pretty_dbg = format!("{tokens:#?}");
+  let second_dbg = format!("{second:?}");
+  assert!(!tokens_dbg.contains(list_secret));
+  assert!(!tokens_pretty_dbg.contains(list_secret));
+  assert!(!second_dbg.contains(list_secret));
+  assert!(tokens_dbg.contains("[REDACTED]"));
+  assert!(second_dbg.contains("[REDACTED]"));
+  assert_eq!(
+    decode::<RespGetApiTokens>(&serde_json::to_string(&tokens).unwrap()),
+    tokens
+  );
+
+  // Documented `POST /api/v1/tokens/create` envelope + `Debug` redaction of `api_token`.
+  let created: RespPostApiToken = decode(include_str!("fixtures/documented_post_api_token.json"));
+  let created_secret = "ro:42:single:1800000000:0000000000000000";
+  assert_eq!(created.code(), ErrorCode::OK);
+  assert_eq!(created.message(), None);
+  assert_eq!(created.token_id(), 3);
+  assert_eq!(created.api_token(), Some(created_secret));
+  assert_eq!(created.name(), "bot-reader");
+  assert_eq!(created.account_index(), AccountIndex::new(42));
+  assert_eq!(created.expiry(), 1_800_000_000);
+  assert!(!created.sub_account_access());
+  assert!(!created.revoked());
+  assert_eq!(created.scopes(), "read.*");
+
+  let created_dbg = format!("{created:?}");
+  let created_pretty_dbg = format!("{created:#?}");
+  assert!(!created_dbg.contains(created_secret));
+  assert!(!created_pretty_dbg.contains(created_secret));
+  assert!(created_dbg.contains("[REDACTED]"));
+  assert_eq!(
+    decode::<RespPostApiToken>(&serde_json::to_string(&created).unwrap()),
+    created
+  );
+
+  // Documented `POST /api/v1/tokens/revoke` envelope.
+  let revoked: RespRevokeApiToken =
+    decode(include_str!("fixtures/documented_revoke_api_token.json"));
+  assert_eq!(revoked.code(), ErrorCode::OK);
+  assert_eq!(revoked.message(), None);
+  assert_eq!(revoked.token_id(), 3);
+  assert!(revoked.revoked());
+  assert_eq!(
+    decode::<RespRevokeApiToken>(&serde_json::to_string(&revoked).unwrap()),
+    revoked
+  );
+
+  // Documented `POST /api/v1/fastwithdraw` envelope with and without `predicted_execution_time_ms`.
+  let fast_with_time: RespFastWithdraw =
+    decode(include_str!("fixtures/documented_fastwithdraw.json"));
+  assert_eq!(fast_with_time.code(), ErrorCode::OK);
+  assert_eq!(fast_with_time.message(), None);
+  assert_eq!(
+    fast_with_time.tx_hash(),
+    "00000000000000000000000000000000000000000000000000000000000000000000000000000002"
+  );
+  assert_eq!(
+    fast_with_time.predicted_execution_time_ms(),
+    Some(1_797_646_532_844)
+  );
+  assert_eq!(
+    decode::<RespFastWithdraw>(&serde_json::to_string(&fast_with_time).unwrap()),
+    fast_with_time
+  );
+
+  let fast_without_time: RespFastWithdraw =
+    decode(r#"{"code":200,"message":"accepted","tx_hash":"0xabc"}"#);
+  assert_eq!(fast_without_time.code(), ErrorCode::OK);
+  assert_eq!(fast_without_time.message(), Some("accepted"));
+  assert_eq!(fast_without_time.tx_hash(), "0xabc");
+  assert_eq!(fast_without_time.predicted_execution_time_ms(), None);
+  assert_eq!(
+    decode::<RespFastWithdraw>(&serde_json::to_string(&fast_without_time).unwrap()),
+    fast_without_time
+  );
+
+  // Documented `GET /api/v1/faucet` envelope (`ResultCode`).
+  let faucet: ResultCode = decode(include_str!("fixtures/documented_faucet.json"));
+  assert_eq!(faucet.code(), ErrorCode::OK);
+  assert_eq!(faucet.message(), Some("faucet deposit queued"));
+  assert_eq!(
+    decode::<ResultCode>(&serde_json::to_string(&faucet).unwrap()),
+    faucet
+  );
+
+  #[cfg(feature = "strict-serde")]
+  {
+    assert!(serde_json::from_str::<CurrentHeight>(r#"{"code":200,"height":1,"extra":1}"#).is_err());
+    assert!(serde_json::from_str::<AccountTxs>(r#"{"code":200,"txs":[],"extra":1}"#).is_err());
+    assert!(
+      serde_json::from_str::<RespGetApiTokens>(r#"{"code":200,"api_tokens":[],"extra":1}"#)
+        .is_err()
+    );
+    assert!(
+      serde_json::from_str::<ApiToken>(
+        r#"{"token_id":1,"name":"n","account_index":1,"expiry":1,"sub_account_access":false,"revoked":false,"scopes":"read.*","extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespPostApiToken>(
+        r#"{"code":200,"token_id":1,"api_token":"ro:1:single:1:00","name":"n","account_index":1,"expiry":1,"sub_account_access":false,"revoked":false,"scopes":"read.*","extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespRevokeApiToken>(
+        r#"{"code":200,"token_id":1,"revoked":true,"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespFastWithdraw>(
+        r#"{"code":200,"tx_hash":"0x1","predicted_execution_time_ms":1,"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(serde_json::from_str::<ResultCode>(r#"{"code":200,"extra":1}"#).is_err());
   }
 }
