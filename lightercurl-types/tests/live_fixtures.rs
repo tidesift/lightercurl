@@ -8,15 +8,16 @@ use lightercurl_types::{
   Decimal, Utf8Bytes,
   enums::{
     AccountTradingMode, AssetRouteType, BatchStatus, BridgeDepositStatus, BridgeDepositStep,
-    CancelAllTimeInForce, CandleResolution, ErrorCode, ExecuteStatsPeriod, FundingDirection,
-    GroupingType, KeyType, L2TxAttributeType, LeaseStatus, MarginMode, MarginUpdateDirection,
-    MarketKind, MarketOutcome, MarketStatus, MarketType, NotificationKind, OrderFillType,
-    OrderStatus, OrderType, PositionSign, RfqDirection, SelfTradeBehavior, SelfTradeEquality,
-    SettlementType, TimeInForce, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole,
-    TradeType, TxStatus, TxType, VolumeQuotaPurchaseStatus,
+    CancelAllTimeInForce, CandleResolution, ErrorCode, EventKind, ExecuteStatsPeriod,
+    FundingDirection, GroupingType, KeyType, L2TxAttributeType, LeaseStatus, MarginMode,
+    MarginUpdateDirection, MarketKind, MarketOutcome, MarketStatus, MarketType, NotificationKind,
+    OrderFillType, OrderStatus, OrderType, PositionSign, RfqDirection, RfqResponseStatus,
+    RfqStatus, SelfTradeBehavior, SelfTradeEquality, SettlementType, TimeInForce, TokenAssetType,
+    TokenLogoExtension, TokenMarketKind, TradeRole, TradeType, TxStatus, TxType,
+    UpDownCandleResolution, VolumeQuotaPurchaseStatus,
   },
   error::ApiError,
-  ids::{AccountIndex, ApiKeyIndex, AssetId, BlockHeight, MarketId, Nonce},
+  ids::{AccountIndex, ApiKeyIndex, AssetId, BlockHeight, MarketId, Nonce, TradeId},
   rest::{
     account::{
       Account, AccountApiKeys, AccountLimits, AccountMetadatas, ApiToken, DetailedAccounts,
@@ -24,6 +25,10 @@ use lightercurl_types::{
       RespBuyVolumeQuota, RespChangeAccountTier, RespGetApiTokens, RespGetMakerOnlyApiKeys,
       RespPostApiToken, RespPublicPoolsMetadata, RespRevokeApiToken, RespSetMakerOnlyApiKeys,
       SubAccounts,
+    },
+    binary_options::{
+      RespCreateEvent, RespGetBoPnL, RespGetEvents, RespGetOperatorMarkets, RespGetUpDownCandles,
+      RespRegisterEventOrderBook,
     },
     explorer::{
       ExplorerBatch, ExplorerBlock, ExplorerLog, ExplorerMarket, ExplorerTotalValues,
@@ -45,6 +50,7 @@ use lightercurl_types::{
       ReferralCode, ReferralPoints, ReferralStats, RespUpdateKickback, RespUpdateReferralCode,
       UserReferrals,
     },
+    rfq::{RespCreateRfq, RespGetRfq, RespListRfqs, RespRespondToRfq, RespUpdateRfq, RfqMetadata},
     system::{
       Announcements, ContractAddress, CurrentHeight, FeeTiers, Layer1BasicInfo, ResultCode, Status,
       SystemConfig, TransferFeeInfo, WithdrawalDelay,
@@ -2742,5 +2748,316 @@ fn info_fee_credits_notifications_points_and_referral_models() {
       )
       .is_err()
     );
+  }
+}
+
+#[test]
+fn binary_options_and_rfq_models() {
+  // 1. Documented `POST /api/v1/event/create`
+  let created_ev: RespCreateEvent = decode(include_str!("fixtures/documented_create_event.json"));
+  assert_eq!(created_ev.code(), ErrorCode::OK);
+  assert_eq!(created_ev.message(), None);
+  assert_eq!(created_ev.event_id(), 1001);
+  assert_eq!(
+    decode::<RespCreateEvent>(&serde_json::to_string(&created_ev).unwrap()),
+    created_ev
+  );
+
+  // 2. Documented `POST /api/v1/event/registerOrderBook`
+  let reg_ob: RespRegisterEventOrderBook = decode(include_str!(
+    "fixtures/documented_register_event_order_book.json"
+  ));
+  assert_eq!(reg_ob.code(), ErrorCode::OK);
+  assert_eq!(reg_ob.message(), None);
+  assert!(reg_ob.success());
+  assert_eq!(
+    decode::<RespRegisterEventOrderBook>(&serde_json::to_string(&reg_ob).unwrap()),
+    reg_ob
+  );
+
+  // 3. Documented `POST /api/v1/event/update` (`ResultCode`)
+  let upd_ev: ResultCode = decode(include_str!("fixtures/documented_update_event.json"));
+  assert_eq!(upd_ev.code(), ErrorCode::OK);
+  assert_eq!(upd_ev.message(), Some("event updated"));
+
+  // 4. Live testnet capture: `GET /api/v1/events`
+  let events: RespGetEvents<serde_json::Value> = decode(include_str!("fixtures/events.json"));
+  assert_eq!(events.code(), ErrorCode::OK);
+  assert_eq!(events.message(), None);
+  assert_eq!(events.next_cursor(), Some(7));
+  assert_eq!(events.events().len(), 1);
+  let ev = &events.events()[0];
+  assert_eq!(ev.event_id(), 7);
+  assert_eq!(ev.title(), "T1 vs Gen.G");
+  assert_eq!(ev.creator_account_index(), AccountIndex::new(13));
+  assert_eq!(ev.tag(), "esports-lol");
+  assert_eq!(ev.event_kind(), EventKind::OneOff);
+  assert_eq!(ev.recurrence_period_seconds(), 0);
+  assert_eq!(ev.metadata()["category"], "esports");
+  assert_eq!(ev.order_books().len(), 1);
+  let ob = &ev.order_books()[0];
+  assert_eq!(ob.symbol(), "LOL-LCK27-T1-GEN-0107-S");
+  assert_eq!(ob.market_id(), MarketId::new(4116));
+  assert_eq!(ob.market_type(), MarketType::BinaryOptions);
+  assert_eq!(ob.base_asset_id(), AssetId::USDC);
+  assert_eq!(ob.quote_asset_id(), AssetId::USDC);
+  assert_eq!(ob.status(), MarketStatus::Active);
+  assert_eq!(ob.created_at(), 1_798_170_337_381);
+  assert_eq!(
+    ob.open_interest_limit(),
+    Some(Decimal::from_str("5000.0000").unwrap())
+  );
+  assert_eq!(ob.open_interest_usd(), None);
+  assert_eq!(ob.outcome(), MarketOutcome::None);
+  assert_eq!(ob.operator_account_index(), AccountIndex::new(13));
+  assert_eq!(ob.fee_collector_account_index(), Some(AccountIndex::new(0)));
+  assert_eq!(ob.settlement_type(), SettlementType::Discrete);
+  assert_eq!(ob.market_deployer(), "lighter");
+  assert_eq!(ob.stats().mid_price(), None);
+  assert_eq!(ob.stats().best_ask_price(), None);
+  assert_eq!(ob.stats().best_bid_price(), None);
+  assert_eq!(
+    ob.stats().last_trade_price(),
+    Decimal::from_str("0.00").unwrap()
+  );
+  assert_eq!(ob.stats().status(), MarketStatus::Active);
+  assert_eq!(ob.stats().outcome(), MarketOutcome::None);
+  assert_eq!(
+    decode::<RespGetEvents<serde_json::Value>>(&serde_json::to_string(&events).unwrap()),
+    events
+  );
+
+  // Also verify populated `mid_price`/`best_bid_price`/`best_ask_price` and `open_interest_usd`.
+  let quoted_event: RespGetEvents<serde_json::Value> = decode(
+    r#"{"code":200,"events":[{"event_id":20166,"title":"ETH Up or Down","description":"","creator_account_index":761897,"created_at":1798109401393,"tag":"eth-updown-5m","event_kind":"recurrent","recurrence_period_seconds":300,"start_at":1798181100000,"end_at":1798181400000,"metadata":{"type":"updown"},"order_books":[{"symbol":"ETH-UPDOWN-5M-1798181100","market_id":24214,"market_type":"binary_options","base_asset_id":3,"quote_asset_id":3,"status":"active","taker_fee":"1.0000","is_taker_fee_enabled":true,"maker_fee":"0.0000","is_maker_fee_enabled":false,"liquidation_fee":"0.0000","min_base_amount":"5.0000","min_quote_amount":"0.000001","order_quote_limit":"281474976.710655","supported_size_decimals":4,"supported_price_decimals":2,"supported_quote_decimals":6,"created_at":"1798109401288","multiplier":"1.000000000000000000","start_timestamp":1798177500000,"end_timestamp":1798181400000,"open_interest":"10.0000","open_interest_limit":"1000.0000","open_interest_usd":"5.00","outcome":0,"operator_account_index":761897,"settlement_cap":100,"settlement_type":0,"settlement_price":0,"default_price":50,"is_frozen":false,"market_deployer":"lighter","size_decimals":4,"price_decimals":2,"stats":{"symbol":"ETH-UPDOWN-5M-1798181100","market_id":24214,"mid_price":"0.50","best_ask_price":"0.51","best_bid_price":"0.49","last_trade_price":"0.50","daily_base_token_volume":10.0,"daily_quote_token_volume":5.0,"daily_price_low":0.45,"daily_price_high":0.55,"daily_price_change":0.02,"lifetime_quote_token_volume":5.0,"lifetime_base_token_volume":10.0,"open_interest":"10.0000","status":"active","outcome":0}}],"lifetime_quote_token_volume":5.0}]}"#,
+  );
+  assert_eq!(quoted_event.events()[0].event_kind(), EventKind::Recurrent);
+  let quoted_ob = &quoted_event.events()[0].order_books()[0];
+  assert_eq!(
+    quoted_ob.open_interest_usd(),
+    Some(Decimal::from_str("5.00").unwrap())
+  );
+  assert_eq!(quoted_ob.fee_collector_account_index(), None);
+  assert_eq!(
+    quoted_ob.stats().mid_price(),
+    Some(Decimal::from_str("0.50").unwrap())
+  );
+  assert_eq!(
+    quoted_ob.stats().best_bid_price(),
+    Some(Decimal::from_str("0.49").unwrap())
+  );
+  assert_eq!(
+    quoted_ob.stats().best_ask_price(),
+    Some(Decimal::from_str("0.51").unwrap())
+  );
+
+  // 5. Live testnet capture: `GET /api/v1/operatorMarkets`
+  let op_mkts: RespGetOperatorMarkets = decode(include_str!("fixtures/operator_markets.json"));
+  assert_eq!(op_mkts.code(), ErrorCode::OK);
+  assert_eq!(op_mkts.next_cursor(), Some(1416));
+  assert_eq!(op_mkts.slots().len(), 3);
+  assert_eq!(op_mkts.slots()[0].market_slot(), 1414);
+  let occupied = op_mkts.slots()[0].market().expect("occupied slot");
+  assert_eq!(occupied.market_id(), MarketId::new(4114));
+  assert_eq!(occupied.symbol(), "DOTA2-M4PO26-FROG-CYBE-1225-M2");
+  assert_eq!(occupied.status(), MarketStatus::Active);
+  assert_eq!(
+    occupied.open_interest_limit(),
+    Decimal::from_str("5000.0000").unwrap()
+  );
+  assert_eq!(op_mkts.slots()[1].market_slot(), 1415);
+  assert!(op_mkts.slots()[1].market().is_none());
+  assert_eq!(
+    decode::<RespGetOperatorMarkets>(&serde_json::to_string(&op_mkts).unwrap()),
+    op_mkts
+  );
+
+  // 6. Documented `GET /api/v1/portfolio/boPnl`
+  let bo_pnl: RespGetBoPnL = decode(include_str!("fixtures/documented_bo_pnl.json"));
+  assert_eq!(bo_pnl.code(), ErrorCode::OK);
+  assert_eq!(bo_pnl.next_cursor(), Some(1000));
+  assert_eq!(bo_pnl.events().len(), 1);
+  assert_eq!(bo_pnl.events()[0].event_id(), 1001);
+  assert_eq!(bo_pnl.events()[0].event_title(), "BTC Up or Down");
+  assert_eq!(
+    bo_pnl.events()[0].total_pnl(),
+    Decimal::from_str("42.50").unwrap()
+  );
+  assert_eq!(bo_pnl.events()[0].outcomes().len(), 2);
+  let settled_out = &bo_pnl.events()[0].outcomes()[0];
+  assert_eq!(settled_out.market_id(), MarketId::new(4116));
+  assert_eq!(settled_out.outcome(), MarketOutcome::Yes);
+  assert_eq!(
+    settled_out.settlement_pnl(),
+    Some(Decimal::from_str("50.00").unwrap())
+  );
+  assert_eq!(settled_out.last_trade_id(), TradeId::new(900_123));
+  let open_out = &bo_pnl.events()[0].outcomes()[1];
+  assert_eq!(open_out.outcome(), MarketOutcome::None);
+  assert_eq!(open_out.settlement_pnl(), None);
+  assert_eq!(open_out.total_pnl(), Decimal::from_str("-7.50").unwrap());
+  assert_eq!(
+    decode::<RespGetBoPnL>(&serde_json::to_string(&bo_pnl).unwrap()),
+    bo_pnl
+  );
+
+  // 7. Live testnet capture: `GET /api/v1/upDownCandles`
+  let ud_candles: RespGetUpDownCandles = decode(include_str!("fixtures/up_down_candles.json"));
+  assert_eq!(ud_candles.code(), ErrorCode::OK);
+  assert_eq!(ud_candles.next_cursor(), Some(1_798_160_100));
+  assert_eq!(ud_candles.candles().len(), 3);
+  let c0 = &ud_candles.candles()[0];
+  assert_eq!(c0.symbol(), "btc");
+  assert_eq!(c0.duration(), "5m");
+  assert_eq!(c0.resolution(), UpDownCandleResolution::ThirtySeconds);
+  assert_eq!(c0.timestamp(), 1_798_160_010);
+  assert_eq!(
+    c0.open(),
+    Decimal::from_str("49371.361672094493442048").unwrap()
+  );
+  assert_eq!(c0.provider(), "chainlink");
+  assert!(c0.feed_id().starts_with("0x0002ee67"));
+  assert_eq!(
+    decode::<RespGetUpDownCandles>(&serde_json::to_string(&ud_candles).unwrap()),
+    ud_candles
+  );
+
+  // 8..=12. Documented RFQ responses (`create`, `get`, `list`, `respond`, `update`)
+  let create_rfq: RespCreateRfq = decode(include_str!("fixtures/documented_create_rfq.json"));
+  assert_eq!(create_rfq.code(), ErrorCode::OK);
+  assert_eq!(create_rfq.id(), 5001);
+  assert_eq!(create_rfq.account_index(), AccountIndex::new(42));
+  assert_eq!(create_rfq.market_index(), MarketId::new(0));
+  assert_eq!(create_rfq.direction(), RfqDirection::Buy);
+  assert_eq!(
+    create_rfq.base_amount(),
+    Some(Decimal::from_str("10.50").unwrap())
+  );
+  assert_eq!(create_rfq.quote_amount(), None);
+  assert_eq!(create_rfq.status(), RfqStatus::Opened);
+  assert_eq!(
+    create_rfq.metadata().unwrap().requested_est_price(),
+    Some(Decimal::from_str("2500.00").unwrap())
+  );
+  assert!(create_rfq.responses().is_empty());
+  assert_eq!(
+    decode::<RespCreateRfq>(&serde_json::to_string(&create_rfq).unwrap()),
+    create_rfq
+  );
+
+  let get_rfq: RespGetRfq = decode(include_str!("fixtures/documented_get_rfq.json"));
+  assert_eq!(get_rfq.responses().len(), 2);
+  assert_eq!(
+    get_rfq.responses()[0].status(),
+    RfqResponseStatus::Acknowledged
+  );
+  assert_eq!(
+    get_rfq.responses()[1].status(),
+    RfqResponseStatus::LiquidityProvided
+  );
+  assert_eq!(
+    get_rfq.metadata().unwrap().requested_est_fill_fraction(),
+    Some(Decimal::from_str("1.0").unwrap())
+  );
+  assert_eq!(
+    decode::<RespGetRfq>(&serde_json::to_string(&get_rfq).unwrap()),
+    get_rfq
+  );
+
+  let list_rfqs: RespListRfqs = decode(include_str!("fixtures/documented_list_rfqs.json"));
+  assert_eq!(list_rfqs.code(), ErrorCode::OK);
+  assert_eq!(list_rfqs.next_cursor(), Some("cursor-rfq-2"));
+  assert_eq!(list_rfqs.rfqs().len(), 2);
+  assert_eq!(list_rfqs.rfqs()[0].direction(), RfqDirection::Hidden);
+  assert_eq!(list_rfqs.rfqs()[0].base_amount(), None);
+  assert_eq!(
+    list_rfqs.rfqs()[0].quote_amount(),
+    Some(Decimal::from_str("50000.00").unwrap())
+  );
+  assert_eq!(
+    list_rfqs.rfqs()[0].responses()[0].status(),
+    RfqResponseStatus::NotInterested
+  );
+  assert_eq!(list_rfqs.rfqs()[1].direction(), RfqDirection::Sell);
+  assert_eq!(list_rfqs.rfqs()[1].status(), RfqStatus::Closed);
+  assert_eq!(
+    decode::<RespListRfqs>(&serde_json::to_string(&list_rfqs).unwrap()),
+    list_rfqs
+  );
+
+  let respond_rfq: RespRespondToRfq =
+    decode(include_str!("fixtures/documented_respond_to_rfq.json"));
+  assert_eq!(respond_rfq.direction(), RfqDirection::Hidden);
+  assert_eq!(respond_rfq.responses().len(), 1);
+  assert_eq!(
+    decode::<RespRespondToRfq>(&serde_json::to_string(&respond_rfq).unwrap()),
+    respond_rfq
+  );
+
+  let update_rfq: RespUpdateRfq = decode(include_str!("fixtures/documented_update_rfq.json"));
+  assert_eq!(update_rfq.status(), RfqStatus::OrderCreated);
+  assert_eq!(
+    decode::<RespUpdateRfq>(&serde_json::to_string(&update_rfq).unwrap()),
+    update_rfq
+  );
+
+  // `RfqMetadata` builder round-trip
+  let meta = RfqMetadata::new()
+    .with_requested_est_price(Decimal::from_str("2500.00").unwrap())
+    .with_requested_max_slippage(Decimal::from_str("0.005").unwrap())
+    .with_worst_price(Decimal::from_str("2512.50").unwrap());
+  let meta_json = serde_json::to_string(&meta).unwrap();
+  assert_eq!(decode::<RfqMetadata>(&meta_json), meta);
+
+  // Null-slice fallback checks
+  let null_events: RespGetEvents<serde_json::Value> = decode(r#"{"code":200,"events":null}"#);
+  assert!(null_events.events().is_empty());
+  let null_slots: RespGetOperatorMarkets = decode(r#"{"code":200,"slots":null}"#);
+  assert!(null_slots.slots().is_empty());
+  let null_bo_pnl: RespGetBoPnL = decode(r#"{"code":200,"events":null}"#);
+  assert!(null_bo_pnl.events().is_empty());
+  let null_candles: RespGetUpDownCandles = decode(r#"{"code":200,"candles":null}"#);
+  assert!(null_candles.candles().is_empty());
+  let null_rfqs: RespListRfqs = decode(r#"{"code":200,"rfqs":null}"#);
+  assert!(null_rfqs.rfqs().is_empty());
+  let null_responses: RespGetRfq = decode(
+    r#"{"code":200,"id":1,"account_index":42,"market_index":0,"direction":1,"base_amount":"1","quote_amount":"","status":"opened","metadata":{},"responses":null,"created_at":1,"updated_at":1}"#,
+  );
+  assert!(null_responses.responses().is_empty());
+
+  #[cfg(feature = "strict-serde")]
+  {
+    assert!(
+      serde_json::from_str::<RespCreateEvent>(r#"{"code":200,"event_id":1,"extra":1}"#).is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespRegisterEventOrderBook>(
+        r#"{"code":200,"success":true,"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespGetEvents<serde_json::Value>>(
+        r#"{"code":200,"events":[],"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespGetOperatorMarkets>(r#"{"code":200,"slots":[],"extra":1}"#)
+        .is_err()
+    );
+    assert!(serde_json::from_str::<RespGetBoPnL>(r#"{"code":200,"events":[],"extra":1}"#).is_err());
+    assert!(
+      serde_json::from_str::<RespGetUpDownCandles>(r#"{"code":200,"candles":[],"extra":1}"#)
+        .is_err()
+    );
+    assert!(serde_json::from_str::<RfqMetadata>(r#"{"extra":"1"}"#).is_err());
+    assert!(
+      serde_json::from_str::<RespGetRfq>(
+        r#"{"code":200,"id":1,"account_index":42,"market_index":0,"direction":1,"base_amount":"1","quote_amount":"","status":"opened","metadata":{},"responses":[],"created_at":1,"updated_at":1,"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(serde_json::from_str::<RespListRfqs>(r#"{"code":200,"rfqs":[],"extra":1}"#).is_err());
   }
 }

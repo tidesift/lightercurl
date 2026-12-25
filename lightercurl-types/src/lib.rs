@@ -43,14 +43,15 @@ mod tests {
     Decimal, Utf8Bytes, VERSION,
     enums::{
       AccountTradingMode, AssetRouteType, BridgeDepositStatus, BridgeDepositStep,
-      CancelAllTimeInForce, CandleResolution, ErrorCode, ExchangeMetricFilter, ExchangeMetricKind,
-      ExchangeMetricPeriod, ExecuteStatsPeriod, ExportRecordType, ExportSideFilter,
-      ExportTradeTypeFilter, GroupingType, KeyType, L2TxAttributeType, LeaderboardTimeWindow,
-      LeaseStatus, MarginMode, MarginUpdateDirection, MarketFilterKind, MarketOutcome,
-      NotificationKind, OrderFillType, OrderType, PartnerStatsPeriod, PnlLeaderboardSortBy,
-      PointsLeaderboardType, PositionSign, RfqDirection, SelfTradeBehavior, SelfTradeEquality,
-      SettlementType, TimeInForce, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole,
-      TradeRoleFilter, TxStatus, TxType, VolumeQuotaPurchaseStatus,
+      CancelAllTimeInForce, CandleResolution, ErrorCode, EventKind, EventSortBy,
+      ExchangeMetricFilter, ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod,
+      ExportRecordType, ExportSideFilter, ExportTradeTypeFilter, GroupingType, KeyType,
+      L2TxAttributeType, LeaderboardTimeWindow, LeaseStatus, MarginMode, MarginUpdateDirection,
+      MarketFilterKind, MarketOutcome, NotificationKind, OrderFillType, OrderType,
+      PartnerStatsPeriod, PnlLeaderboardSortBy, PointsLeaderboardType, PositionSign, RfqDirection,
+      RfqStatus, RfqUpdateStatus, SelfTradeBehavior, SelfTradeEquality, SettlementType,
+      TimeInForce, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole, TradeRoleFilter,
+      TxStatus, TxType, UpDownCandleResolution, VolumeQuotaPurchaseStatus,
     },
     ids::{
       AccountIndex, ApiKeyIndex, AssetId, ChainId, MAX_ACCOUNT_INDEX, MAX_API_KEY_INDEX,
@@ -564,6 +565,50 @@ mod tests {
     assert_eq!(PointsLeaderboardType::Weekly.as_str(), "weekly");
     assert_eq!(PointsLeaderboardType::All.as_str(), "all");
     assert_eq!(PointsLeaderboardType::Competition.as_str(), "competition");
+
+    for (s, expected) in [
+      ("one_off", EventKind::OneOff),
+      ("recurrent", EventKind::Recurrent),
+    ] {
+      assert_eq!(EventKind::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert_eq!(EventKind::default(), EventKind::OneOff);
+    assert!(EventKind::from_str("daily").is_err());
+
+    for (s, expected) in [("id", EventSortBy::Id), ("start_at", EventSortBy::StartAt)] {
+      assert_eq!(EventSortBy::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert_eq!(EventSortBy::default(), EventSortBy::Id);
+    assert!(EventSortBy::from_str("end_at").is_err());
+
+    for (s, expected) in [
+      ("1s", UpDownCandleResolution::OneSecond),
+      ("30s", UpDownCandleResolution::ThirtySeconds),
+    ] {
+      assert_eq!(UpDownCandleResolution::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert_eq!(
+      UpDownCandleResolution::default(),
+      UpDownCandleResolution::OneSecond
+    );
+    assert!(UpDownCandleResolution::from_str("1m").is_err());
+
+    for (s, expected, full) in [
+      (
+        "order_created",
+        RfqUpdateStatus::OrderCreated,
+        RfqStatus::OrderCreated,
+      ),
+      ("closed", RfqUpdateStatus::Closed, RfqStatus::Closed),
+    ] {
+      assert_eq!(RfqUpdateStatus::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+      assert_eq!(RfqStatus::from(expected), full);
+    }
+    assert!(RfqUpdateStatus::from_str("opened").is_err());
 
     assert!(ErrorCode::OK.is_ok());
     assert!(!ErrorCode::INVALID_NONCE.is_ok());

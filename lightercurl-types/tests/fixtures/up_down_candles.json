@@ -1,0 +1,42 @@
+{
+  "code": 200,
+  "candles": [
+    {
+      "symbol": "btc",
+      "duration": "5m",
+      "resolution": "30s",
+      "timestamp": 1798160010,
+      "open": "49371.361672094493442048",
+      "high": "49371.67327945260269568",
+      "low": "49366.626075715710222336",
+      "close": "49366.626075715710222336",
+      "provider": "chainlink",
+      "feed_id": "0x0002ee6757e8822c00d273bc340fc24c9cafe123a4ff2ea1dbdb31944bc7d95f"
+    },
+    {
+      "symbol": "btc",
+      "duration": "5m",
+      "resolution": "30s",
+      "timestamp": 1798160040,
+      "open": "49366.014873418468425728",
+      "high": "49366.014873418468425728",
+      "low": "49347.670971592030027776",
+      "close": "49347.670971592030027776",
+      "provider": "chainlink",
+      "feed_id": "0x0002ee6757e8822c00d273bc340fc24c9cafe123a4ff2ea1dbdb31944bc7d95f"
+    },
+    {
+      "symbol": "btc",
+      "duration": "5m",
+      "resolution": "30s",
+      "timestamp": 1798160070,
+      "open": "49346.652008260516708352",
+      "high": "49346.652008260516708352",
+      "low": "49323.07176755883409408",
+      "close": "49323.07176755883409408",
+      "provider": "chainlink",
+      "feed_id": "0x0002ee6757e8822c00d273bc340fc24c9cafe123a4ff2ea1dbdb31944bc7d95f"
+    }
+  ],
+  "next_cursor": 1798160100
+}

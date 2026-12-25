@@ -2,6 +2,8 @@
 
 /// Account, position, asset, pool, API key, read-only token, nonce, and order models.
 pub mod account;
+/// Binary options events, operator market slots, binary options PnL, and up/down candle models.
+pub mod binary_options;
 /// Explorer API block, batch, market, and log models.
 pub mod explorer;
 /// LIT fee-credit lease option and account lease models.
@@ -16,6 +18,8 @@ pub mod notifications;
 pub mod points;
 /// Referral code, kickback, referral points, referral statistics, and user referral models.
 pub mod referral;
+/// Request-for-quote (RFQ) metadata, response, entry, and list models.
+pub mod rfq;
 /// System status, rollup height, configuration, L1 metadata, fee tiers, and announcements.
 pub mod system;
 /// Signed L2 transaction payloads, submission envelopes, and bridge/transfer histories.
