@@ -18,7 +18,7 @@ use vitrina::View;
 use crate::{
   error::{DecodeError, EncodeError},
   http::{EncodedRequest, HttpOperation, QueryBuilder},
-  network::{EndpointKind, HttpMethod},
+  network::{EndpointKind, HttpMethod, Venue},
 };
 
 /// `GET /api/v1/orderBooks` — Lists metadata for perpetual, spot, and binary-options order books.
@@ -49,7 +49,7 @@ impl GetOrderBooks {
 impl HttpOperation for GetOrderBooks {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = OrderBooks;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -97,7 +97,7 @@ impl GetOrderBookDetails {
 impl HttpOperation for GetOrderBookDetails {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = OrderBookDetails;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -137,7 +137,7 @@ pub struct GetOrderBookOrders {
 impl HttpOperation for GetOrderBookOrders {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = OrderBookOrders;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -180,7 +180,7 @@ pub struct GetRecentTrades {
 impl HttpOperation for GetRecentTrades {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 600;
   type Output = Trades;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -289,8 +289,16 @@ pub struct GetTrades {
 impl HttpOperation for GetTrades {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 200;
   type Output = Trades;
+
+  #[inline]
+  fn weight_on(&self, venue: Venue) -> u32 {
+    match venue {
+      Venue::Lighter => Self::WEIGHT,
+      Venue::Robinhood => 600,
+    }
+  }
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
     if self.limit == 0 {
@@ -347,7 +355,7 @@ pub struct GetCandles {
 impl HttpOperation for GetCandles {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = Candles;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -412,7 +420,7 @@ pub struct GetMarkPriceCandles {
 impl HttpOperation for GetMarkPriceCandles {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = MarkPriceCandles;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -463,7 +471,7 @@ pub struct GetFundingRates;
 impl HttpOperation for GetFundingRates {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = FundingRates;
 
   #[inline]
@@ -502,7 +510,7 @@ pub struct GetFundings {
 impl HttpOperation for GetFundings {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = Fundings;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -544,7 +552,7 @@ pub struct GetExchangeStats;
 impl HttpOperation for GetExchangeStats {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = ExchangeStats;
 
   #[inline]
@@ -589,7 +597,7 @@ impl GetAssetDetails {
 impl HttpOperation for GetAssetDetails {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = AssetDetails;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {

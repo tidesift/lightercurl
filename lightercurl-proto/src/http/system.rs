@@ -16,6 +16,9 @@ use crate::{
 };
 
 /// `GET /` — Returns basic Lighter node health, network ID, and Unix timestamp.
+///
+/// This endpoint lives outside `/api/v1` and has no published rate-limit weight; it uses the
+/// default REST weight of `300`.
 #[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
 pub struct GetStatus;
 
@@ -24,7 +27,7 @@ pub struct GetStatus;
 impl HttpOperation for GetStatus {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = Status;
 
   #[inline]
@@ -39,6 +42,9 @@ impl HttpOperation for GetStatus {
 }
 
 /// `GET /info` — Returns the L1 ZkLighter settlement contract address.
+///
+/// This endpoint lives outside `/api/v1` and has no published rate-limit weight; it uses the
+/// default REST weight of `300`.
 #[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
 pub struct GetContractAddress;
 
@@ -47,7 +53,7 @@ pub struct GetContractAddress;
 impl HttpOperation for GetContractAddress {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = ContractAddress;
 
   #[inline]
@@ -70,7 +76,7 @@ pub struct GetSystemConfig;
 impl HttpOperation for GetSystemConfig {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = SystemConfig;
 
   #[inline]
@@ -97,7 +103,7 @@ pub struct GetLayer1BasicInfo;
 impl HttpOperation for GetLayer1BasicInfo {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = Layer1BasicInfo;
 
   #[inline]
@@ -129,7 +135,7 @@ pub struct GetWithdrawalDelay;
 impl HttpOperation for GetWithdrawalDelay {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = WithdrawalDelay;
 
   #[inline]
@@ -176,7 +182,7 @@ pub struct GetTransferFeeInfo {
 impl HttpOperation for GetTransferFeeInfo {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 500;
   type Output = TransferFeeInfo;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
@@ -211,7 +217,7 @@ pub struct GetAnnouncements;
 impl HttpOperation for GetAnnouncements {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = Announcements;
 
   #[inline]
@@ -243,7 +249,7 @@ pub struct GetFeeTiers;
 impl HttpOperation for GetFeeTiers {
   const ENDPOINT: EndpointKind = EndpointKind::Rest;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 300;
   type Output = FeeTiers;
 
   #[inline]

@@ -19,7 +19,7 @@ use vitrina::View;
 use crate::{
   error::{DecodeError, EncodeError},
   http::{EncodedRequest, HttpOperation, QueryBuilder},
-  network::{EndpointKind, HttpMethod},
+  network::{EndpointKind, HttpMethod, Venue},
 };
 
 /// `GET /blocks` — Lists recent Lighter rollup blocks from the Explorer API.
@@ -72,8 +72,16 @@ pub struct GetExplorerBlock {
 impl HttpOperation for GetExplorerBlock {
   const ENDPOINT: EndpointKind = EndpointKind::Explorer;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 5;
   type Output = ExplorerBlock;
+
+  #[inline]
+  fn weight_on(&self, venue: Venue) -> u32 {
+    match venue {
+      Venue::Lighter => Self::WEIGHT,
+      Venue::Robinhood => 1,
+    }
+  }
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
     let path = format!("/blocks/{}", self.height);
@@ -261,8 +269,16 @@ pub struct GetExplorerAccountLogs {
 impl HttpOperation for GetExplorerAccountLogs {
   const ENDPOINT: EndpointKind = EndpointKind::Explorer;
   const METHOD: HttpMethod = HttpMethod::Get;
-  const WEIGHT: u32 = 1;
+  const WEIGHT: u32 = 4;
   type Output = Vec<ExplorerLog<serde_json::Value>>;
+
+  #[inline]
+  fn weight_on(&self, venue: Venue) -> u32 {
+    match venue {
+      Venue::Lighter => Self::WEIGHT,
+      Venue::Robinhood => 2,
+    }
+  }
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
     if self.param.is_empty() {
