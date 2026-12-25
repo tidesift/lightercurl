@@ -84,8 +84,9 @@ pub use nonce::{
   NonceError, NonceOutcome, NonceRecoveryAction, NonceSlotKey, OptimisticNonceState,
 };
 pub use rate_limit::{
-  DEFAULT_PREMIUM_WEIGHT_LIMIT, DEFAULT_STANDARD_WEIGHT_LIMIT, DEFAULT_WINDOW_MS, RateLimitBudget,
-  RateLimitConfig,
+  DEFAULT_BUILDER_WEIGHT_LIMIT, DEFAULT_PREMIUM_WEIGHT_LIMIT,
+  DEFAULT_ROBINHOOD_BUILDER_WEIGHT_LIMIT, DEFAULT_ROBINHOOD_PLUS_WEIGHT_LIMIT,
+  DEFAULT_STANDARD_MIN_WEIGHT, DEFAULT_WINDOW_MS, RateLimitBudget, RateLimitConfig,
 };
 
 #[cfg(test)]

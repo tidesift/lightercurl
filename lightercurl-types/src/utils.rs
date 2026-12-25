@@ -4,11 +4,22 @@
 pub(crate) mod serde_helpers {
   use core::fmt;
   use serde::{
-    Deserializer, Serialize, Serializer,
+    Deserialize, Deserializer, Serialize, Serializer,
     de::{Error as DeError, Visitor},
   };
 
-  use crate::Decimal;
+  use crate::{Decimal, Utf8Bytes};
+
+  /// Deserializes an optional string, accepting JSON `null` as an empty [`Utf8Bytes`].
+  ///
+  /// Go serializes a `nil` `[]byte` (such as `Sig` on unsigned or server-stripped L2 transactions)
+  /// as JSON `null`.
+  pub(crate) fn null_as_empty_utf8_bytes<'de, D>(deserializer: D) -> Result<Utf8Bytes, D::Error>
+  where
+    D: Deserializer<'de>,
+  {
+    Ok(Option::<Utf8Bytes>::deserialize(deserializer)?.unwrap_or_default())
+  }
 
   /// Serializes `Option<Decimal>` as a string (`""` when `None`) and deserializes `""` or `null`
   /// as `None`.
