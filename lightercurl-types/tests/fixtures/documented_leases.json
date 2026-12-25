@@ -1,0 +1,25 @@
+{
+  "code": 200,
+  "leases": [
+    {
+      "id": 101,
+      "master_account_index": 42,
+      "lease_amount": 100000000000,
+      "fee_amount": 1250000000,
+      "start": 1798000000000,
+      "end": 1800592000000,
+      "status": "leased"
+    },
+    {
+      "id": 100,
+      "master_account_index": 42,
+      "lease_amount": 50000000000,
+      "fee_amount": 0,
+      "start": 1797000000000,
+      "end": 1797604800000,
+      "status": "canceled",
+      "error": "insufficient balance"
+    }
+  ],
+  "next_cursor": "cursor-leases-2"
+}

@@ -4,8 +4,18 @@
 pub mod account;
 /// Explorer API block, batch, market, and log models.
 pub mod explorer;
+/// LIT fee-credit lease option and account lease models.
+pub mod fee_credits;
+/// Exchange metrics, execution statistics, partner statistics, oracle info, and token list models.
+pub mod info;
 /// Order-book metadata, depth, trade, candlestick, funding, and asset models.
 pub mod market;
+/// Account notification history models.
+pub mod notifications;
+/// Points leaderboard and live points total models.
+pub mod points;
+/// Referral code, kickback, referral points, referral statistics, and user referral models.
+pub mod referral;
 /// System status, rollup height, configuration, L1 metadata, fee tiers, and announcements.
 pub mod system;
 /// Signed L2 transaction payloads, submission envelopes, and bridge/transfer histories.

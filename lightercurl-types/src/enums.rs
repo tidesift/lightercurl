@@ -2640,6 +2640,309 @@ impl FromStr for BridgeDepositStep {
   }
 }
 
+/// LIT fee-credit lease lifecycle status (`status` on `LeaseEntry` from `GET /api/v1/leases`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum LeaseStatus {
+  /// Waiting for the lease fee payment (`"waiting_fee"`).
+  WaitingFee,
+  /// Lease is currently active (`"leased"`).
+  Leased,
+  /// Lease duration has elapsed (`"expired"`).
+  Expired,
+  /// Lease was canceled (`"canceled"`).
+  Canceled,
+}
+
+/// Reporting period for `GET /api/v1/exchangeMetrics` (`period` query parameter).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, as_str(attrs(inline)), display, is(attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum ExchangeMetricPeriod {
+  /// Trailing hour (`"h"`, supported for `tps`).
+  #[view(str = "h")]
+  #[cfg_attr(feature = "serde", serde(rename = "h"))]
+  Hour,
+  /// Trailing day (`"d"`, supported for `tps`).
+  #[view(str = "d")]
+  #[cfg_attr(feature = "serde", serde(rename = "d"))]
+  Day,
+  /// Trailing week (`"w"`).
+  #[view(str = "w")]
+  #[cfg_attr(feature = "serde", serde(rename = "w"))]
+  Week,
+  /// Trailing month (`"m"`).
+  #[view(str = "m")]
+  #[cfg_attr(feature = "serde", serde(rename = "m"))]
+  Month,
+  /// Trailing quarter (`"q"`).
+  #[view(str = "q")]
+  #[cfg_attr(feature = "serde", serde(rename = "q"))]
+  Quarter,
+  /// Trailing year (`"y"`).
+  #[view(str = "y")]
+  #[cfg_attr(feature = "serde", serde(rename = "y"))]
+  Year,
+  /// All-time history (`"all"`).
+  #[view(str = "all")]
+  #[cfg_attr(feature = "serde", serde(rename = "all"))]
+  All,
+}
+
+impl FromStr for ExchangeMetricPeriod {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "h" => Ok(Self::Hour),
+      "d" => Ok(Self::Day),
+      "w" => Ok(Self::Week),
+      "m" => Ok(Self::Month),
+      "q" => Ok(Self::Quarter),
+      "y" => Ok(Self::Year),
+      "all" => Ok(Self::All),
+      _ => Err(ParseEnumError::new("ExchangeMetricPeriod")),
+    }
+  }
+}
+
+/// Metric series selector for `GET /api/v1/exchangeMetrics` (`kind` query parameter).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum ExchangeMetricKind {
+  /// Trading volume (`"volume"`).
+  Volume,
+  /// Maker fees collected (`"maker_fee"`).
+  MakerFee,
+  /// Taker fees collected (`"taker_fee"`).
+  TakerFee,
+  /// Liquidation fees collected (`"liquidation_fee"`).
+  LiquidationFee,
+  /// Number of trades executed (`"trade_count"`).
+  TradeCount,
+  /// Number of liquidations (`"liquidation_count"`).
+  LiquidationCount,
+  /// Liquidation trading volume (`"liquidation_volume"`).
+  LiquidationVolume,
+  /// Deposit inflows (`"inflow"`).
+  Inflow,
+  /// Withdrawal outflows (`"outflow"`).
+  Outflow,
+  /// Transfer fees collected (`"transfer_fee"`).
+  TransferFee,
+  /// Withdrawal fees collected (`"withdraw_fee"`).
+  WithdrawFee,
+  /// Aggregate open interest (`"open_interest"`).
+  OpenInterest,
+  /// Total registered accounts (`"account_count"`).
+  AccountCount,
+  /// Active accounts count (`"active_account_count"`).
+  ActiveAccountCount,
+  /// Transactions per second (`"tps"`).
+  Tps,
+  /// Buyback amount (`"buyback"`).
+  Buyback,
+  /// Buyback USDC value (`"buyback_usdc"`).
+  BuybackUsdc,
+  /// Integrator-attributed maker fees (`"attribution_maker_fee"`).
+  AttributionMakerFee,
+  /// Integrator-attributed taker fees (`"attribution_taker_fee"`).
+  AttributionTakerFee,
+}
+
+/// Filter selector for `GET /api/v1/exchangeMetrics` (`filter` query parameter).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, as_str(attrs(inline)), display, is(attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum ExchangeMetricFilter {
+  /// Restrict trade-related metrics to a single market symbol (`"byMarket"`).
+  #[view(str = "byMarket")]
+  #[cfg_attr(feature = "serde", serde(rename = "byMarket"))]
+  ByMarket,
+}
+
+/// Reporting period for `GET /api/v1/executeStats` (`period` parameter and response field).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, as_str(attrs(inline)), display, is(attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum ExecuteStatsPeriod {
+  /// Trailing day (`"d"`).
+  #[view(str = "d")]
+  #[cfg_attr(feature = "serde", serde(rename = "d"))]
+  Day,
+  /// Trailing week (`"w"`).
+  #[view(str = "w")]
+  #[cfg_attr(feature = "serde", serde(rename = "w"))]
+  Week,
+  /// Trailing month (`"m"`).
+  #[view(str = "m")]
+  #[cfg_attr(feature = "serde", serde(rename = "m"))]
+  Month,
+  /// Trailing quarter (`"q"`).
+  #[view(str = "q")]
+  #[cfg_attr(feature = "serde", serde(rename = "q"))]
+  Quarter,
+  /// Trailing year (`"y"`).
+  #[view(str = "y")]
+  #[cfg_attr(feature = "serde", serde(rename = "y"))]
+  Year,
+  /// All-time history (`"all"`).
+  #[view(str = "all")]
+  #[cfg_attr(feature = "serde", serde(rename = "all"))]
+  All,
+}
+
+impl FromStr for ExecuteStatsPeriod {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "d" => Ok(Self::Day),
+      "w" => Ok(Self::Week),
+      "m" => Ok(Self::Month),
+      "q" => Ok(Self::Quarter),
+      "y" => Ok(Self::Year),
+      "all" => Ok(Self::All),
+      _ => Err(ParseEnumError::new("ExecuteStatsPeriod")),
+    }
+  }
+}
+
+/// Rolling window period for `GET /api/v2/partnerStats` (`period` query parameter).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, as_str(attrs(inline)), display, is(attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum PartnerStatsPeriod {
+  /// Rolling 7-day window (`"7d"`).
+  #[view(str = "7d")]
+  #[cfg_attr(feature = "serde", serde(rename = "7d"))]
+  SevenDays,
+  /// Rolling 30-day window (`"30d"`).
+  #[view(str = "30d")]
+  #[cfg_attr(feature = "serde", serde(rename = "30d"))]
+  ThirtyDays,
+}
+
+impl FromStr for PartnerStatsPeriod {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "7d" => Ok(Self::SevenDays),
+      "30d" => Ok(Self::ThirtyDays),
+      _ => Err(ParseEnumError::new("PartnerStatsPeriod")),
+    }
+  }
+}
+
+/// Token logo image file extension (`logo_extension` on `Token` from `GET /api/v1/tokenlist`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+pub enum TokenLogoExtension {
+  /// Vector SVG asset (`"svg"`).
+  Svg,
+  /// Raster PNG asset (`"png"`).
+  Png,
+}
+
+/// Token market category (`market` on `Token` from `GET /api/v1/tokenlist`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, as_str(attrs(inline)), display, is(attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum TokenMarketKind {
+  /// Spot market token (`"SPOT"`).
+  #[view(str = "SPOT")]
+  #[cfg_attr(feature = "serde", serde(rename = "SPOT"))]
+  Spot,
+  /// Perpetual futures market token (`"PERPS"`).
+  #[view(str = "PERPS")]
+  #[cfg_attr(feature = "serde", serde(rename = "PERPS"))]
+  Perps,
+}
+
+/// Token asset class (`asset_type` on `Token` from `GET /api/v1/tokenlist`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, as_str(attrs(inline)), display, is(attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum TokenAssetType {
+  /// Crypto-native asset (`"CRYPTO"`).
+  #[view(str = "CRYPTO")]
+  #[cfg_attr(feature = "serde", serde(rename = "CRYPTO"))]
+  Crypto,
+  /// Real-world asset (`"RWA"`).
+  #[view(str = "RWA")]
+  #[cfg_attr(feature = "serde", serde(rename = "RWA"))]
+  Rwa,
+}
+
+/// Notification category (`kind` on `Notification` and `GET /api/v1/notification/history`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum NotificationKind {
+  /// Position liquidation notice (`"liquidation"`).
+  Liquidation,
+  /// Auto-deleveraging notice (`"deleverage"`).
+  Deleverage,
+  /// Exchange announcement notice (`"announcement"`).
+  Announcement,
+  /// Deposit, withdrawal, or transfer cash-flow notice (`"cash_flow"`).
+  CashFlow,
+  /// Triggered price alert notice (`"price_alert"`).
+  PriceAlert,
+}
+
+/// Points leaderboard category (`type` query parameter on `GET /api/v1/leaderboard`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+pub enum PointsLeaderboardType {
+  /// Weekly points leaderboard (`"weekly"`).
+  Weekly,
+  /// All-time points leaderboard (`"all"`).
+  All,
+  /// Competition leaderboard (`"competition"`).
+  Competition,
+}
+
 impl fmt::Display for TxType {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(f, "{}", self.as_code())

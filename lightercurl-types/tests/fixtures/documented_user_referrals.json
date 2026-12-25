@@ -1,0 +1,48 @@
+{
+  "code": 200,
+  "cursor": "cursor-ref-2",
+  "referrals": [
+    {
+      "l1_address": "0x0000000000000000000000000000000000000002",
+      "referral_code": "LIGHTER42",
+      "used_at": 1797000000,
+      "trade_stats": {
+        "count": 45,
+        "volume": "75000.00",
+        "web_count": 45,
+        "web_volume": "75000.00",
+        "mobile_app_count": 0,
+        "mobile_app_volume": "0.00",
+        "mobile_browser_count": 0,
+        "mobile_browser_volume": "0.00",
+        "free_maker_volume": "25000.00",
+        "free_taker_volume": "0.00",
+        "non_free_maker_volume": "0.00",
+        "non_free_taker_volume": "50000.00",
+        "maker_fees_paid": "0.00",
+        "taker_fees_paid": "25.00"
+      },
+      "tier": "advanced",
+      "source": "web",
+      "live_points": 312.5,
+      "weekly_points": 48.0
+    }
+  ],
+  "used_code": "PARTNER1",
+  "totals": {
+    "count": 45,
+    "volume": "75000.00",
+    "free_maker_volume": "25000.00",
+    "free_taker_volume": "0.00",
+    "non_free_maker_volume": "0.00",
+    "non_free_taker_volume": "50000.00",
+    "maker_fees_paid": "0.00",
+    "taker_fees_paid": "25.00",
+    "total_referrals": 1,
+    "total_premium_referrals": 1,
+    "live_points": 312.5,
+    "weekly_points": 48.0
+  },
+  "used_code_eligible": true,
+  "l1_eligible": true
+}

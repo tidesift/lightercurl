@@ -1,0 +1,25 @@
+{
+  "code": 200,
+  "stats": [
+    {
+      "start_timestamp": 1797552000,
+      "end_timestamp": 1798156800,
+      "trade_stats": {
+        "count": 120,
+        "volume": "250000.50",
+        "web_count": 80,
+        "web_volume": "180000.25",
+        "mobile_app_count": 30,
+        "mobile_app_volume": "50000.00",
+        "mobile_browser_count": 10,
+        "mobile_browser_volume": "20000.25",
+        "free_maker_volume": "100000.00",
+        "free_taker_volume": "0.00",
+        "non_free_maker_volume": "50000.00",
+        "non_free_taker_volume": "100000.50",
+        "maker_fees_paid": "10.00",
+        "taker_fees_paid": "50.25"
+      }
+    }
+  ]
+}

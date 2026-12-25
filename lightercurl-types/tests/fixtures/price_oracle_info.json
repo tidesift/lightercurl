@@ -1,0 +1,72 @@
+{
+  "code": 200,
+  "computed_at_ms": 1798176230773,
+  "markets": [
+    {
+      "symbol": "ETH",
+      "pre_market": false,
+      "index": {
+        "source": "median",
+        "using_median": true,
+        "using_internal_price": false,
+        "median_sources": [
+          "pythpro / usdt",
+          "chainlink / usdt",
+          "binance",
+          "okx",
+          "kraken"
+        ],
+        "price_cap_bps": 0,
+        "price_cap_reference_price": 0,
+        "last_accepted_at_ms": 1798176228174,
+        "awaiting_sources": false,
+        "awaiting_verification": false,
+        "stale": false
+      },
+      "mark": {
+        "source": "median",
+        "using_median": true,
+        "using_internal_price": false,
+        "median_sources": [
+          "chainlink / usdt",
+          "binance",
+          "okx"
+        ],
+        "price_cap_bps": 0,
+        "price_cap_reference_price": 0,
+        "last_accepted_at_ms": 1798176229773,
+        "awaiting_sources": false,
+        "awaiting_verification": false,
+        "stale": false
+      }
+    },
+    {
+      "symbol": "ANT",
+      "pre_market": true,
+      "index": {
+        "source": "internal_price",
+        "using_median": false,
+        "using_internal_price": true,
+        "median_sources": [],
+        "price_cap_bps": 0,
+        "price_cap_reference_price": 0,
+        "last_accepted_at_ms": 1798176230674,
+        "awaiting_sources": false,
+        "awaiting_verification": false,
+        "stale": false
+      },
+      "mark": {
+        "source": "internal_price",
+        "using_median": false,
+        "using_internal_price": true,
+        "median_sources": [],
+        "price_cap_bps": 1000,
+        "price_cap_reference_price": 156.849815696,
+        "last_accepted_at_ms": 1798176230674,
+        "awaiting_sources": false,
+        "awaiting_verification": false,
+        "stale": false
+      }
+    }
+  ]
+}
