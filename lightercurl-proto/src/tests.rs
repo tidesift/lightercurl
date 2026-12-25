@@ -504,6 +504,44 @@ mod heap_tests {
     let _ =
       crate::http::tx::CreateIntentAddress::new("42161", addr, lightercurl_types::Decimal::ONE);
     let _ = crate::http::tx::GetLatestDeposit::new(addr);
+    let m_bo = lightercurl_types::ids::MarketId::new(4116);
+    let create_ev =
+      crate::http::binary_options::CreateEvent::new(acc, "Match", 1_000, 2_000).with_auth("ev-sec");
+    assert!(!std::format!("{create_ev:?}").contains("ev-sec"));
+    let reg_ev =
+      crate::http::binary_options::RegisterEventOrderBook::new(acc, 7, m_bo).with_auth("reg-sec");
+    assert!(!std::format!("{reg_ev:?}").contains("reg-sec"));
+    let upd_ev = crate::http::binary_options::UpdateEvent::new(7, acc, "Match", 1_000, 2_000)
+      .with_auth("upd-sec");
+    assert!(!std::format!("{upd_ev:?}").contains("upd-sec"));
+    let _ = crate::http::binary_options::GetEvents::new().with_limit(5);
+    let _ = crate::http::binary_options::GetOperatorMarkets::new(acc).with_limit(10);
+    let bo_pnl = crate::http::binary_options::GetBoPnL::new(acc, "pnl-sec");
+    assert!(!std::format!("{bo_pnl:?}").contains("pnl-sec"));
+    let _ = crate::http::binary_options::GetUpDownCandles::new("btc", "5m", 100, 200);
+    let create_rfq = crate::http::rfq::CreateRfq::by_base_amount(
+      m_bo,
+      lightercurl_types::Decimal::ONE,
+      lightercurl_types::enums::RfqDirection::Buy,
+      "rfq-sec",
+    );
+    assert!(!std::format!("{create_rfq:?}").contains("rfq-sec"));
+    let get_rfq = crate::http::rfq::GetRfq::new(1, "rfq-sec");
+    assert!(!std::format!("{get_rfq:?}").contains("rfq-sec"));
+    let list_rfqs = crate::http::rfq::ListRfqs::new("rfq-sec");
+    assert!(!std::format!("{list_rfqs:?}").contains("rfq-sec"));
+    let resp_rfq = crate::http::rfq::RespondToRfq::new(
+      1,
+      lightercurl_types::enums::RfqResponseStatus::Acknowledged,
+      "rfq-sec",
+    );
+    assert!(!std::format!("{resp_rfq:?}").contains("rfq-sec"));
+    let upd_rfq = crate::http::rfq::UpdateRfq::new(
+      1,
+      lightercurl_types::enums::RfqUpdateStatus::Closed,
+      "rfq-sec",
+    );
+    assert!(!std::format!("{upd_rfq:?}").contains("rfq-sec"));
   }
 }
 
@@ -515,15 +553,17 @@ mod serde_proto_tests {
   use lightercurl_types::{
     Decimal,
     enums::{
-      BridgeDepositStatus, BridgeDepositStep, CandleResolution, ErrorCode, ExchangeMetricFilter,
-      ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod, ExportRecordType,
-      ExportSideFilter, ExportTradeTypeFilter, LeaderboardTimeWindow, LeaseStatus,
-      MarketFilterKind, MarketKind, NotificationKind, OrderFillType, PartnerStatsPeriod,
-      PnlLeaderboardSortBy, PointsLeaderboardType, TokenAssetType, TokenLogoExtension,
-      TokenMarketKind, TradeRole, TradeRoleFilter, TradeType, TxType, VolumeQuotaPurchaseStatus,
+      BridgeDepositStatus, BridgeDepositStep, CandleResolution, ErrorCode, EventKind, EventSortBy,
+      ExchangeMetricFilter, ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod,
+      ExportRecordType, ExportSideFilter, ExportTradeTypeFilter, LeaderboardTimeWindow,
+      LeaseStatus, MarketFilterKind, MarketKind, NotificationKind, OrderFillType,
+      PartnerStatsPeriod, PnlLeaderboardSortBy, PointsLeaderboardType, RfqDirection,
+      RfqResponseStatus, RfqStatus, RfqUpdateStatus, TokenAssetType, TokenLogoExtension,
+      TokenMarketKind, TradeRole, TradeRoleFilter, TradeType, TxType, UpDownCandleResolution,
+      VolumeQuotaPurchaseStatus,
     },
     ids::{AccountIndex, ApiKeyIndex, AssetId, BatchNumber, BlockHeight, MarketId, Nonce},
-    rest::tx::ReqSendTx,
+    rest::{rfq::RfqMetadata, tx::ReqSendTx},
     ws::{
       AccountMarketSubscription, CandleSubscription, Subscription, UpDownCandleSubscription,
       WsMessage, WsOrderBookUpdate, WsSendTxBatchData, WsSendTxData,
@@ -542,6 +582,10 @@ mod serde_proto_tests {
         GetMakerOnlyApiKeys, GetNextNonce, GetPnlLeaderboard, GetPositionFunding,
         GetPublicPoolsMetadata, RevokeApiToken, SetAccountMetadata, SetApiKeyRestrictions,
         SetMakerOnlyApiKeys,
+      },
+      binary_options::{
+        CreateEvent, GetBoPnL, GetEvents, GetOperatorMarkets, GetUpDownCandles,
+        RegisterEventOrderBook, UpdateEvent,
       },
       decode_enveloped_response, decode_explorer_response, decode_json, decode_lighter_response,
       encode_json,
@@ -565,6 +609,7 @@ mod serde_proto_tests {
         CreateReferralCode, GetReferralCode, GetReferralPoints, GetReferralStats, GetUserReferrals,
         UpdateReferralCode, UpdateReferralKickback, UseReferralCode,
       },
+      rfq::{CreateRfq, GetRfq, ListRfqs, RespondToRfq, RfqAmount, UpdateRfq},
       system::{
         GetAnnouncements, GetContractAddress, GetCurrentHeight, GetFaucet, GetFeeTiers,
         GetLayer1BasicInfo, GetStatus, GetSystemConfig, GetTransferFeeInfo, GetWithdrawalDelay,
@@ -2407,6 +2452,34 @@ mod serde_proto_tests {
     assert_weights(&UseReferralCode::new(addr, "CODE", "tok"), 3_000, 3_000);
     assert_weights(&GetUserReferrals::new(addr, "tok"), 300, 300);
 
+    // Binary options operations (7)
+    assert_weights(&CreateEvent::new(acc, "Match", 1_000, 2_000), 300, 300);
+    assert_weights(&RegisterEventOrderBook::new(acc, 7, m), 300, 300);
+    assert_weights(&UpdateEvent::new(7, acc, "Match", 1_000, 2_000), 300, 300);
+    assert_weights(&GetEvents::new(), 300, 300);
+    assert_weights(&GetOperatorMarkets::new(acc), 300, 300);
+    assert_weights(&GetBoPnL::new(acc, "tok"), 300, 300);
+    assert_weights(&GetUpDownCandles::new("btc", "5m", 100, 200), 300, 300);
+
+    // RFQ operations (5)
+    assert_weights(
+      &CreateRfq::by_base_amount(m, Decimal::ONE, RfqDirection::Buy, "tok"),
+      800,
+      300,
+    );
+    assert_weights(&GetRfq::new(5001, "tok"), 300, 300);
+    assert_weights(&ListRfqs::new("tok"), 300, 300);
+    assert_weights(
+      &RespondToRfq::new(5001, RfqResponseStatus::Acknowledged, "tok"),
+      300,
+      300,
+    );
+    assert_weights(
+      &UpdateRfq::new(5001, RfqUpdateStatus::Closed, "tok"),
+      300,
+      300,
+    );
+
     // Explorer operations (8)
     assert_weights(&GetExplorerBlocks::default(), 1, 1);
     assert_weights(&GetExplorerBlock::new(BlockHeight::new(1)), 5, 1);
@@ -3990,5 +4063,543 @@ mod serde_proto_tests {
       )
       .unwrap();
     assert!(gur_resp.l1_eligible());
+  }
+
+  #[test]
+  fn binary_options_and_rfq_operations() {
+    let acc = AccountIndex::new(13);
+    let m = MarketId::new(4116);
+
+    // 1. POST /api/v1/event/create (optional auth via header or form)
+    assert!(matches!(
+      CreateEvent::new(acc, "Title", 1_000, 2_000)
+        .with_auth("")
+        .encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      CreateEvent::new(acc, "", 1_000, 2_000)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      CreateEvent::new(acc, "Title", 2_000, 2_000)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      CreateEvent::new(acc, "Title", 1_000, 2_000)
+        .with_recurrence_period_seconds(-1)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      CreateEvent::new(acc, "Title", 1_000, 2_000)
+        .with_event_kind(EventKind::Recurrent)
+        .with_recurrence_period_seconds(0)
+        .encode_request()
+        .is_err()
+    );
+    let ce = CreateEvent::new(acc, "T1 vs Gen.G", 1_798_170_626_053, 1_799_380_226_053)
+      .with_auth("ev-body-secret")
+      .with_description("Test match")
+      .with_tag("esports-lol")
+      .with_event_kind(EventKind::OneOff)
+      .with_recurrence_period_seconds(0)
+      .with_metadata(r#"{"type":"multi"}"#);
+    assert_eq!(ce.account_index(), acc);
+    assert_eq!(ce.title(), "T1 vs Gen.G");
+    assert_eq!(ce.event_kind(), Some(EventKind::OneOff));
+    assert!(!std::format!("{ce:?}").contains("ev-body-secret"));
+    let ce_req = ce.encode_request().unwrap();
+    assert_eq!(ce_req.method(), HttpMethod::Post);
+    assert_eq!(ce_req.path_and_query(), "/api/v1/event/create");
+    assert_eq!(
+      ce_req.content_type(),
+      Some("application/x-www-form-urlencoded")
+    );
+    assert_eq!(ce_req.auth_token(), None);
+    assert_eq!(
+      core::str::from_utf8(ce_req.body_bytes()).unwrap(),
+      "auth=ev-body-secret&account_index=13&title=T1%20vs%20Gen.G&description=Test%20match&tag=esports-lol&event_kind=one_off&recurrence_period_seconds=0&start_at=1798170626053&end_at=1799380226053&metadata=%7B%22type%22%3A%22multi%22%7D"
+    );
+    let ce_hdr = CreateEvent::new(acc, "BTC Up", 100, 200)
+      .authenticated("ev-hdr-secret")
+      .encode_request()
+      .unwrap();
+    assert_eq!(ce_hdr.auth_token(), Some("ev-hdr-secret"));
+    assert_eq!(
+      core::str::from_utf8(ce_hdr.body_bytes()).unwrap(),
+      "account_index=13&title=BTC%20Up&start_at=100&end_at=200"
+    );
+    let ce_resp = ce
+      .decode_response(200, br#"{"code":200,"event_id":1001}"#)
+      .unwrap();
+    assert_eq!(ce_resp.event_id(), 1001);
+
+    // 2. POST /api/v1/event/registerOrderBook
+    assert!(matches!(
+      RegisterEventOrderBook::new(acc, 7, m)
+        .with_auth("")
+        .encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      RegisterEventOrderBook::new(acc, 0, m)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      RegisterEventOrderBook::new(acc, 7, MarketId::NIL)
+        .encode_request()
+        .is_err()
+    );
+    let reg = RegisterEventOrderBook::new(acc, 7, m).with_auth("reg-secret");
+    assert_eq!(reg.account_index(), acc);
+    assert_eq!(reg.event_id(), 7);
+    assert_eq!(reg.market_index(), m);
+    assert!(!std::format!("{reg:?}").contains("reg-secret"));
+    let reg_req = reg.encode_request().unwrap();
+    assert_eq!(reg_req.method(), HttpMethod::Post);
+    assert_eq!(reg_req.path_and_query(), "/api/v1/event/registerOrderBook");
+    assert_eq!(
+      core::str::from_utf8(reg_req.body_bytes()).unwrap(),
+      "auth=reg-secret&account_index=13&event_id=7&market_index=4116"
+    );
+    assert!(
+      reg
+        .decode_response(200, br#"{"code":200,"success":true}"#)
+        .unwrap()
+        .success()
+    );
+
+    // 3. POST /api/v1/event/update
+    assert!(matches!(
+      UpdateEvent::new(7, acc, "Title", 1_000, 2_000)
+        .with_auth("")
+        .encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      UpdateEvent::new(0, acc, "Title", 1_000, 2_000)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      UpdateEvent::new(7, acc, "", 1_000, 2_000)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      UpdateEvent::new(7, acc, "Title", 2_000, 1_000)
+        .encode_request()
+        .is_err()
+    );
+    let ue = UpdateEvent::new(7, acc, "Updated", 1_000, 2_000)
+      .with_tag("esports-lol")
+      .with_event_kind(EventKind::Recurrent)
+      .with_recurrence_period_seconds(300)
+      .with_metadata(r#"{"ActiveDelay":"live"}"#);
+    let ue_auth = ue.clone().authenticated("ue-hdr-secret");
+    assert!(!std::format!("{ue_auth:?}").contains("ue-hdr-secret"));
+    let ue_req = ue_auth.encode_request().unwrap();
+    assert_eq!(ue_req.method(), HttpMethod::Post);
+    assert_eq!(ue_req.path_and_query(), "/api/v1/event/update");
+    assert_eq!(ue_req.auth_token(), Some("ue-hdr-secret"));
+    assert_eq!(
+      core::str::from_utf8(ue_req.body_bytes()).unwrap(),
+      "event_id=7&account_index=13&title=Updated&tag=esports-lol&event_kind=recurrent&recurrence_period_seconds=300&start_at=1000&end_at=2000&metadata=%7B%22ActiveDelay%22%3A%22live%22%7D"
+    );
+    assert!(
+      ue.decode_response(200, br#"{"code":200,"message":"ok"}"#)
+        .unwrap()
+        .code()
+        .is_ok()
+    );
+
+    // 4. GET /api/v1/events (public read + Authenticated<Op>)
+    assert!(
+      GetEvents::new()
+        .with_event_ids(std::vec![7])
+        .with_market_ids(std::vec![m])
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetEvents::new()
+        .with_event_ids(std::vec![])
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetEvents::new()
+        .with_event_ids(std::vec![0])
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetEvents::new()
+        .with_event_ids((1..=51).collect())
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetEvents::new()
+        .with_market_ids(std::vec![])
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetEvents::new()
+        .with_market_ids(std::vec![MarketId::NIL])
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetEvents::new()
+        .with_market_ids((1..=51).map(MarketId::new).collect())
+        .encode_request()
+        .is_err()
+    );
+    assert!(GetEvents::new().with_limit(0).encode_request().is_err());
+    assert!(GetEvents::new().with_tag("").encode_request().is_err());
+    assert!(
+      GetEvents::new()
+        .with_start_from_ms(200)
+        .with_start_before_ms(200)
+        .encode_request()
+        .is_err()
+    );
+    assert_eq!(
+      GetEvents::new().encode_request().unwrap().path_and_query(),
+      "/api/v1/events"
+    );
+    let ev_by_ids = GetEvents::new()
+      .with_event_ids(std::vec![7, 8])
+      .with_creator_account_index(acc)
+      .with_cursor(6)
+      .with_active(true)
+      .with_limit(25)
+      .with_tag("esports-lol")
+      .with_event_kind(EventKind::OneOff)
+      .with_start_from_ms(1_798_000_000_000)
+      .with_start_before_ms(1_799_000_000_000)
+      .with_sort(EventSortBy::StartAt)
+      .with_order(SortDirection::Asc);
+    assert_eq!(
+      ev_by_ids.encode_request().unwrap().path_and_query(),
+      "/api/v1/events?event_ids=7%2C8&creator_account_index=13&cursor=6&active=true&limit=25&tag=esports-lol&event_kind=one_off&start_from=1798000000000&start_before=1799000000000&sort=start_at&order=asc"
+    );
+    let ev_by_mkts = GetEvents::new()
+      .with_market_ids(std::vec![m, MarketId::new(4117)])
+      .authenticated("ev-read-tok");
+    let ev_by_mkts_req = ev_by_mkts.encode_request().unwrap();
+    assert_eq!(ev_by_mkts_req.auth_token(), Some("ev-read-tok"));
+    assert_eq!(
+      ev_by_mkts_req.path_and_query(),
+      "/api/v1/events?market_ids=4116%2C4117"
+    );
+    let ev_resp = ev_by_ids
+      .decode_response(200, br#"{"code":200,"events":[]}"#)
+      .unwrap();
+    assert!(ev_resp.events().is_empty());
+
+    // 5. GET /api/v1/operatorMarkets (public read)
+    assert!(
+      GetOperatorMarkets::new(acc)
+        .with_limit(0)
+        .encode_request()
+        .is_err()
+    );
+    let om = GetOperatorMarkets::new(acc).with_cursor(1413).with_limit(3);
+    assert_eq!(om.operator_account_index(), acc);
+    assert_eq!(om.cursor(), Some(1413));
+    assert_eq!(om.limit(), Some(3));
+    assert_eq!(
+      om.encode_request().unwrap().path_and_query(),
+      "/api/v1/operatorMarkets?operator_account_index=13&cursor=1413&limit=3"
+    );
+    let om_resp = om
+      .decode_response(
+        200,
+        br#"{"code":200,"next_cursor":1416,"slots":[{"market_slot":1415,"market":null}]}"#,
+      )
+      .unwrap();
+    assert_eq!(om_resp.slots().len(), 1);
+    assert!(om_resp.slots()[0].market().is_none());
+
+    // 6. GET /api/v1/portfolio/boPnl (required auth)
+    assert!(matches!(
+      GetBoPnL::new(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      GetBoPnL::new(acc, "tok")
+        .with_event_id(0)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetBoPnL::new(acc, "tok")
+        .with_limit(0)
+        .encode_request()
+        .is_err()
+    );
+    let bo_pnl = GetBoPnL::new(acc, "bopnl-secret")
+      .with_event_id(7)
+      .with_cursor(6)
+      .with_limit(20);
+    assert!(!std::format!("{bo_pnl:?}").contains("bopnl-secret"));
+    let bo_pnl_req = bo_pnl.encode_request().unwrap();
+    assert_eq!(bo_pnl_req.auth_token(), Some("bopnl-secret"));
+    assert_eq!(
+      bo_pnl_req.path_and_query(),
+      "/api/v1/portfolio/boPnl?account_index=13&event_id=7&cursor=6&limit=20"
+    );
+    let bo_pnl_resp = bo_pnl
+      .decode_response(200, br#"{"code":200,"events":[]}"#)
+      .unwrap();
+    assert!(bo_pnl_resp.events().is_empty());
+
+    // 7. GET /api/v1/upDownCandles (public read, Unix seconds)
+    assert!(
+      GetUpDownCandles::new("", "5m", 100, 200)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetUpDownCandles::new("btc", "", 100, 200)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetUpDownCandles::new("btc", "5m", -1, 200)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetUpDownCandles::new("btc", "5m", 200, 100)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetUpDownCandles::new("btc", "5m", 100, 200)
+        .with_limit(0)
+        .encode_request()
+        .is_err()
+    );
+    let udc = GetUpDownCandles::new("btc", "5m", 1_798_160_010, 1_798_160_200)
+      .with_resolution(UpDownCandleResolution::ThirtySeconds)
+      .with_limit(3);
+    assert_eq!(
+      udc.encode_request().unwrap().path_and_query(),
+      "/api/v1/upDownCandles?symbol=btc&duration=5m&resolution=30s&start_timestamp=1798160010&end_timestamp=1798160200&limit=3"
+    );
+    let udc_resp = udc
+      .decode_response(200, br#"{"code":200,"candles":[]}"#)
+      .unwrap();
+    assert!(udc_resp.candles().is_empty());
+
+    // 8. POST /api/v1/rfq/create (required auth, weight 800 Lighter / 300 Robinhood)
+    let m0 = MarketId::new(0);
+    assert!(matches!(
+      CreateRfq::by_base_amount(m0, Decimal::ONE, RfqDirection::Buy, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      CreateRfq::by_base_amount(MarketId::NIL, Decimal::ONE, RfqDirection::Buy, "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      CreateRfq::by_base_amount(m0, Decimal::ONE, RfqDirection::Hidden, "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      CreateRfq::by_base_amount(m0, Decimal::ZERO, RfqDirection::Buy, "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      CreateRfq::by_quote_amount(m0, -Decimal::ONE, RfqDirection::Sell, "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      CreateRfq::by_base_amount(m0, Decimal::ONE, RfqDirection::Buy, "tok")
+        .with_metadata("")
+        .encode_request()
+        .is_err()
+    );
+    let rfq_meta = RfqMetadata::new().with_mark_price(Decimal::from_str("2500.00").unwrap());
+    let crfq_base = CreateRfq::by_base_amount(
+      m0,
+      Decimal::from_str("10.50").unwrap(),
+      RfqDirection::Buy,
+      "crfq-secret",
+    )
+    .with_metadata_struct(&rfq_meta)
+    .unwrap();
+    assert_eq!(crfq_base.market_index(), m0);
+    assert_eq!(
+      crfq_base.amount(),
+      RfqAmount::Base(Decimal::from_str("10.50").unwrap())
+    );
+    assert_eq!(crfq_base.direction(), RfqDirection::Buy);
+    assert_eq!(crfq_base.weight_on(Venue::Lighter), 800);
+    assert_eq!(crfq_base.weight_on(Venue::Robinhood), 300);
+    assert!(!std::format!("{crfq_base:?}").contains("crfq-secret"));
+    let crfq_base_req = crfq_base.encode_request().unwrap();
+    assert_eq!(crfq_base_req.method(), HttpMethod::Post);
+    assert_eq!(crfq_base_req.path_and_query(), "/api/v1/rfq/create");
+    assert_eq!(crfq_base_req.auth_token(), Some("crfq-secret"));
+    assert_eq!(crfq_base_req.weight(), 800);
+    assert_eq!(
+      core::str::from_utf8(crfq_base_req.body_bytes()).unwrap(),
+      "market_index=0&base_amount=10.50&direction=1&metadata=%7B%22mark_price%22%3A%222500.00%22%7D"
+    );
+
+    let crfq_quote = CreateRfq::by_quote_amount(
+      MarketId::new(1),
+      Decimal::from_str("50000.00").unwrap(),
+      RfqDirection::Sell,
+      "crfq-q-secret",
+    );
+    let crfq_quote_req = crfq_quote.encode_request().unwrap();
+    assert_eq!(
+      core::str::from_utf8(crfq_quote_req.body_bytes()).unwrap(),
+      "market_index=1&quote_amount=50000.00&direction=0"
+    );
+    let crfq_resp = crfq_base
+      .decode_response(
+        200,
+        br#"{"code":200,"id":5001,"account_index":13,"market_index":0,"direction":1,"base_amount":"10.50","quote_amount":"","status":"opened","metadata":{},"responses":[],"created_at":1,"updated_at":1}"#,
+      )
+      .unwrap();
+    assert_eq!(crfq_resp.id(), 5001);
+    assert_eq!(crfq_resp.status(), RfqStatus::Opened);
+
+    // 9. GET /api/v1/rfq/get (required auth)
+    assert!(matches!(
+      GetRfq::new(5001, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(GetRfq::new(0, "tok").encode_request().is_err());
+    let grfq = GetRfq::new(5001, "grfq-secret");
+    assert!(!std::format!("{grfq:?}").contains("grfq-secret"));
+    let grfq_req = grfq.encode_request().unwrap();
+    assert_eq!(grfq_req.auth_token(), Some("grfq-secret"));
+    assert_eq!(grfq_req.path_and_query(), "/api/v1/rfq/get?rfq_id=5001");
+    assert_eq!(
+      grfq
+        .decode_response(
+          200,
+          br#"{"code":200,"id":5001,"account_index":13,"market_index":0,"direction":-1,"base_amount":"10.50","quote_amount":"","status":"opened","metadata":{},"responses":[],"created_at":1,"updated_at":1}"#,
+        )
+        .unwrap()
+        .direction(),
+      RfqDirection::Hidden
+    );
+
+    // 10. GET /api/v1/rfq/list (required auth)
+    assert!(matches!(
+      ListRfqs::new("").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(ListRfqs::new("tok").with_limit(0).encode_request().is_err());
+    let lrfq_min = ListRfqs::new("lrfq-secret");
+    assert!(!std::format!("{lrfq_min:?}").contains("lrfq-secret"));
+    assert_eq!(
+      lrfq_min.encode_request().unwrap().path_and_query(),
+      "/api/v1/rfq/list"
+    );
+    let lrfq = ListRfqs::new("lrfq-secret")
+      .with_account_index(acc)
+      .with_status(RfqStatus::Opened)
+      .with_cursor("c-rfq")
+      .with_limit(20);
+    let lrfq_req = lrfq.encode_request().unwrap();
+    assert_eq!(lrfq_req.auth_token(), Some("lrfq-secret"));
+    assert_eq!(
+      lrfq_req.path_and_query(),
+      "/api/v1/rfq/list?account_index=13&status=opened&cursor=c-rfq&limit=20"
+    );
+    assert!(
+      lrfq
+        .decode_response(200, br#"{"code":200,"rfqs":[]}"#)
+        .unwrap()
+        .rfqs()
+        .is_empty()
+    );
+
+    // 11. POST /api/v1/rfq/respond (required auth)
+    assert!(matches!(
+      RespondToRfq::new(5001, RfqResponseStatus::Acknowledged, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      RespondToRfq::new(0, RfqResponseStatus::Acknowledged, "tok")
+        .encode_request()
+        .is_err()
+    );
+    let rrfq = RespondToRfq::new(5001, RfqResponseStatus::LiquidityProvided, "rrfq-secret");
+    assert!(!std::format!("{rrfq:?}").contains("rrfq-secret"));
+    let rrfq_req = rrfq.encode_request().unwrap();
+    assert_eq!(rrfq_req.method(), HttpMethod::Post);
+    assert_eq!(rrfq_req.path_and_query(), "/api/v1/rfq/respond");
+    assert_eq!(rrfq_req.auth_token(), Some("rrfq-secret"));
+    assert_eq!(
+      core::str::from_utf8(rrfq_req.body_bytes()).unwrap(),
+      "rfq_id=5001&status=liquidity_provided"
+    );
+    assert_eq!(
+      rrfq
+        .decode_response(
+          200,
+          br#"{"code":200,"id":5001,"account_index":13,"market_index":0,"direction":-1,"base_amount":"10.50","quote_amount":"","status":"opened","metadata":{},"responses":[{"account_index":101,"status":"liquidity_provided","responded_at":1,"updated_at":2}],"created_at":1,"updated_at":2}"#,
+        )
+        .unwrap()
+        .responses()[0]
+        .status(),
+      RfqResponseStatus::LiquidityProvided
+    );
+
+    // 12. POST /api/v1/rfq/update (required auth)
+    assert!(matches!(
+      UpdateRfq::new(5001, RfqUpdateStatus::Closed, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      UpdateRfq::new(0, RfqUpdateStatus::Closed, "tok")
+        .encode_request()
+        .is_err()
+    );
+    let urfq = UpdateRfq::new(5001, RfqUpdateStatus::OrderCreated, "urfq-secret");
+    assert!(!std::format!("{urfq:?}").contains("urfq-secret"));
+    let urfq_req = urfq.encode_request().unwrap();
+    assert_eq!(urfq_req.method(), HttpMethod::Post);
+    assert_eq!(urfq_req.path_and_query(), "/api/v1/rfq/update");
+    assert_eq!(urfq_req.auth_token(), Some("urfq-secret"));
+    assert_eq!(
+      core::str::from_utf8(urfq_req.body_bytes()).unwrap(),
+      "rfq_id=5001&status=order_created"
+    );
+    assert_eq!(
+      urfq
+        .decode_response(
+          200,
+          br#"{"code":200,"id":5001,"account_index":13,"market_index":0,"direction":1,"base_amount":"10.50","quote_amount":"","status":"order_created","metadata":{},"responses":[],"created_at":1,"updated_at":3}"#,
+        )
+        .unwrap()
+        .status(),
+      RfqStatus::OrderCreated
+    );
+    assert!(
+      urfq
+        .decode_response(400, br#"{"code":20001,"message":"invalid rfq"}"#)
+        .unwrap_err()
+        .is_api()
+    );
   }
 }

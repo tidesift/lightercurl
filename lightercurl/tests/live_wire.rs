@@ -15,7 +15,7 @@
 use std::{
   collections::BTreeSet,
   thread,
-  time::{Duration, Instant},
+  time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use lightercurl::{
@@ -27,6 +27,7 @@ use lightercurl::{
         GetAccount, GetAccountActiveOrders, GetAccountInactiveOrders, GetAccountLimits,
         GetAccountMetadata, GetApiKeys, GetNextNonce,
       },
+      binary_options::{GetEvents, GetOperatorMarkets, GetUpDownCandles},
       fee_credits::GetLeaseOptions,
       info::{
         GetExchangeMetrics, GetExecuteStats, GetPartnerStats, GetPartnerStatsV2,
@@ -49,7 +50,7 @@ use lightercurl::{
   types::{
     enums::{
       ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod, MarketStatus, MarketType,
-      PartnerStatsPeriod, TxType,
+      PartnerStatsPeriod, TxType, UpDownCandleResolution,
     },
     ids::{AccountIndex, ApiKeyIndex, MarketId},
     ws::Subscription,
@@ -239,6 +240,42 @@ fn tier0_public_rest_strict_serde() {
     .execute(&GetPriceOracleInfo::all())
     .expect("GET /api/v1/priceOracleInfo failed");
   assert!(oracle.code().is_ok());
+  pace();
+
+  let events = client
+    .execute(&GetEvents::new().with_limit(2))
+    .expect("GET /api/v1/events failed");
+  assert!(events.code().is_ok());
+  if let Some(op_idx) = events
+    .events()
+    .iter()
+    .flat_map(|ev| ev.order_books().iter())
+    .map(|ob| ob.operator_account_index())
+    .next()
+  {
+    pace();
+    let op_mkts = client
+      .execute(&GetOperatorMarkets::new(op_idx).with_limit(5))
+      .expect("GET /api/v1/operatorMarkets failed");
+    assert!(op_mkts.code().is_ok());
+  }
+  pace();
+
+  let now_sec = i64::try_from(
+    SystemTime::now()
+      .duration_since(UNIX_EPOCH)
+      .expect("system clock after UNIX_EPOCH")
+      .as_secs(),
+  )
+  .expect("unix seconds fit in i64");
+  let ud_candles = client
+    .execute(
+      &GetUpDownCandles::new("btc", "5m", now_sec - 3600, now_sec)
+        .with_resolution(UpDownCandleResolution::ThirtySeconds)
+        .with_limit(5),
+    )
+    .expect("GET /api/v1/upDownCandles failed");
+  assert!(ud_candles.code().is_ok());
 
   if env == Environment::LIGHTER_MAINNET {
     pace();
