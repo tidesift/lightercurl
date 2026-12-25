@@ -48,7 +48,7 @@ fn encode_l1_addresses(addresses: &[Address]) -> Result<String, EncodeError> {
 /// `GET /api/v1/guild` — Looks up a guild by `guild_id`, returning its members, 30-day stats, and
 /// optionally aggregated open positions (Lighter Core, public read).
 ///
-/// Attach a token via [`HttpOperation::authenticated`](crate::http::HttpOperation::authenticated)
+/// Attach a token via [`HttpOperation::authenticated`]
 /// when per-L1-address rate limits are desired.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
 #[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
