@@ -33,9 +33,15 @@ use lightercurl_types::{
       TransferFeeInfo, WithdrawalDelay,
     },
     tx::{
-      BridgeSupportedNetworks, CancelAllOrdersTxInfo, CancelOrderTxInfo, CreateGroupedOrdersTxInfo,
-      CreateOrderTxInfo, EnrichedTx, L2TxAttributes, ModifyOrderTxInfo, ReqSendTx, ReqSendTxBatch,
-      RespGetFastBridgeInfo, UpdateLeverageTxInfo, UpdateMarginTxInfo,
+      ApproveIntegratorTxInfo, BinaryOptionsOperatorCreateMarketTxInfo,
+      BinaryOptionsOperatorSettleMarketTxInfo, BinaryOptionsOperatorUpdateMarketTxInfo,
+      BridgeSupportedNetworks, BurnSharesTxInfo, CancelAllOrdersTxInfo, CancelOrderTxInfo,
+      ChangeEcdsaPubKeyTxInfo, ChangePubKeyTxInfo, CreateGroupedOrdersTxInfo, CreateOrderTxInfo,
+      CreatePublicPoolTxInfo, CreateSubAccountTxInfo, EnrichedTx, L2TxAttributes, MintSharesTxInfo,
+      ModifyOrderTxInfo, ReqSendTx, ReqSendTxBatch, RespGetFastBridgeInfo, StakeAssetsTxInfo,
+      TransferTxInfo, UnstakeAssetsTxInfo, UpdateAccountAssetConfigTxInfo,
+      UpdateAccountConfigTxInfo, UpdateLeverageTxInfo, UpdateMarginTxInfo, UpdatePublicPoolTxInfo,
+      WithdrawTxInfo,
     },
   },
   ws::{
@@ -1309,6 +1315,14 @@ fn signed_tx_bodies_accept_null_attributes_and_sig() {
       ))
       .is_err()
     );
+
+    #[cfg(not(feature = "strict-serde"))]
+    {
+      let tolerated: T = decode(&format!(
+        "{{{base_fields},\"Sig\":null,\"L2TxAttributes\":null,\"Unexpected\":1}}"
+      ));
+      assert_eq!(tolerated, null_sig);
+    }
   }
 
   // Standalone `L2TxAttributes` deserialization accepts `null`, `{}`, and populated maps.
@@ -1357,6 +1371,106 @@ fn signed_tx_bodies_accept_null_attributes_and_sig() {
     UpdateMarginTxInfo::sig,
   );
 
+  let pk40 = "[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40]";
+  let pk33 =
+    "[2,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32]";
+  let memo32 = "[10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41]";
+  let sym32 = "[66,84,67,45,85,80,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]";
+
+  assert_body::<ChangePubKeyTxInfo>(
+    &format!(
+      r#""AccountIndex":42,"ApiKeyIndex":4,"PubKey":{pk40},"L1Sig":"0x01020304","ExpiredAt":1796625000000,"Nonce":14"#
+    ),
+    ChangePubKeyTxInfo::attributes,
+    ChangePubKeyTxInfo::sig,
+  );
+  assert_body::<CreateSubAccountTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"ExpiredAt":1796625000000,"Nonce":15"#,
+    CreateSubAccountTxInfo::attributes,
+    CreateSubAccountTxInfo::sig,
+  );
+  assert_body::<CreatePublicPoolTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"OperatorFee":100000,"InitialTotalShares":1000000,"MinOperatorShareRate":500,"ExpiredAt":1796625000000,"Nonce":16"#,
+    CreatePublicPoolTxInfo::attributes,
+    CreatePublicPoolTxInfo::sig,
+  );
+  assert_body::<UpdatePublicPoolTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"PublicPoolIndex":281474976710600,"Status":1,"OperatorFee":50000,"MinOperatorShareRate":250,"ExpiredAt":1796625000000,"Nonce":17"#,
+    UpdatePublicPoolTxInfo::attributes,
+    UpdatePublicPoolTxInfo::sig,
+  );
+  assert_body::<TransferTxInfo>(
+    &format!(
+      r#""FromAccountIndex":42,"ApiKeyIndex":4,"ToAccountIndex":43,"AssetIndex":3,"FromRouteType":0,"ToRouteType":1,"Amount":1500000,"USDCFee":0,"Memo":{memo32},"ExpiredAt":1796625000000,"Nonce":18,"L1Sig":"0x05060708""#
+    ),
+    TransferTxInfo::attributes,
+    TransferTxInfo::sig,
+  );
+  assert_body::<WithdrawTxInfo>(
+    r#""FromAccountIndex":42,"ApiKeyIndex":4,"AssetIndex":3,"RouteType":1,"Amount":2500000,"ExpiredAt":1796625000000,"Nonce":19"#,
+    WithdrawTxInfo::attributes,
+    WithdrawTxInfo::sig,
+  );
+  assert_body::<MintSharesTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"PublicPoolIndex":281474976710600,"ShareAmount":5000,"ExpiredAt":1796625000000,"Nonce":20"#,
+    MintSharesTxInfo::attributes,
+    MintSharesTxInfo::sig,
+  );
+  assert_body::<BurnSharesTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"PublicPoolIndex":281474976710600,"ShareAmount":2500,"ExpiredAt":1796625000000,"Nonce":21"#,
+    BurnSharesTxInfo::attributes,
+    BurnSharesTxInfo::sig,
+  );
+  assert_body::<StakeAssetsTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"StakingPoolIndex":281474976710500,"ShareAmount":10000,"ExpiredAt":1796625000000,"Nonce":22"#,
+    StakeAssetsTxInfo::attributes,
+    StakeAssetsTxInfo::sig,
+  );
+  assert_body::<UnstakeAssetsTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"StakingPoolIndex":281474976710500,"ShareAmount":4000,"ExpiredAt":1796625000000,"Nonce":23"#,
+    UnstakeAssetsTxInfo::attributes,
+    UnstakeAssetsTxInfo::sig,
+  );
+  assert_body::<UpdateAccountConfigTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"AccountTradingMode":1,"ExpiredAt":1796625000000,"Nonce":24"#,
+    UpdateAccountConfigTxInfo::attributes,
+    UpdateAccountConfigTxInfo::sig,
+  );
+  assert_body::<UpdateAccountAssetConfigTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"AssetIndex":1,"AssetMarginMode":1,"ExpiredAt":1796625000000,"Nonce":25"#,
+    UpdateAccountAssetConfigTxInfo::attributes,
+    UpdateAccountAssetConfigTxInfo::sig,
+  );
+  assert_body::<ApproveIntegratorTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"IntegratorAccountIndex":99,"MaxPerpsTakerFee":1000,"MaxPerpsMakerFee":500,"MaxSpotTakerFee":2000,"MaxSpotMakerFee":1000,"ApprovalExpiry":1796700000000,"ExpiredAt":1796625000000,"Nonce":26,"L1Sig":"0x090a0b0c""#,
+    ApproveIntegratorTxInfo::attributes,
+    ApproveIntegratorTxInfo::sig,
+  );
+  assert_body::<BinaryOptionsOperatorCreateMarketTxInfo>(
+    &format!(
+      r#""AccountIndex":42,"ApiKeyIndex":4,"MarketIndex":3,"MarketType":2,"BaseAssetId":0,"QuoteAssetId":3,"StartTimestamp":1796600000000,"EndTimestamp":1796700000000,"SizeExtensionMultiplier":1000,"QuoteExtensionMultiplier":1000000,"SettlementCap":1000000,"SettlementType":0,"DefaultPrice":500000,"TakerFee":100,"MakerFee":50,"MinBaseAmount":10,"MinQuoteAmount":1000,"OrderQuoteLimit":50000000,"OpenInterestLimit":100000000,"IsFrozen":0,"Symbol":{sym32},"SizeDecimals":2,"PriceDecimals":6,"ExpiredAt":1796625000000,"Nonce":27"#
+    ),
+    BinaryOptionsOperatorCreateMarketTxInfo::attributes,
+    BinaryOptionsOperatorCreateMarketTxInfo::sig,
+  );
+  assert_body::<BinaryOptionsOperatorSettleMarketTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"MarketIndex":3,"PublicMarketIndex":4096,"SettlementPrice":1000000,"IsRefund":0,"ExpiredAt":1796625000000,"Nonce":28"#,
+    BinaryOptionsOperatorSettleMarketTxInfo::attributes,
+    BinaryOptionsOperatorSettleMarketTxInfo::sig,
+  );
+  assert_body::<BinaryOptionsOperatorUpdateMarketTxInfo>(
+    r#""AccountIndex":42,"ApiKeyIndex":4,"MarketIndex":3,"PublicMarketIndex":4096,"StartTimestamp":1796600000000,"EndTimestamp":1796800000000,"TakerFee":120,"MakerFee":60,"LiquidationFee":200,"MinBaseAmount":20,"MinQuoteAmount":2000,"OrderQuoteLimit":60000000,"OpenInterestLimit":120000000,"IsFrozen":1,"ExpiredAt":1796625000000,"Nonce":29"#,
+    BinaryOptionsOperatorUpdateMarketTxInfo::attributes,
+    BinaryOptionsOperatorUpdateMarketTxInfo::sig,
+  );
+  assert_body::<ChangeEcdsaPubKeyTxInfo>(
+    &format!(
+      r#""AccountIndex":42,"ApiKeyIndex":4,"PubKey":{pk33},"L1Sig":"0x0d0e0f10","ExpiredAt":1796625000000,"Nonce":30"#
+    ),
+    ChangeEcdsaPubKeyTxInfo::attributes,
+    ChangeEcdsaPubKeyTxInfo::sig,
+  );
+
   // `EnrichedTx::info` keeps the raw JSON string verbatim, and callers can decode it directly.
   let raw_info = r#"{"AccountIndex":42,"ApiKeyIndex":4,"MarketIndex":0,"Index":1001,"ExpiredAt":1796625000000,"Nonce":8,"Sig":null,"L2TxAttributes":null}"#;
   let enriched_json = format!(
@@ -1368,4 +1482,311 @@ fn signed_tx_bodies_accept_null_attributes_and_sig() {
   let parsed_info: CancelOrderTxInfo = decode(enriched.info());
   assert_eq!(parsed_info.sig(), "");
   assert!(parsed_info.attributes().is_empty());
+}
+
+#[test]
+fn additional_signed_tx_bodies_accessors_and_byte_arrays() {
+  let expected_pk40: [u8; 40] = core::array::from_fn(|i| (i + 1) as u8);
+  let change_pk_json = r#"{"AccountIndex":42,"ApiKeyIndex":4,"PubKey":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40],"L1Sig":"0x01020304","ExpiredAt":1796625000000,"Nonce":14,"Sig":"AAAA"}"#;
+  let change_pk: ChangePubKeyTxInfo = decode(change_pk_json);
+  assert_eq!(change_pk.account_index(), AccountIndex::new(42));
+  assert_eq!(change_pk.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(change_pk.pub_key(), &expected_pk40);
+  assert_eq!(change_pk.l1_sig(), "0x01020304");
+  assert_eq!(change_pk.expired_at(), 1_796_625_000_000);
+  assert_eq!(change_pk.nonce(), Nonce::new(14));
+  assert_eq!(change_pk.sig(), "AAAA");
+  assert_eq!(serde_json::to_string(&change_pk).unwrap(), change_pk_json);
+
+  // `L1Sig` accepts omitted, `null`, and `""` (server-stripped `EnrichedTx::info`), and rejects non-strings.
+  let change_pk_null_l1: ChangePubKeyTxInfo =
+    decode(&change_pk_json.replace(r#""L1Sig":"0x01020304""#, r#""L1Sig":null"#));
+  let change_pk_no_l1: ChangePubKeyTxInfo =
+    decode(&change_pk_json.replace(r#","L1Sig":"0x01020304""#, ""));
+  assert_eq!(change_pk_null_l1.l1_sig(), "");
+  assert_eq!(change_pk_null_l1, change_pk_no_l1);
+  assert!(
+    serde_json::from_str::<ChangePubKeyTxInfo>(
+      &change_pk_json.replace(r#""L1Sig":"0x01020304""#, r#""L1Sig":123"#)
+    )
+    .is_err()
+  );
+
+  // Fixed `[40]byte` array rejects short, long, out-of-range, string, and null inputs.
+  let short_39 = "[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39]";
+  let long_41 = "[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41]";
+  let overflow_40 = "[256,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40]";
+  for bad_pk in [short_39, long_41, overflow_40, r#""AAAA""#, "null", "{}"] {
+    let raw = format!(
+      r#"{{"AccountIndex":42,"ApiKeyIndex":4,"PubKey":{bad_pk},"L1Sig":"","ExpiredAt":1796625000000,"Nonce":14,"Sig":"AAAA"}}"#
+    );
+    assert!(
+      serde_json::from_str::<ChangePubKeyTxInfo>(&raw).is_err(),
+      "expected [u8; 40] decode error for PubKey={bad_pk}"
+    );
+  }
+
+  let sub_json =
+    r#"{"AccountIndex":42,"ApiKeyIndex":4,"ExpiredAt":1796625000000,"Nonce":15,"Sig":"BBBB"}"#;
+  let sub: CreateSubAccountTxInfo = decode(sub_json);
+  assert_eq!(sub.account_index(), AccountIndex::new(42));
+  assert_eq!(sub.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(sub.expired_at(), 1_796_625_000_000);
+  assert_eq!(sub.nonce(), Nonce::new(15));
+  assert_eq!(serde_json::to_string(&sub).unwrap(), sub_json);
+
+  let create_pool_json = r#"{"AccountIndex":42,"ApiKeyIndex":4,"OperatorFee":100000,"InitialTotalShares":1000000,"MinOperatorShareRate":500,"ExpiredAt":1796625000000,"Nonce":16,"Sig":"CCCC"}"#;
+  let create_pool: CreatePublicPoolTxInfo = decode(create_pool_json);
+  assert_eq!(create_pool.account_index(), AccountIndex::new(42));
+  assert_eq!(create_pool.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(create_pool.operator_fee(), 100_000);
+  assert_eq!(create_pool.initial_total_shares(), 1_000_000);
+  assert_eq!(create_pool.min_operator_share_rate(), 500);
+  assert_eq!(create_pool.expired_at(), 1_796_625_000_000);
+  assert_eq!(create_pool.nonce(), Nonce::new(16));
+  assert_eq!(
+    serde_json::to_string(&create_pool).unwrap(),
+    create_pool_json
+  );
+
+  let update_pool_json = r#"{"AccountIndex":42,"ApiKeyIndex":4,"PublicPoolIndex":281474976710600,"Status":1,"OperatorFee":50000,"MinOperatorShareRate":250,"ExpiredAt":1796625000000,"Nonce":17,"Sig":"DDDD"}"#;
+  let update_pool: UpdatePublicPoolTxInfo = decode(update_pool_json);
+  assert_eq!(update_pool.account_index(), AccountIndex::new(42));
+  assert_eq!(update_pool.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(
+    update_pool.public_pool_index(),
+    AccountIndex::new(281_474_976_710_600)
+  );
+  assert_eq!(update_pool.status(), 1);
+  assert_eq!(update_pool.operator_fee(), 50_000);
+  assert_eq!(update_pool.min_operator_share_rate(), 250);
+  assert_eq!(update_pool.expired_at(), 1_796_625_000_000);
+  assert_eq!(update_pool.nonce(), Nonce::new(17));
+  assert_eq!(
+    serde_json::to_string(&update_pool).unwrap(),
+    update_pool_json
+  );
+
+  let expected_memo: [u8; 32] = core::array::from_fn(|i| (i + 10) as u8);
+  let transfer_json = r#"{"FromAccountIndex":42,"ApiKeyIndex":4,"ToAccountIndex":43,"AssetIndex":3,"FromRouteType":0,"ToRouteType":1,"Amount":1500000,"USDCFee":250,"Memo":[10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41],"ExpiredAt":1796625000000,"Nonce":18,"Sig":"EEEE","L1Sig":"0x05060708"}"#;
+  let transfer: TransferTxInfo = decode(transfer_json);
+  assert_eq!(transfer.from_account_index(), AccountIndex::new(42));
+  assert_eq!(transfer.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(transfer.to_account_index(), AccountIndex::new(43));
+  assert_eq!(transfer.asset_index(), AssetId::USDC);
+  assert_eq!(transfer.from_route_type(), AssetRouteType::Perps);
+  assert_eq!(transfer.to_route_type(), AssetRouteType::Spot);
+  assert_eq!(transfer.amount(), 1_500_000);
+  assert_eq!(transfer.usdc_fee(), 250);
+  assert_eq!(transfer.memo(), &expected_memo);
+  assert_eq!(transfer.expired_at(), 1_796_625_000_000);
+  assert_eq!(transfer.nonce(), Nonce::new(18));
+  assert_eq!(transfer.sig(), "EEEE");
+  assert_eq!(transfer.l1_sig(), "0x05060708");
+  assert_eq!(serde_json::to_string(&transfer).unwrap(), transfer_json);
+
+  let withdraw_json = r#"{"FromAccountIndex":42,"ApiKeyIndex":4,"AssetIndex":3,"RouteType":1,"Amount":1152921504606846975,"ExpiredAt":1796625000000,"Nonce":19,"Sig":"FFFF"}"#;
+  let withdraw: WithdrawTxInfo = decode(withdraw_json);
+  assert_eq!(withdraw.from_account_index(), AccountIndex::new(42));
+  assert_eq!(withdraw.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(withdraw.asset_index(), AssetId::USDC);
+  assert_eq!(withdraw.route_type(), AssetRouteType::Spot);
+  assert_eq!(withdraw.amount(), (1_u64 << 60) - 1);
+  assert_eq!(withdraw.expired_at(), 1_796_625_000_000);
+  assert_eq!(withdraw.nonce(), Nonce::new(19));
+  assert_eq!(serde_json::to_string(&withdraw).unwrap(), withdraw_json);
+
+  let mint_json = r#"{"AccountIndex":42,"ApiKeyIndex":4,"PublicPoolIndex":281474976710600,"ShareAmount":5000,"ExpiredAt":1796625000000,"Nonce":20,"Sig":"GGGG"}"#;
+  let mint: MintSharesTxInfo = decode(mint_json);
+  assert_eq!(mint.account_index(), AccountIndex::new(42));
+  assert_eq!(mint.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(
+    mint.public_pool_index(),
+    AccountIndex::new(281_474_976_710_600)
+  );
+  assert_eq!(mint.share_amount(), 5_000);
+  assert_eq!(mint.expired_at(), 1_796_625_000_000);
+  assert_eq!(mint.nonce(), Nonce::new(20));
+  assert_eq!(serde_json::to_string(&mint).unwrap(), mint_json);
+
+  let burn_json = r#"{"AccountIndex":42,"ApiKeyIndex":4,"PublicPoolIndex":281474976710600,"ShareAmount":2500,"ExpiredAt":1796625000000,"Nonce":21,"Sig":"HHHH"}"#;
+  let burn: BurnSharesTxInfo = decode(burn_json);
+  assert_eq!(burn.account_index(), AccountIndex::new(42));
+  assert_eq!(burn.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(
+    burn.public_pool_index(),
+    AccountIndex::new(281_474_976_710_600)
+  );
+  assert_eq!(burn.share_amount(), 2_500);
+  assert_eq!(burn.expired_at(), 1_796_625_000_000);
+  assert_eq!(burn.nonce(), Nonce::new(21));
+  assert_eq!(serde_json::to_string(&burn).unwrap(), burn_json);
+
+  let stake_json = r#"{"AccountIndex":42,"ApiKeyIndex":4,"StakingPoolIndex":281474976710500,"ShareAmount":10000,"ExpiredAt":1796625000000,"Nonce":22,"Sig":"IIII"}"#;
+  let stake: StakeAssetsTxInfo = decode(stake_json);
+  assert_eq!(stake.account_index(), AccountIndex::new(42));
+  assert_eq!(stake.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(
+    stake.staking_pool_index(),
+    AccountIndex::new(281_474_976_710_500)
+  );
+  assert_eq!(stake.share_amount(), 10_000);
+  assert_eq!(stake.expired_at(), 1_796_625_000_000);
+  assert_eq!(stake.nonce(), Nonce::new(22));
+  assert_eq!(serde_json::to_string(&stake).unwrap(), stake_json);
+
+  let unstake_json = r#"{"AccountIndex":42,"ApiKeyIndex":4,"StakingPoolIndex":281474976710500,"ShareAmount":4000,"ExpiredAt":1796625000000,"Nonce":23,"Sig":"JJJJ"}"#;
+  let unstake: UnstakeAssetsTxInfo = decode(unstake_json);
+  assert_eq!(unstake.account_index(), AccountIndex::new(42));
+  assert_eq!(unstake.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(
+    unstake.staking_pool_index(),
+    AccountIndex::new(281_474_976_710_500)
+  );
+  assert_eq!(unstake.share_amount(), 4_000);
+  assert_eq!(unstake.expired_at(), 1_796_625_000_000);
+  assert_eq!(unstake.nonce(), Nonce::new(23));
+  assert_eq!(serde_json::to_string(&unstake).unwrap(), unstake_json);
+
+  let acc_cfg_json = r#"{"AccountIndex":42,"ApiKeyIndex":4,"AccountTradingMode":1,"ExpiredAt":1796625000000,"Nonce":24,"Sig":"KKKK"}"#;
+  let acc_cfg: UpdateAccountConfigTxInfo = decode(acc_cfg_json);
+  assert_eq!(acc_cfg.account_index(), AccountIndex::new(42));
+  assert_eq!(acc_cfg.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(acc_cfg.account_trading_mode(), AccountTradingMode::Unified);
+  assert_eq!(acc_cfg.expired_at(), 1_796_625_000_000);
+  assert_eq!(acc_cfg.nonce(), Nonce::new(24));
+  assert_eq!(serde_json::to_string(&acc_cfg).unwrap(), acc_cfg_json);
+
+  let asset_cfg_json = r#"{"AccountIndex":42,"ApiKeyIndex":4,"AssetIndex":1,"AssetMarginMode":1,"ExpiredAt":1796625000000,"Nonce":25,"Sig":"LLLL"}"#;
+  let asset_cfg: UpdateAccountAssetConfigTxInfo = decode(asset_cfg_json);
+  assert_eq!(asset_cfg.account_index(), AccountIndex::new(42));
+  assert_eq!(asset_cfg.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(asset_cfg.asset_index(), AssetId::ETH);
+  assert_eq!(asset_cfg.asset_margin_mode(), 1);
+  assert_eq!(asset_cfg.expired_at(), 1_796_625_000_000);
+  assert_eq!(asset_cfg.nonce(), Nonce::new(25));
+  assert_eq!(serde_json::to_string(&asset_cfg).unwrap(), asset_cfg_json);
+
+  let approve_json = r#"{"AccountIndex":42,"ApiKeyIndex":4,"IntegratorAccountIndex":99,"MaxPerpsTakerFee":1000,"MaxPerpsMakerFee":500,"MaxSpotTakerFee":2000,"MaxSpotMakerFee":1000,"ApprovalExpiry":1796700000000,"ExpiredAt":1796625000000,"Nonce":26,"Sig":"MMMM","L1Sig":"0x090a0b0c"}"#;
+  let approve: ApproveIntegratorTxInfo = decode(approve_json);
+  assert_eq!(approve.account_index(), AccountIndex::new(42));
+  assert_eq!(approve.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(approve.integrator_account_index(), AccountIndex::new(99));
+  assert_eq!(approve.max_perps_taker_fee(), 1_000);
+  assert_eq!(approve.max_perps_maker_fee(), 500);
+  assert_eq!(approve.max_spot_taker_fee(), 2_000);
+  assert_eq!(approve.max_spot_maker_fee(), 1_000);
+  assert_eq!(approve.approval_expiry(), 1_796_700_000_000);
+  assert_eq!(approve.expired_at(), 1_796_625_000_000);
+  assert_eq!(approve.nonce(), Nonce::new(26));
+  assert_eq!(approve.sig(), "MMMM");
+  assert_eq!(approve.l1_sig(), "0x090a0b0c");
+  assert_eq!(serde_json::to_string(&approve).unwrap(), approve_json);
+
+  let mut expected_sym = [0_u8; 32];
+  expected_sym[..6].copy_from_slice(b"BTC-UP");
+  let bo_create_json = r#"{"AccountIndex":42,"ApiKeyIndex":4,"MarketIndex":3,"MarketType":2,"BaseAssetId":0,"QuoteAssetId":3,"StartTimestamp":1796600000000,"EndTimestamp":1796700000000,"SizeExtensionMultiplier":1000,"QuoteExtensionMultiplier":1000000,"SettlementCap":1000000,"SettlementType":1,"DefaultPrice":500000,"TakerFee":100,"MakerFee":50,"MinBaseAmount":10,"MinQuoteAmount":1000,"OrderQuoteLimit":50000000,"OpenInterestLimit":100000000,"IsFrozen":1,"Symbol":[66,84,67,45,85,80,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"SizeDecimals":2,"PriceDecimals":6,"ExpiredAt":1796625000000,"Nonce":27,"Sig":"NNNN"}"#;
+  let bo_create: BinaryOptionsOperatorCreateMarketTxInfo = decode(bo_create_json);
+  assert_eq!(bo_create.account_index(), AccountIndex::new(42));
+  assert_eq!(bo_create.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(bo_create.market_slot(), 3);
+  assert_eq!(bo_create.market_type(), 2);
+  assert_eq!(bo_create.base_asset_id(), AssetId::NIL);
+  assert_eq!(bo_create.quote_asset_id(), AssetId::USDC);
+  assert_eq!(bo_create.start_timestamp(), 1_796_600_000_000);
+  assert_eq!(bo_create.end_timestamp(), 1_796_700_000_000);
+  assert_eq!(bo_create.size_extension_multiplier(), 1_000);
+  assert_eq!(bo_create.quote_extension_multiplier(), 1_000_000);
+  assert_eq!(bo_create.settlement_cap(), 1_000_000);
+  assert_eq!(bo_create.settlement_type(), SettlementType::Continuous);
+  assert_eq!(bo_create.default_price(), 500_000);
+  assert_eq!(bo_create.taker_fee(), 100);
+  assert_eq!(bo_create.maker_fee(), 50);
+  assert_eq!(bo_create.min_base_amount(), 10);
+  assert_eq!(bo_create.min_quote_amount(), 1_000);
+  assert_eq!(bo_create.order_quote_limit(), 50_000_000);
+  assert_eq!(bo_create.open_interest_limit(), 100_000_000);
+  assert!(bo_create.is_frozen());
+  assert_eq!(bo_create.symbol(), &expected_sym);
+  assert_eq!(bo_create.size_decimals(), 2);
+  assert_eq!(bo_create.price_decimals(), 6);
+  assert_eq!(bo_create.expired_at(), 1_796_625_000_000);
+  assert_eq!(bo_create.nonce(), Nonce::new(27));
+  assert_eq!(serde_json::to_string(&bo_create).unwrap(), bo_create_json);
+  let bo_create_unfrozen: BinaryOptionsOperatorCreateMarketTxInfo =
+    decode(&bo_create_json.replace(r#""IsFrozen":1"#, r#""IsFrozen":0"#));
+  assert!(!bo_create_unfrozen.is_frozen());
+
+  let bo_settle_json = r#"{"AccountIndex":42,"ApiKeyIndex":4,"MarketIndex":3,"PublicMarketIndex":4096,"SettlementPrice":1000000,"IsRefund":1,"ExpiredAt":1796625000000,"Nonce":28,"Sig":"OOOO"}"#;
+  let bo_settle: BinaryOptionsOperatorSettleMarketTxInfo = decode(bo_settle_json);
+  assert_eq!(bo_settle.account_index(), AccountIndex::new(42));
+  assert_eq!(bo_settle.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(bo_settle.market_slot(), 3);
+  assert_eq!(bo_settle.public_market_index(), MarketId::new(4096));
+  assert_eq!(bo_settle.settlement_price(), 1_000_000);
+  assert!(bo_settle.is_refund());
+  assert_eq!(bo_settle.expired_at(), 1_796_625_000_000);
+  assert_eq!(bo_settle.nonce(), Nonce::new(28));
+  assert_eq!(serde_json::to_string(&bo_settle).unwrap(), bo_settle_json);
+  let bo_settle_no_refund: BinaryOptionsOperatorSettleMarketTxInfo =
+    decode(&bo_settle_json.replace(r#""IsRefund":1"#, r#""IsRefund":0"#));
+  assert!(!bo_settle_no_refund.is_refund());
+
+  let bo_update_json = r#"{"AccountIndex":42,"ApiKeyIndex":4,"MarketIndex":3,"PublicMarketIndex":4096,"StartTimestamp":1796600000000,"EndTimestamp":1796800000000,"TakerFee":120,"MakerFee":60,"LiquidationFee":200,"MinBaseAmount":20,"MinQuoteAmount":2000,"OrderQuoteLimit":60000000,"OpenInterestLimit":120000000,"IsFrozen":0,"ExpiredAt":1796625000000,"Nonce":29,"Sig":"PPPP"}"#;
+  let bo_update: BinaryOptionsOperatorUpdateMarketTxInfo = decode(bo_update_json);
+  assert_eq!(bo_update.account_index(), AccountIndex::new(42));
+  assert_eq!(bo_update.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(bo_update.market_slot(), 3);
+  assert_eq!(bo_update.public_market_index(), MarketId::new(4096));
+  assert_eq!(bo_update.start_timestamp(), 1_796_600_000_000);
+  assert_eq!(bo_update.end_timestamp(), 1_796_800_000_000);
+  assert_eq!(bo_update.taker_fee(), 120);
+  assert_eq!(bo_update.maker_fee(), 60);
+  assert_eq!(bo_update.liquidation_fee(), 200);
+  assert_eq!(bo_update.min_base_amount(), 20);
+  assert_eq!(bo_update.min_quote_amount(), 2_000);
+  assert_eq!(bo_update.order_quote_limit(), 60_000_000);
+  assert_eq!(bo_update.open_interest_limit(), 120_000_000);
+  assert!(!bo_update.is_frozen());
+  assert_eq!(bo_update.expired_at(), 1_796_625_000_000);
+  assert_eq!(bo_update.nonce(), Nonce::new(29));
+  assert_eq!(serde_json::to_string(&bo_update).unwrap(), bo_update_json);
+  let bo_update_frozen: BinaryOptionsOperatorUpdateMarketTxInfo =
+    decode(&bo_update_json.replace(r#""IsFrozen":0"#, r#""IsFrozen":1"#));
+  assert!(bo_update_frozen.is_frozen());
+
+  let mut expected_pk33 = [0_u8; 33];
+  expected_pk33[0] = 2;
+  for (idx, slot) in expected_pk33[1..].iter_mut().enumerate() {
+    *slot = (idx + 1) as u8;
+  }
+  let change_ecdsa_json = r#"{"AccountIndex":42,"ApiKeyIndex":4,"PubKey":[2,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32],"L1Sig":"0x0d0e0f10","ExpiredAt":1796625000000,"Nonce":30,"Sig":"QQQQ"}"#;
+  let change_ecdsa: ChangeEcdsaPubKeyTxInfo = decode(change_ecdsa_json);
+  assert_eq!(change_ecdsa.account_index(), AccountIndex::new(42));
+  assert_eq!(change_ecdsa.api_key_index(), ApiKeyIndex::new(4));
+  assert_eq!(change_ecdsa.pub_key(), &expected_pk33);
+  assert_eq!(change_ecdsa.l1_sig(), "0x0d0e0f10");
+  assert_eq!(change_ecdsa.expired_at(), 1_796_625_000_000);
+  assert_eq!(change_ecdsa.nonce(), Nonce::new(30));
+  assert_eq!(change_ecdsa.sig(), "QQQQ");
+  assert_eq!(
+    serde_json::to_string(&change_ecdsa).unwrap(),
+    change_ecdsa_json
+  );
+
+  let short_32 =
+    "[2,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31]";
+  let long_34 =
+    "[2,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33]";
+  let neg_33 =
+    "[-1,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32]";
+  for bad_pk in [short_32, long_34, neg_33, r#""QQQQ""#, "null"] {
+    let raw = format!(
+      r#"{{"AccountIndex":42,"ApiKeyIndex":4,"PubKey":{bad_pk},"L1Sig":"","ExpiredAt":1796625000000,"Nonce":30,"Sig":"QQQQ"}}"#
+    );
+    assert!(
+      serde_json::from_str::<ChangeEcdsaPubKeyTxInfo>(&raw).is_err(),
+      "expected [u8; 33] decode error for PubKey={bad_pk}"
+    );
+  }
 }

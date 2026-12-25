@@ -21,6 +21,62 @@ pub(crate) mod serde_helpers {
     Ok(Option::<Utf8Bytes>::deserialize(deserializer)?.unwrap_or_default())
   }
 
+  /// Serializes and deserializes a fixed-size `[u8; N]` array as a JSON array of `N` integers
+  /// (`0..=255`), matching Go's `encoding/json` representation for `[N]byte` (such as `[33]byte`
+  /// and `[40]byte`, where `N > 32` exceeds `serde`'s built-in array impls).
+  pub(crate) mod byte_array {
+    use core::fmt;
+    use serde::{
+      Deserializer, Serializer,
+      de::{Error as DeError, SeqAccess, Visitor},
+      ser::SerializeTuple,
+    };
+
+    pub(crate) fn serialize<S, const N: usize>(
+      bytes: &[u8; N],
+      serializer: S,
+    ) -> Result<S::Ok, S::Error>
+    where
+      S: Serializer,
+    {
+      let mut tup = serializer.serialize_tuple(N)?;
+      for byte in bytes {
+        tup.serialize_element(byte)?;
+      }
+      tup.end()
+    }
+
+    pub(crate) fn deserialize<'de, D, const N: usize>(deserializer: D) -> Result<[u8; N], D::Error>
+    where
+      D: Deserializer<'de>,
+    {
+      struct ByteArrayVisitor<const N: usize>;
+
+      impl<'de, const N: usize> Visitor<'de> for ByteArrayVisitor<N> {
+        type Value = [u8; N];
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+          write!(formatter, "an array of {N} bytes")
+        }
+
+        fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+        where
+          A: SeqAccess<'de>,
+        {
+          let mut out = [0_u8; N];
+          for (idx, slot) in out.iter_mut().enumerate() {
+            *slot = seq
+              .next_element()?
+              .ok_or_else(|| A::Error::invalid_length(idx, &self))?;
+          }
+          Ok(out)
+        }
+      }
+
+      deserializer.deserialize_tuple(N, ByteArrayVisitor::<N>)
+    }
+  }
+
   /// Serializes `Option<Decimal>` as a string (`""` when `None`) and deserializes `""` or `null`
   /// as `None`.
   ///
