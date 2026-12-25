@@ -1,7 +1,8 @@
-//! Offline regression guard verifying every `HttpOperation` in `lightercurl-proto` is classified
-//! into exactly one of three disjoint buckets — public live reads (`tier0`), token-bearing private
-//! live reads (`tier1`), or explicitly excluded with a reason — and that `tests/live_wire.rs`
-//! actually exercises every read operation listed for its tier.
+//! Offline regression guard verifying every `HttpOperation` in `lightercurl-proto` and every
+//! signed L2 `*TxInfo` body model in `lightercurl-types` is classified into one of the disjoint
+//! live-verification buckets (`Read`, `Do and undo`, `Pay a little`, `Refused on purpose`, or
+//! `Left out`, which must stay empty), and that `tests/live_wire.rs` exercises every classified
+//! operation and transaction model in its matching live test function.
 
 #![cfg(all(feature = "std", not(miri)))]
 
@@ -117,124 +118,90 @@ const PRIVATE_LIVE_READS: &[&str] = &[
   "ListRfqs",
 ];
 
-/// Operations intentionally excluded from the live read tiers (`tier0` and `tier1`), with explicit
-/// reasons.
-const EXCLUDED_OPS: &[(&str, &str)] = &[
-  (
-    "AcceptGuildDuel",
-    "mutating POST: accepts a guild duel offer and locks rosters",
-  ),
-  (
-    "AckNotification",
-    "mutating POST: acknowledges account notifications",
-  ),
-  (
-    "BuyVolumeQuota",
-    "mutating POST: spends USDC to purchase volume quota",
-  ),
-  (
-    "ChallengeGuildDuel",
-    "mutating POST: creates a guild duel challenge",
-  ),
-  (
-    "ChangeAccountTier",
-    "mutating POST: changes account trading tier with 24h cooldown",
-  ),
-  (
-    "CreateApiToken",
-    "mutating POST: creates a read-only API token against the account quota",
-  ),
-  (
-    "CreateEvent",
-    "mutating POST: creates a binary-options event (slot operators only)",
-  ),
-  (
-    "CreateIntentAddress",
-    "mutating POST: allocates a CCTP bridge deposit intent address",
-  ),
-  (
-    "CreateReferralCode",
-    "mutating POST: creates a persistent referral code",
-  ),
-  (
-    "CreateRfq",
-    "mutating POST: broadcasts a live request for quote",
-  ),
-  (
-    "DeclineGuildDuel",
-    "mutating POST: declines a guild duel offer",
-  ),
-  (
-    "FastWithdraw",
-    "mutating POST: submits a signed fast-withdrawal transfer to L1",
-  ),
-  (
-    "GetFaucet",
-    "mutating GET: creates a testnet account and dispenses test funds; never called by CI",
-  ),
-  ("LeaveGuild", "mutating POST: leaves the caller's guild"),
-  (
-    "LitLease",
-    "mutating POST: submits a signed LIT fee-credit lease transfer",
-  ),
-  (
-    "RegisterEventOrderBook",
-    "mutating POST: binds a binary-options market to an event (operators only)",
-  ),
-  (
-    "RequestJoinGuild",
-    "mutating POST: submits a guild join request",
-  ),
-  (
-    "RespondToRfq",
-    "mutating POST: records a market-maker response to an RFQ",
-  ),
-  (
-    "RevokeApiToken",
-    "mutating POST: revokes an existing read-only API token",
-  ),
-  (
-    "SendTx",
-    "mutating POST: exercised only as a signed cancel-all in tier2_testnet_ws_sendtx_cancel_all_roundtrip",
-  ),
-  (
-    "SendTxBatch",
-    "mutating POST: submits a batch of signed L2 transactions",
-  ),
-  (
-    "SetAccountMetadata",
-    "mutating POST: modifies account display name and metadata",
-  ),
-  (
-    "SetApiKeyRestrictions",
-    "mutating POST: replaces API key IP/market/expiry restrictions",
-  ),
-  (
-    "SetMakerOnlyApiKeys",
-    "mutating POST: modifies maker-only API key indices with 1h cooldown",
-  ),
-  (
-    "StakeGuildDuel",
-    "mutating POST: attaches a USDC escrow transfer to a guild duel",
-  ),
-  (
-    "UpdateEvent",
-    "mutating POST: modifies a binary-options event (creators only)",
-  ),
-  (
-    "UpdateReferralCode",
-    "mutating POST: one-time rename of an account's referral code",
-  ),
-  (
-    "UpdateReferralKickback",
-    "mutating POST: modifies referral kickback rate with weekly cooldown",
-  ),
-  ("UpdateRfq", "mutating POST: transitions or closes an RFQ"),
-  (
-    "UseReferralCode",
-    "mutating POST: permanently binds a referral code to an L1 address",
-  ),
+/// Mutating HTTP operations exercised and undone in
+/// `tier2_testnet_do_and_undo_and_refused_strict_serde`.
+const DO_AND_UNDO_OPS: &[&str] = &[
+  "CreateApiToken",
+  "RevokeApiToken",
+  "SendTx",
+  "SendTxBatch",
+  "SetAccountMetadata",
 ];
+
+/// Standalone HTTP operations classified as pay-a-little (real fills submit signed L2 transactions
+/// through `SendTx`, covered by `TX_PAY_A_LITTLE_OPS`).
+const PAY_A_LITTLE_OPS: &[&str] = &[];
+
+/// HTTP operations verified by deliberate refusal in
+/// `tier2_testnet_do_and_undo_and_refused_strict_serde`.
+const REFUSED_ON_PURPOSE_OPS: &[&str] = &[
+  "AcceptGuildDuel",
+  "AckNotification",
+  "BuyVolumeQuota",
+  "ChallengeGuildDuel",
+  "ChangeAccountTier",
+  "CreateEvent",
+  "CreateIntentAddress",
+  "CreateReferralCode",
+  "CreateRfq",
+  "DeclineGuildDuel",
+  "FastWithdraw",
+  "GetFaucet",
+  "LeaveGuild",
+  "LitLease",
+  "RegisterEventOrderBook",
+  "RequestJoinGuild",
+  "RespondToRfq",
+  "SetApiKeyRestrictions",
+  "SetMakerOnlyApiKeys",
+  "StakeGuildDuel",
+  "UpdateEvent",
+  "UpdateReferralCode",
+  "UpdateReferralKickback",
+  "UpdateRfq",
+  "UseReferralCode",
+];
+
+/// HTTP operations left out of live verification (must stay empty).
+const LEFT_OUT_OPS: &[(&str, &str)] = &[];
+
+/// Signed L2 `*TxInfo` models exercised and undone in `run_do_and_undo_l2_txs`.
+const TX_DO_AND_UNDO_OPS: &[&str] = &[
+  "CancelAllOrdersTxInfo",
+  "CancelOrderTxInfo",
+  "CreateGroupedOrdersTxInfo",
+  "ModifyOrderTxInfo",
+  "UpdateLeverageTxInfo",
+];
+
+/// Signed L2 `*TxInfo` models exercised via bounded real fill and margin update in
+/// `tier2_testnet_pay_a_little_strict_serde` (with resting `CreateOrderTxInfo` also exercised in
+/// `run_do_and_undo_l2_txs`).
+const TX_PAY_A_LITTLE_OPS: &[&str] = &["CreateOrderTxInfo", "UpdateMarginTxInfo"];
+
+/// Signed L2 `*TxInfo` models verified by deliberate refusal in `run_refused_l2_txs`.
+const TX_REFUSED_ON_PURPOSE_OPS: &[&str] = &[
+  "ApproveIntegratorTxInfo",
+  "BinaryOptionsOperatorCreateMarketTxInfo",
+  "BinaryOptionsOperatorSettleMarketTxInfo",
+  "BinaryOptionsOperatorUpdateMarketTxInfo",
+  "BurnSharesTxInfo",
+  "ChangeEcdsaPubKeyTxInfo",
+  "ChangePubKeyTxInfo",
+  "CreatePublicPoolTxInfo",
+  "CreateSubAccountTxInfo",
+  "MintSharesTxInfo",
+  "StakeAssetsTxInfo",
+  "TransferTxInfo",
+  "UnstakeAssetsTxInfo",
+  "UpdateAccountAssetConfigTxInfo",
+  "UpdateAccountConfigTxInfo",
+  "UpdatePublicPoolTxInfo",
+  "WithdrawTxInfo",
+];
+
+/// Signed L2 `*TxInfo` models left out of live verification (must stay empty).
+const TX_LEFT_OUT_OPS: &[(&str, &str)] = &[];
 
 #[derive(Debug, PartialEq, Eq)]
 enum Tok {
@@ -455,6 +422,27 @@ fn extract_concrete_http_operations(src: &str) -> Vec<String> {
   ops
 }
 
+/// Extracts all public signed L2 `*TxInfo` structs (`pub struct <Name>TxInfo {`) from Rust source.
+fn extract_tx_info_structs(src: &str) -> Vec<String> {
+  let tokens = tokenize(src);
+  let mut out = Vec::new();
+  let mut i = 0usize;
+  while i + 3 < tokens.len() {
+    if matches!(&tokens[i], Tok::Ident(id) if id == "pub")
+      && matches!(&tokens[i + 1], Tok::Ident(id) if id == "struct")
+      && let Tok::Ident(name) = &tokens[i + 2]
+      && name.ends_with("TxInfo")
+      && tokens[i + 3] == Tok::Punct('{')
+    {
+      out.push(name.clone());
+      i += 4;
+      continue;
+    }
+    i += 1;
+  }
+  out
+}
+
 /// Extracts top-level and item-level `fn <name>(...) { ... }` identifier sets from Rust source,
 /// keyed by function name.
 fn extract_fn_body_idents(src: &str) -> BTreeMap<String, BTreeSet<String>> {
@@ -509,17 +497,53 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
   }
 }
 
+fn assert_disjoint_partition(
+  kind: &str,
+  discovered: &BTreeSet<String>,
+  buckets: &[(&str, &[&str])],
+  left_out: &[(&str, &str)],
+) {
+  let mut seen: BTreeMap<String, &str> = BTreeMap::new();
+  for &(bucket_name, entries) in buckets {
+    for &item in entries {
+      if let Some(prev) = seen.insert(item.to_owned(), bucket_name) {
+        panic!("{kind} `{item}` listed in both {prev} and {bucket_name}");
+      }
+    }
+  }
+  for &(item, reason) in left_out {
+    assert!(
+      !reason.trim().is_empty(),
+      "left-out {kind} `{item}` must carry a non-empty reason"
+    );
+    if let Some(prev) = seen.insert(item.to_owned(), "LEFT_OUT") {
+      panic!("{kind} `{item}` listed in both {prev} and LEFT_OUT");
+    }
+  }
+  let classified: BTreeSet<String> = seen.keys().cloned().collect();
+  let missing: Vec<&String> = discovered.difference(&classified).collect();
+  let stale: Vec<&String> = classified.difference(discovered).collect();
+  assert!(
+    missing.is_empty() && stale.is_empty(),
+    "{kind} classification mismatch:\n  missing from lists: {missing:?}\n  stale in lists: {stale:?}"
+  );
+}
+
 #[test]
 fn scanner_self_test_ignores_comments_strings_and_blanket_impls() {
   let sample = r###"
     // impl HttpOperation for FakeLineComment { }
+    // pub struct FakeCommentTxInfo { }
     /* outer /* impl HttpOperation for FakeNestedBlock { } */ */
     const RAW: &str = r#"impl HttpOperation for FakeRawString { }"#;
-    const STR: &str = "impl HttpOperation for FakeString { \"escaped\" }";
+    const STR: &str = "pub struct FakeStringTxInfo { \"escaped\" }";
     impl<Op: HttpOperation> HttpOperation for Authenticated<Op> {}
     impl<T: HttpOperation + ?Sized> HttpOperation for &T {}
     impl HttpOperation for RealOpA {}
     impl HttpOperation for RealOpB {}
+    pub struct RealATxInfo { x: i64 }
+    struct PrivateTxInfo { x: i64 }
+    pub struct OtherModel { x: i64 }
 
     fn sample_tier<'a>(x: &'a str) {
       let _brace = '{';
@@ -534,6 +558,10 @@ fn scanner_self_test_ignores_comments_strings_and_blanket_impls() {
     extract_concrete_http_operations(sample),
     vec![String::from("RealOpA"), String::from("RealOpB")]
   );
+  assert_eq!(
+    extract_tx_info_structs(sample),
+    vec![String::from("RealATxInfo")]
+  );
   let fns = extract_fn_body_idents(sample);
   let body = fns.get("sample_tier").expect("sample_tier extracted");
   assert!(body.contains("RealOpA"));
@@ -543,7 +571,7 @@ fn scanner_self_test_ignores_comments_strings_and_blanket_impls() {
 }
 
 #[test]
-fn every_http_operation_is_classified_and_exercised_in_live_wire() {
+fn every_http_operation_and_tx_info_is_classified_and_exercised_in_live_wire() {
   let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
   let workspace_root = crate_dir
     .parent()
@@ -564,145 +592,191 @@ fn every_http_operation_is_classified_and_exercised_in_live_wire() {
   http_files.sort();
   assert!(!http_files.is_empty(), "no .rs files found in http_dir");
 
-  let mut discovered = BTreeSet::new();
+  let mut discovered_http = BTreeSet::new();
   for path in &http_files {
     let src = fs::read_to_string(path)
       .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
     for op in extract_concrete_http_operations(&src) {
       assert!(
-        discovered.insert(op.clone()),
+        discovered_http.insert(op.clone()),
         "duplicate HttpOperation impl discovered for `{op}`"
       );
     }
   }
   assert!(
-    discovered.len() >= 127,
+    discovered_http.len() >= 127,
     "expected at least 127 HttpOperation impls, discovered {}",
-    discovered.len()
+    discovered_http.len()
   );
 
-  // 2. Verify all three lists are duplicate-free, pairwise disjoint, have non-empty reasons, and
-  //    partition `discovered` exactly (no missing ops, no stale names).
-  let mut public_set = BTreeSet::new();
-  for &op in PUBLIC_LIVE_READS {
-    assert!(
-      public_set.insert(op.to_owned()),
-      "duplicate entry `{op}` in PUBLIC_LIVE_READS"
-    );
-  }
-
-  let mut private_set = BTreeSet::new();
-  for &op in PRIVATE_LIVE_READS {
-    assert!(
-      private_set.insert(op.to_owned()),
-      "duplicate entry `{op}` in PRIVATE_LIVE_READS"
-    );
-    assert!(
-      !public_set.contains(op),
-      "`{op}` listed in both PUBLIC_LIVE_READS and PRIVATE_LIVE_READS"
-    );
-  }
-
-  let mut excluded_set = BTreeSet::new();
-  for &(op, reason) in EXCLUDED_OPS {
-    assert!(
-      !reason.trim().is_empty(),
-      "excluded operation `{op}` must carry a non-empty reason"
-    );
-    assert!(
-      excluded_set.insert(op.to_owned()),
-      "duplicate entry `{op}` in EXCLUDED_OPS"
-    );
-    assert!(
-      !public_set.contains(op),
-      "`{op}` listed in both PUBLIC_LIVE_READS and EXCLUDED_OPS"
-    );
-    assert!(
-      !private_set.contains(op),
-      "`{op}` listed in both PRIVATE_LIVE_READS and EXCLUDED_OPS"
-    );
-  }
-
-  let mut classified = BTreeSet::new();
-  classified.extend(public_set.iter().cloned());
-  classified.extend(private_set.iter().cloned());
-  classified.extend(excluded_set.iter().cloned());
-
-  let missing: Vec<&String> = discovered.difference(&classified).collect();
-  let stale: Vec<&String> = classified.difference(&discovered).collect();
   assert!(
-    missing.is_empty() && stale.is_empty(),
-    "HttpOperation classification mismatch:\n  missing from lists: {missing:?}\n  stale in lists: {stale:?}"
+    LEFT_OUT_OPS.is_empty(),
+    "LEFT_OUT_OPS must stay empty: {LEFT_OUT_OPS:?}"
+  );
+  assert_disjoint_partition(
+    "HttpOperation",
+    &discovered_http,
+    &[
+      ("PUBLIC_LIVE_READS", PUBLIC_LIVE_READS),
+      ("PRIVATE_LIVE_READS", PRIVATE_LIVE_READS),
+      ("DO_AND_UNDO_OPS", DO_AND_UNDO_OPS),
+      ("PAY_A_LITTLE_OPS", PAY_A_LITTLE_OPS),
+      ("REFUSED_ON_PURPOSE_OPS", REFUSED_ON_PURPOSE_OPS),
+    ],
+    LEFT_OUT_OPS,
   );
 
-  // 3. Parse `lightercurl/tests/live_wire.rs` and assert every listed read is actually referenced
-  //    inside its tier's executable function body (never only in imports or comments), and that
-  //    `GetFaucet` and uncalled mutating POSTs are never called there.
+  // 2. Discover every signed L2 `*TxInfo` struct in lightercurl-types/src/rest/tx.rs.
+  let tx_types_path = workspace_root
+    .join("lightercurl-types")
+    .join("src")
+    .join("rest")
+    .join("tx.rs");
+  let tx_types_src = fs::read_to_string(&tx_types_path)
+    .unwrap_or_else(|err| panic!("failed to read {}: {err}", tx_types_path.display()));
+  let discovered_txs: BTreeSet<String> =
+    extract_tx_info_structs(&tx_types_src).into_iter().collect();
+  assert!(
+    discovered_txs.len() >= 24,
+    "expected at least 24 *TxInfo structs, discovered {}",
+    discovered_txs.len()
+  );
+
+  assert!(
+    TX_LEFT_OUT_OPS.is_empty(),
+    "TX_LEFT_OUT_OPS must stay empty: {TX_LEFT_OUT_OPS:?}"
+  );
+  assert_disjoint_partition(
+    "TxInfo",
+    &discovered_txs,
+    &[
+      ("TX_DO_AND_UNDO_OPS", TX_DO_AND_UNDO_OPS),
+      ("TX_PAY_A_LITTLE_OPS", TX_PAY_A_LITTLE_OPS),
+      ("TX_REFUSED_ON_PURPOSE_OPS", TX_REFUSED_ON_PURPOSE_OPS),
+    ],
+    TX_LEFT_OUT_OPS,
+  );
+
+  // 3. Parse `lightercurl/tests/live_wire.rs` and assert every classified op and `*TxInfo` model
+  //    is referenced inside its tier's executable function body (never only in imports/comments).
   let live_wire_path = crate_dir.join("tests").join("live_wire.rs");
   let live_wire_src = fs::read_to_string(&live_wire_path)
     .unwrap_or_else(|err| panic!("failed to read {}: {err}", live_wire_path.display()));
   let fn_bodies = extract_fn_body_idents(&live_wire_src);
 
-  let mut tier0_idents = BTreeSet::new();
-  for helper in [
+  let collect_idents = |names: &[&str]| -> BTreeSet<String> {
+    let mut set = BTreeSet::new();
+    for &name in names {
+      let body = fn_bodies
+        .get(name)
+        .unwrap_or_else(|| panic!("missing expected function `{name}` in live_wire.rs"));
+      set.extend(body.iter().cloned());
+    }
+    set
+  };
+
+  let tier0_idents = collect_idents(&[
     "pick_active_perp_market_with_symbol",
     "tier0_explorer_reads",
     "tier0_public_rest_strict_serde",
-  ] {
-    let body = fn_bodies
-      .get(helper)
-      .unwrap_or_else(|| panic!("missing expected Tier 0 function `{helper}` in live_wire.rs"));
-    tier0_idents.extend(body.iter().cloned());
-  }
+  ]);
+  let tier1_idents = collect_idents(&["tier1_testnet_private_read_strict_serde"]);
+  let tier2_do_undo_idents = collect_idents(&[
+    "submit_and_expect_executed",
+    "run_do_and_undo_http_ops",
+    "run_do_and_undo_l2_txs",
+    "tier2_testnet_do_and_undo_and_refused_strict_serde",
+  ]);
+  let tier2_refused_idents = collect_idents(&[
+    "submit_and_expect_tx_refusal",
+    "run_refused_http_ops",
+    "run_refused_l2_txs",
+    "tier2_testnet_do_and_undo_and_refused_strict_serde",
+  ]);
+  let tier2_pay_idents = collect_idents(&[
+    "submit_and_expect_executed",
+    "tier2_testnet_pay_a_little_strict_serde",
+  ]);
 
-  let tier1_idents = fn_bodies
-    .get("tier1_testnet_private_read_strict_serde")
-    .expect("missing tier1_testnet_private_read_strict_serde in live_wire.rs");
-
-  let tier2_idents = fn_bodies
-    .get("tier2_testnet_ws_sendtx_cancel_all_roundtrip")
-    .expect("missing tier2_testnet_ws_sendtx_cancel_all_roundtrip in live_wire.rs");
-
-  let missing_in_tier0: Vec<&str> = PUBLIC_LIVE_READS
+  let missing_tier0: Vec<&str> = PUBLIC_LIVE_READS
     .iter()
     .copied()
     .filter(|&op| !tier0_idents.contains(op))
     .collect();
   assert!(
-    missing_in_tier0.is_empty(),
-    "PUBLIC_LIVE_READS entries not referenced in Tier 0 live_wire.rs bodies: {missing_in_tier0:?}"
+    missing_tier0.is_empty(),
+    "PUBLIC_LIVE_READS not referenced in Tier 0 live_wire.rs bodies: {missing_tier0:?}"
   );
 
-  let missing_in_tier1: Vec<&str> = PRIVATE_LIVE_READS
+  let missing_tier1: Vec<&str> = PRIVATE_LIVE_READS
     .iter()
     .copied()
     .filter(|&op| !tier1_idents.contains(op))
     .collect();
   assert!(
-    missing_in_tier1.is_empty(),
-    "PRIVATE_LIVE_READS entries not referenced in Tier 1 live_wire.rs body: {missing_in_tier1:?}"
+    missing_tier1.is_empty(),
+    "PRIVATE_LIVE_READS not referenced in Tier 1 live_wire.rs body: {missing_tier1:?}"
   );
 
+  let missing_do_undo: Vec<&str> = DO_AND_UNDO_OPS
+    .iter()
+    .copied()
+    .filter(|&op| !tier2_do_undo_idents.contains(op))
+    .collect();
   assert!(
-    tier2_idents.contains("SendTx"),
-    "expected SendTx to be exercised in tier2_testnet_ws_sendtx_cancel_all_roundtrip"
-  );
-  assert!(
-    !tier0_idents.contains("SendTx") && !tier1_idents.contains("SendTx"),
-    "SendTx must not be called in read-only Tier 0 or Tier 1 tests"
+    missing_do_undo.is_empty(),
+    "DO_AND_UNDO_OPS not referenced in Tier 2 do-and-undo bodies: {missing_do_undo:?}"
   );
 
-  let mut all_live_fn_idents = BTreeSet::new();
-  for idents in fn_bodies.values() {
-    all_live_fn_idents.extend(idents.iter().cloned());
-  }
-  for &(op, _) in EXCLUDED_OPS {
-    if op == "SendTx" {
-      continue;
-    }
+  let missing_refused: Vec<&str> = REFUSED_ON_PURPOSE_OPS
+    .iter()
+    .copied()
+    .filter(|&op| !tier2_refused_idents.contains(op))
+    .collect();
+  assert!(
+    missing_refused.is_empty(),
+    "REFUSED_ON_PURPOSE_OPS not referenced in Tier 2 refused bodies: {missing_refused:?}"
+  );
+
+  let missing_tx_do_undo: Vec<&str> = TX_DO_AND_UNDO_OPS
+    .iter()
+    .copied()
+    .filter(|&tx| !tier2_do_undo_idents.contains(tx))
+    .collect();
+  assert!(
+    missing_tx_do_undo.is_empty(),
+    "TX_DO_AND_UNDO_OPS not referenced in Tier 2 do-and-undo bodies: {missing_tx_do_undo:?}"
+  );
+
+  let missing_tx_pay: Vec<&str> = TX_PAY_A_LITTLE_OPS
+    .iter()
+    .copied()
+    .filter(|&tx| !tier2_pay_idents.contains(tx))
+    .collect();
+  assert!(
+    missing_tx_pay.is_empty(),
+    "TX_PAY_A_LITTLE_OPS not referenced in Tier 2 pay-a-little body: {missing_tx_pay:?}"
+  );
+
+  let missing_tx_refused: Vec<&str> = TX_REFUSED_ON_PURPOSE_OPS
+    .iter()
+    .copied()
+    .filter(|&tx| !tier2_refused_idents.contains(tx))
+    .collect();
+  assert!(
+    missing_tx_refused.is_empty(),
+    "TX_REFUSED_ON_PURPOSE_OPS not referenced in Tier 2 refused bodies: {missing_tx_refused:?}"
+  );
+
+  // Read-only tiers must never invoke mutating or refused operations.
+  for &op in DO_AND_UNDO_OPS
+    .iter()
+    .chain(PAY_A_LITTLE_OPS.iter())
+    .chain(REFUSED_ON_PURPOSE_OPS.iter())
+  {
     assert!(
-      !all_live_fn_idents.contains(op),
-      "excluded operation `{op}` must not be called in tests/live_wire.rs"
+      !tier0_idents.contains(op) && !tier1_idents.contains(op),
+      "non-read operation `{op}` must not be called in read-only Tier 0 or Tier 1 tests"
     );
   }
 }

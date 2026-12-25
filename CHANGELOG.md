@@ -9,6 +9,15 @@ request.
 
 ## Unreleased
 
+### Added
+
+- Expand authenticated Testnet live wire verification (`lightercurl/tests/live_wire.rs`, `ci/mint_testnet_tx.py`, `.github/workflows/testnet-live.yml`) to cover all 127 `HttpOperation`s and all 24 signed L2 `*TxInfo` transaction types across read, do-and-undo, bounded pay-a-little isolated IOC fill + `L2UpdateMargin`, and refused-on-purpose checks (with ephemeral signers enforced on high-risk refusals, pre-run and `if: always()` post-run cleanup, `<= 1.0 USDC` loss and clean-state verification, and redacted balance logging).
+- Upgrade `lightercurl/tests/live_coverage_guard.rs` to assert a complete disjoint partition of all 127 `HttpOperation`s and all 24 signed L2 `*TxInfo` models with zero operations left out, and add an offline `signer-guard` job to `.github/workflows/ci.yml` running `ci/mint_testnet_tx.py --self-test`.
+
+### Changed
+
+- Run `.github/workflows/testnet-live.yml` only on weekly `schedule` and manual `workflow_dispatch` (removing the `push` to `main` trigger) and skip the pay-a-little fill step with a warning when the Testnet account holds less than `100 USDC`.
+
 ## 0.0.4 (2026-12-26)
 
 ### Added
