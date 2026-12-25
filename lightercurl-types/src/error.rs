@@ -35,10 +35,20 @@ pub struct InvalidAccountIndexError(pub(crate) i64);
 #[error("market ID {0} is invalid (must be in 0..=(2^48 - 1) and not 255)")]
 pub struct InvalidMarketIdError(pub(crate) i64);
 
+/// Error returned when an [`AssetId`](crate::ids::AssetId) is outside `1..=62`.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, thiserror::Error, Into)]
+#[error("asset ID {0} is outside the valid range 1..=62")]
+pub struct InvalidAssetIdError(pub(crate) u16);
+
 /// Error returned when a [`Nonce`](crate::ids::Nonce) is negative or exceeds `2^48 - 1`.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, thiserror::Error, Into)]
 #[error("nonce {0} is outside the valid range 0..=(2^48 - 1)")]
 pub struct InvalidNonceError(pub(crate) i64);
+
+/// Error returned when a transaction timestamp is negative or exceeds `2^48 - 1`.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, thiserror::Error, Into)]
+#[error("timestamp {0} is outside the valid range 0..=(2^48 - 1)")]
+pub struct InvalidTimestampError(pub(crate) i64);
 
 /// Error returned when a scaled order price is `0`.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, thiserror::Error)]
@@ -49,6 +59,16 @@ pub struct InvalidOrderPriceError;
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, thiserror::Error, Into)]
 #[error("order base amount {0} is outside the valid range 0..=(2^48 - 1)")]
 pub struct InvalidBaseAmountError(pub(crate) i64);
+
+/// Error returned when a scaled L2 transfer amount is outside `1..=(2^60 - 1)`.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, thiserror::Error, Into)]
+#[error("transfer amount {0} is outside the valid range 1..=(2^60 - 1)")]
+pub struct InvalidTransferAmountError(pub(crate) i64);
+
+/// Error returned when a scaled L2 withdrawal amount exceeds `2^60 - 1`.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, thiserror::Error, Into)]
+#[error("withdrawal amount {0} exceeds the maximum 2^60 - 1")]
+pub struct InvalidWithdrawalAmountError(pub(crate) u64);
 
 /// Application-level error payload returned by Lighter REST or WebSocket endpoints.
 #[cfg(any(feature = "std", feature = "alloc"))]
