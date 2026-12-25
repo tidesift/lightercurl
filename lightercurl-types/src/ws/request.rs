@@ -8,7 +8,9 @@ use super::Subscription;
 use crate::{Utf8Bytes, enums::TxType, ids::MarketId};
 
 /// Payload of a client `"subscribe"` WebSocket frame.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+///
+/// Redacts [`auth`](Self::auth) in [`Debug`](core::fmt::Debug) output.
+#[derive(Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct SubscribeRequest {
   /// The target channel name.
@@ -48,6 +50,17 @@ impl SubscribeRequest {
   }
 }
 
+impl core::fmt::Debug for SubscribeRequest {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    f.debug_struct("SubscribeRequest")
+      .field("channel", &self.channel)
+      .field("auth", &self.auth.as_ref().map(|_| "[REDACTED]"))
+      .field("market_ids", &self.market_ids)
+      .field("partial", &self.partial)
+      .finish()
+  }
+}
+
 /// Payload of a client `"unsubscribe"` WebSocket frame.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
@@ -74,12 +87,22 @@ impl UnsubscribeRequest {
 }
 
 /// Payload of an in-band connection `"auth"` frame (`{"type":"auth","auth":"..."}`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+///
+/// Redacts [`auth`](Self::auth) in [`Debug`](core::fmt::Debug) output.
+#[derive(Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct AuthRequest {
   /// The authentication token.
   #[view(new(into))]
   auth: String,
+}
+
+impl core::fmt::Debug for AuthRequest {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    f.debug_struct("AuthRequest")
+      .field("auth", &"[REDACTED]")
+      .finish()
+  }
 }
 
 /// Payload of `"type": "jsonapi/sendtx"` WebSocket transaction submission.
