@@ -257,25 +257,25 @@ fn tier0_explorer_reads(
 
   let account_param = account_index.to_string();
   let exp_acc_logs = client
-    .execute(&GetExplorerAccountLogs::new(account_param.as_str()).with_limit(5))
+    .execute(&GetExplorerAccountLogs::new(account_param.clone()).with_limit(5))
     .expect("Explorer GET /accounts/{param}/logs failed")
     .into_body();
   pace_explorer();
 
   let _exp_acc_assets = client
-    .execute(&GetExplorerAccountAssets::new(account_param.as_str()))
+    .execute(&GetExplorerAccountAssets::new(account_param.clone()))
     .expect("Explorer GET /accounts/{param}/assets failed")
     .into_body();
   pace_explorer();
 
   let _exp_acc_positions = client
-    .execute(&GetExplorerAccountPositions::new(account_param.as_str()))
+    .execute(&GetExplorerAccountPositions::new(account_param))
     .expect("Explorer GET /accounts/{param}/positions failed")
     .into_body();
   pace_explorer();
 
   let exp_mkt_logs = client
-    .execute(&GetExplorerMarketLogs::new(perp_symbol).with_limit(5))
+    .execute(&GetExplorerMarketLogs::new(perp_symbol.to_owned()).with_limit(5))
     .expect("Explorer GET /markets/{symbol}/logs failed")
     .into_body();
   pace_explorer();
@@ -288,7 +288,7 @@ fn tier0_explorer_reads(
     .expect("expected at least one live Explorer or trade tx hash");
 
   let exp_log = client
-    .execute(&GetExplorerLog::new(log_hash.as_str()))
+    .execute(&GetExplorerLog::new(log_hash.clone()))
     .expect("Explorer GET /logs/{hash} failed")
     .into_body();
   assert_eq!(exp_log.hash(), log_hash.as_str());
@@ -586,7 +586,7 @@ fn tier0_public_rest_strict_serde() {
   pace();
 
   let tx_rec = client
-    .execute(&GetTx::by_hash(log_hash.as_str()))
+    .execute(&GetTx::by_hash(log_hash.clone()))
     .expect("GET /api/v1/tx failed")
     .into_body();
   assert_eq!(tx_rec.hash(), log_hash.as_str());
@@ -596,7 +596,7 @@ fn tier0_public_rest_strict_serde() {
   // (`L1Deposit`/`L1ChangePubKey`) tx hash. Both Mainnet and Testnet answer
   // `HTTP 400 {"code":21500,"message":"transaction not found"}` for non-priority-op L1 hashes
   // (such as a rollup batch `commit_tx_hash` or CCTP `batch_claim_tx_hash`).
-  let l1_hash_probe = l1_commit_tx.as_deref().unwrap_or(ZERO_L1_TX_HASH);
+  let l1_hash_probe = l1_commit_tx.unwrap_or_else(|| ZERO_L1_TX_HASH.to_owned());
   if let Some(resp) = assert_ok_or_api_codes(
     "GET /api/v1/txFromL1TxHash",
     client.execute(&GetTxFromL1TxHash::new(l1_hash_probe)),
@@ -770,7 +770,7 @@ fn tier0_public_rest_strict_serde() {
     // Discover a synthetic-spot-backed RWA index perp dynamically from `GetTokenList`.
     // Testnet lists only crypto markets and answers
     // `HTTP 400 {"code":20001,"message":"invalid param : market does not have a synthetic spot info"}`.
-    let mut synth_candidates: Vec<&str> = token_list
+    let mut synth_candidates: Vec<String> = token_list
       .tokens()
       .iter()
       .filter(|t| {
@@ -779,14 +779,14 @@ fn tier0_public_rest_strict_serde() {
           && t.categories().iter().any(|c| c.as_str() == "ETF")
           && t.categories().iter().any(|c| c.as_str() == "MAJOR")
       })
-      .map(|t| t.backend_symbol().unwrap_or_else(|| t.symbol()))
+      .map(|t| t.backend_symbol().unwrap_or_else(|| t.symbol()).to_owned())
       .collect();
     if synth_candidates.is_empty() {
       synth_candidates = token_list
         .tokens()
         .iter()
         .filter(|t| t.asset_type() == TokenAssetType::Rwa && t.market() == TokenMarketKind::Perps)
-        .map(|t| t.backend_symbol().unwrap_or_else(|| t.symbol()))
+        .map(|t| t.backend_symbol().unwrap_or_else(|| t.symbol()).to_owned())
         .take(5)
         .collect();
     }
