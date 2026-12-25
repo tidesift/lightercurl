@@ -673,15 +673,15 @@ mod serde_proto_tests {
   use lightercurl_types::{
     Decimal,
     enums::{
-      BridgeDepositStatus, BridgeDepositStep, CandleResolution, ErrorCode, EventKind, EventSortBy,
-      ExchangeMetricFilter, ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod,
-      ExplorerSearchResultType, ExplorerStatsPeriod, ExportRecordType, ExportSideFilter,
-      ExportTradeTypeFilter, GuildDuelListStatus, GuildDuelMetric, GuildDuelStatus,
-      LeaderboardTimeWindow, LeaseStatus, MarketFilterKind, MarketKind, MyGuildDuelsStatus,
-      NotificationKind, OrderFillType, PartnerStatsPeriod, PnlLeaderboardSortBy,
-      PointsLeaderboardType, RfqDirection, RfqResponseStatus, RfqStatus, RfqUpdateStatus,
-      TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole, TradeRoleFilter, TradeType,
-      TxType, UpDownCandleResolution, VolumeQuotaPurchaseStatus,
+      BatchStatus, BridgeDepositStatus, BridgeDepositStep, CandleResolution, ErrorCode, EventKind,
+      EventSortBy, ExchangeMetricFilter, ExchangeMetricKind, ExchangeMetricPeriod,
+      ExecuteStatsPeriod, ExplorerSearchResultType, ExplorerStatsPeriod, ExportRecordType,
+      ExportSideFilter, ExportTradeTypeFilter, GuildDuelListStatus, GuildDuelMetric,
+      GuildDuelStatus, LeaderboardTimeWindow, LeaseStatus, MarketFilterKind, MarketKind,
+      MyGuildDuelsStatus, NotificationKind, OrderFillType, PartnerStatsPeriod,
+      PnlLeaderboardSortBy, PointsLeaderboardType, RfqDirection, RfqResponseStatus, RfqStatus,
+      RfqUpdateStatus, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole,
+      TradeRoleFilter, TradeType, TxType, UpDownCandleResolution, VolumeQuotaPurchaseStatus,
     },
     ids::{AccountIndex, ApiKeyIndex, AssetId, BatchNumber, BlockHeight, MarketId, Nonce},
     rest::{rfq::RfqMetadata, tx::ReqSendTx},
@@ -1897,10 +1897,10 @@ mod serde_proto_tests {
       GetExplorerBlock::new(BlockHeight::new(1))
         .decode_response(
           200,
-          br#"{"block_height":1,"created_at":1,"updated_at":"2026-12-07T00:00:00Z","block_size":0}"#
+          br#"{"block_number":1,"batch_number":null,"created_at":1,"batch_status":null,"batch_status_time":null,"batch_details":null,"total_transactions":0,"logs":[],"markets":[]}"#
         )
         .unwrap()
-        .block_height(),
+        .block_number(),
       BlockHeight::new(1)
     );
     let e_batches = GetExplorerBatches::default().with_limit(5).with_offset(2);
@@ -1913,7 +1913,7 @@ mod serde_proto_tests {
       GetExplorerBatch::new(BatchNumber::new(7))
         .decode_response(
           200,
-          br#"{"batch_number":7,"updated_at":"2026-12-07T00:00:00Z","batch_size":1}"#
+          br#"{"batch_number":7,"updated_at":"2026-12-07T00:00:00Z","batch_details":null,"blocks":[],"status_changes":[]}"#
         )
         .unwrap()
         .batch_number(),
@@ -1967,6 +1967,15 @@ mod serde_proto_tests {
         .unwrap()
         .is_empty()
     );
+    let decoded_acc_logs = e_acc_logs
+      .decode_response(
+        200,
+        br#"[{"tx_type":"L2CreateOrder","hash":"0xab","time":"2026-12-25T10:29:54.72Z","pubdata":{},"pubdata_type":"Trade","status":"committed"}]"#,
+      )
+      .unwrap();
+    assert_eq!(decoded_acc_logs.len(), 1);
+    assert_eq!(decoded_acc_logs[0].hash(), "0xab");
+    assert_eq!(decoded_acc_logs[0].status(), Some(BatchStatus::Committed));
 
     assert!(GetExplorerAccountAssets::new("").encode_request().is_err());
     let e_acc_assets = GetExplorerAccountAssets::new("0x1/2");

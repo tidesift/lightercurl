@@ -1,0 +1,28 @@
+{
+  "batch_number": 301003,
+  "updated_at": "2026-12-25T10:52:43.731536Z",
+  "batch_details": {
+    "commit_tx_hash": "0x80c9b1e9dfd7fbca8129d828560b3524c182acc11f983f90fb9b7673b5889624",
+    "verify_tx_hash": null,
+    "execute_tx_hash": null
+  },
+  "blocks": [
+    {
+      "block_number": 440719752,
+      "updated_at": "2026-12-25T10:27:20.130303Z",
+      "total_transactions": 500
+    },
+    {
+      "block_number": 440719753,
+      "updated_at": "2026-12-25T10:27:20.149003Z",
+      "total_transactions": 500
+    }
+  ],
+  "status_changes": [
+    {
+      "hash": "0x80c9b1e9dfd7fbca8129d828560b3524c182acc11f983f90fb9b7673b5889624",
+      "updated_at": "2026-12-25T10:36:35Z",
+      "batch_status": "committed"
+    }
+  ]
+}

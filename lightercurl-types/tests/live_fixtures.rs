@@ -35,7 +35,8 @@ use lightercurl_types::{
     explorer::{
       ExplorerAccountAssets, ExplorerAccountPositions, ExplorerBatch, ExplorerBatchDetail,
       ExplorerBlock, ExplorerBlockDetail, ExplorerLog, ExplorerMarket, ExplorerMarketLog,
-      ExplorerSearchResult, ExplorerTotalValues, ExplorerTradePubDataEnvelope, ExplorerTxStats,
+      ExplorerSearchResult, ExplorerTotalValues, ExplorerTradePubDataEnvelope, ExplorerTx,
+      ExplorerTxStats,
     },
     fee_credits::{RespGetLeaseOptions, RespGetLeases},
     guilds::{
@@ -3560,6 +3561,46 @@ fn explorer_remaining_endpoints_and_ws_aggregated_trades_fixtures() {
   assert_eq!(
     serde_json::to_string(&ExplorerStatsPeriod::OneHour).unwrap(),
     "\"1h\""
+  );
+
+  // 5b. Explorer GET /blocks/{blockId}, GET /batches/{batchId}, GET /accounts/{param}/logs
+  //     (live mainnet captures matching the single-item detail and account-log schemas)
+  let block_detail: ExplorerBlockDetail<serde_json::Value> =
+    decode(include_str!("fixtures/explorer_block_detail.json"));
+  assert_eq!(block_detail.block_number(), BlockHeight::new(440_719_752));
+  assert_eq!(block_detail.batch_status(), Some(BatchStatus::Committed));
+  assert_eq!(block_detail.logs().len(), 2);
+  assert_eq!(block_detail.markets().len(), 2);
+  assert_eq!(
+    decode::<ExplorerBlockDetail<serde_json::Value>>(
+      &serde_json::to_string(&block_detail).unwrap()
+    ),
+    block_detail
+  );
+
+  let batch_detail: ExplorerBatchDetail =
+    decode(include_str!("fixtures/explorer_batch_detail.json"));
+  assert_eq!(batch_detail.blocks().len(), 2);
+  assert_eq!(batch_detail.status_changes().len(), 1);
+  assert_eq!(
+    batch_detail.status_changes()[0].batch_status(),
+    BatchStatus::Committed
+  );
+  assert_eq!(
+    decode::<ExplorerBatchDetail>(&serde_json::to_string(&batch_detail).unwrap()),
+    batch_detail
+  );
+
+  let account_logs: std::vec::Vec<ExplorerTx<serde_json::Value>> =
+    decode(include_str!("fixtures/explorer_account_logs.json"));
+  assert_eq!(account_logs.len(), 2);
+  assert_eq!(account_logs[0].status(), None);
+  assert_eq!(account_logs[1].status(), Some(BatchStatus::Committed));
+  assert_eq!(
+    decode::<std::vec::Vec<ExplorerTx<serde_json::Value>>>(
+      &serde_json::to_string(&account_logs).unwrap()
+    ),
+    account_logs
   );
 
   // 6. WebSocket `account_aggregated_trades` subscription and documented message fixtures

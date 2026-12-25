@@ -17,9 +17,10 @@ use lightercurl_types::{
       RespRegisterEventOrderBook,
     },
     explorer::{
-      ExplorerAccountAssets, ExplorerAccountPositions, ExplorerBatch, ExplorerBlock, ExplorerLog,
-      ExplorerMarket, ExplorerMarketLog, ExplorerSearchResult, ExplorerTotalValues,
-      ExplorerTradePubDataEnvelope, ExplorerTxStats,
+      ExplorerAccountAssets, ExplorerAccountPositions, ExplorerBatch, ExplorerBatchDetail,
+      ExplorerBlock, ExplorerBlockDetail, ExplorerLog, ExplorerMarket, ExplorerMarketLog,
+      ExplorerSearchResult, ExplorerTotalValues, ExplorerTradePubDataEnvelope, ExplorerTx,
+      ExplorerTxStats,
     },
     fee_credits::{RespGetLeaseOptions, RespGetLeases},
     guilds::{
@@ -128,7 +129,9 @@ fn is_opaque_json_subtree(fixture: &str, key: &str) -> bool {
     ("events.json" | "guild.json", "metadata")
       | ("documented_notification_history.json", "content")
       | (
-        "explorer_market_logs.json"
+        "explorer_account_logs.json"
+          | "explorer_block_detail.json"
+          | "explorer_market_logs.json"
           | "explorer_search_account.json"
           | "explorer_search_block.json"
           | "explorer_search_block_unbatched.json"
@@ -435,8 +438,11 @@ fn all_fixtures_accept_null_for_every_list_and_map() {
     ("exchange_stats.json", ExchangeStats),
     ("execute_stats.json", RespGetExecuteStats),
     ("explorer_account_assets.json", ExplorerAccountAssets),
+    ("explorer_account_logs.json", Vec<ExplorerTx<Value>>),
     ("explorer_account_positions.json", ExplorerAccountPositions),
+    ("explorer_batch_detail.json", ExplorerBatchDetail),
     ("explorer_batches.json", Vec<ExplorerBatch>),
+    ("explorer_block_detail.json", ExplorerBlockDetail<Value>),
     ("explorer_blocks.json", Vec<ExplorerBlock>),
     (
       "explorer_log_by_hash.json",
