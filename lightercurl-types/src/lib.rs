@@ -43,15 +43,16 @@ mod tests {
     Decimal, Utf8Bytes, VERSION,
     enums::{
       AccountTradingMode, AssetRouteType, BridgeDepositStatus, BridgeDepositStep,
-      CancelAllTimeInForce, CandleResolution, ErrorCode, EventKind, EventSortBy,
+      CancelAllTimeInForce, CandleResolution, DisplayNameSource, ErrorCode, EventKind, EventSortBy,
       ExchangeMetricFilter, ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod,
-      ExportRecordType, ExportSideFilter, ExportTradeTypeFilter, GroupingType, KeyType,
-      L2TxAttributeType, LeaderboardTimeWindow, LeaseStatus, MarginMode, MarginUpdateDirection,
-      MarketFilterKind, MarketOutcome, NotificationKind, OrderFillType, OrderType,
-      PartnerStatsPeriod, PnlLeaderboardSortBy, PointsLeaderboardType, PositionSign, RfqDirection,
-      RfqStatus, RfqUpdateStatus, SelfTradeBehavior, SelfTradeEquality, SettlementType,
-      TimeInForce, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole, TradeRoleFilter,
-      TxStatus, TxType, UpDownCandleResolution, VolumeQuotaPurchaseStatus,
+      ExportRecordType, ExportSideFilter, ExportTradeTypeFilter, GroupingType, GuildDuelListStatus,
+      GuildDuelMetric, GuildDuelOfferStatus, GuildDuelPayoutKind, GuildDuelPayoutStatus,
+      GuildDuelStatus, KeyType, L2TxAttributeType, LeaderboardTimeWindow, LeaseStatus, MarginMode,
+      MarginUpdateDirection, MarketFilterKind, MarketOutcome, MyGuildDuelsStatus, NotificationKind,
+      OrderFillType, OrderType, PartnerStatsPeriod, PnlLeaderboardSortBy, PointsLeaderboardType,
+      PositionSign, RfqDirection, RfqStatus, RfqUpdateStatus, SelfTradeBehavior, SelfTradeEquality,
+      SettlementType, TimeInForce, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole,
+      TradeRoleFilter, TxStatus, TxType, UpDownCandleResolution, VolumeQuotaPurchaseStatus,
     },
     ids::{
       AccountIndex, ApiKeyIndex, ChainId, MAX_ACCOUNT_INDEX, MAX_API_KEY_INDEX, MAX_MARKET_INDEX,
@@ -550,6 +551,102 @@ mod tests {
       assert_eq!(RfqStatus::from(expected), full);
     }
     assert!(RfqUpdateStatus::from_str("opened").is_err());
+
+    for (s, expected) in [
+      ("address", DisplayNameSource::Address),
+      ("username", DisplayNameSource::Username),
+      ("ens", DisplayNameSource::Ens),
+      ("x", DisplayNameSource::X),
+    ] {
+      assert_eq!(DisplayNameSource::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert!(DisplayNameSource::from_str("discord").is_err());
+
+    for (s, expected) in [
+      ("proposed", GuildDuelStatus::Proposed),
+      ("accepted", GuildDuelStatus::Accepted),
+      ("funded", GuildDuelStatus::Funded),
+      ("live", GuildDuelStatus::Live),
+      ("finished", GuildDuelStatus::Finished),
+      ("settled", GuildDuelStatus::Settled),
+      ("declined", GuildDuelStatus::Declined),
+      ("cancelled", GuildDuelStatus::Cancelled),
+      ("expired", GuildDuelStatus::Expired),
+      ("voided", GuildDuelStatus::Voided),
+    ] {
+      assert_eq!(GuildDuelStatus::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert!(GuildDuelStatus::from_str("open").is_err());
+
+    for (s, expected) in [
+      ("median_roi", GuildDuelMetric::MedianRoi),
+      ("guild_roi", GuildDuelMetric::GuildRoi),
+      ("pnl", GuildDuelMetric::Pnl),
+      ("volume", GuildDuelMetric::Volume),
+      ("roi_sqrt_volume", GuildDuelMetric::RoiSqrtVolume),
+      ("pnl_sqrt_capital", GuildDuelMetric::PnlSqrtCapital),
+    ] {
+      assert_eq!(GuildDuelMetric::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert!(GuildDuelMetric::from_str("sharpe").is_err());
+
+    for (s, expected) in [
+      ("pending", GuildDuelOfferStatus::Pending),
+      ("accepted", GuildDuelOfferStatus::Accepted),
+      ("declined", GuildDuelOfferStatus::Declined),
+      ("superseded", GuildDuelOfferStatus::Superseded),
+      ("expired", GuildDuelOfferStatus::Expired),
+    ] {
+      assert_eq!(GuildDuelOfferStatus::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert!(GuildDuelOfferStatus::from_str("cancelled").is_err());
+
+    for (s, expected) in [
+      ("payout", GuildDuelPayoutKind::Payout),
+      ("refund", GuildDuelPayoutKind::Refund),
+    ] {
+      assert_eq!(GuildDuelPayoutKind::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert!(GuildDuelPayoutKind::from_str("fee").is_err());
+
+    for (s, expected) in [
+      ("pending", GuildDuelPayoutStatus::Pending),
+      ("confirmed", GuildDuelPayoutStatus::Confirmed),
+    ] {
+      assert_eq!(GuildDuelPayoutStatus::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert!(GuildDuelPayoutStatus::from_str("failed").is_err());
+
+    for (s, expected) in [
+      ("open", GuildDuelListStatus::Open),
+      ("upcoming", GuildDuelListStatus::Upcoming),
+      ("live", GuildDuelListStatus::Live),
+      ("finished", GuildDuelListStatus::Finished),
+      ("all", GuildDuelListStatus::All),
+    ] {
+      assert_eq!(GuildDuelListStatus::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert_eq!(GuildDuelListStatus::default(), GuildDuelListStatus::All);
+    assert!(GuildDuelListStatus::from_str("active").is_err());
+
+    for (s, expected) in [
+      ("active", MyGuildDuelsStatus::Active),
+      ("live", MyGuildDuelsStatus::Live),
+      ("finished", MyGuildDuelsStatus::Finished),
+      ("all", MyGuildDuelsStatus::All),
+    ] {
+      assert_eq!(MyGuildDuelsStatus::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert_eq!(MyGuildDuelsStatus::default(), MyGuildDuelsStatus::All);
+    assert!(MyGuildDuelsStatus::from_str("open").is_err());
 
     assert!(ErrorCode::OK.is_ok());
     assert!(!ErrorCode::INVALID_NONCE.is_ok());

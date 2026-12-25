@@ -1,0 +1,48 @@
+{
+  "code": 200,
+  "total": 18,
+  "guilds": [
+    {
+      "guild_id": 1,
+      "name": "FUEGO",
+      "accepts_join_requests": true,
+      "max_members": 200,
+      "member_count": 108,
+      "duel_record": {
+        "wins": 0,
+        "losses": 0,
+        "ties": 0,
+        "last5": []
+      },
+      "in_duel": false
+    },
+    {
+      "guild_id": 529,
+      "name": "KIMCHI",
+      "accepts_join_requests": true,
+      "max_members": 100,
+      "member_count": 74,
+      "duel_record": {
+        "wins": 0,
+        "losses": 0,
+        "ties": 0,
+        "last5": []
+      },
+      "in_duel": false
+    },
+    {
+      "guild_id": 67,
+      "name": "中国人能飞",
+      "accepts_join_requests": true,
+      "max_members": 100,
+      "member_count": 47,
+      "duel_record": {
+        "wins": 0,
+        "losses": 0,
+        "ties": 0,
+        "last5": []
+      },
+      "in_duel": false
+    }
+  ]
+}
