@@ -3,8 +3,9 @@ name: Testnet Account Live
 # Dedicated authenticated Lighter Testnet live wire verification lane.
 #
 # Security design:
-# - Runs ONLY on `main`, `workflow_dispatch`, or `schedule` inside the protected `testnet-live`
-#   GitHub Environment — NEVER on fork PRs.
+# - Runs ONLY on `main` and `live/*` branches of this repository (via push on `main`,
+#   `workflow_dispatch`, or `schedule`) inside the protected `testnet-live` GitHub Environment —
+#   NEVER on fork PRs.
 # - Uses a delegated Lighter Testnet API key (slot >= 4, Testnet only, cannot withdraw funds).
 # - Serialized via `concurrency` (`cancel-in-progress: false`) to prevent nonce races across runs.
 # - Tier 1 exercises authenticated read endpoints (`accountLimits`, `accountActiveOrders`,
