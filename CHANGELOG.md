@@ -9,6 +9,10 @@ request.
 
 ## Unreleased
 
+### Changed
+
+- **Breaking:** `SyncHttpClient::execute` and `AsyncHttpClient::execute` now return `http::Response<Op::Output>` (preserving HTTP status, version, and response headers; call `.into_body()` for the decoded value), and `HttpClientError::Decode` now holds `FailedResponse<DecodeError>` instead of a bare `DecodeError` so callers retain the full `RawHttpResponse` (`Retry-After`, firewall headers such as `x-amzn-waf-action`, status, and raw body) on failure.
+
 ## 0.0.3 (2026-12-19)
 
 ### Added

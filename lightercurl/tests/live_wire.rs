@@ -70,7 +70,8 @@ fn live_http_client(env: Environment) -> UreqHttpClient {
 fn pick_active_perp_market(client: &UreqHttpClient) -> MarketId {
   let books = client
     .execute(&GetOrderBooks::all())
-    .expect("GET /api/v1/orderBooks failed");
+    .expect("GET /api/v1/orderBooks failed")
+    .into_body();
   assert!(books.code().is_ok(), "orderBooks code != OK");
   assert!(!books.order_books().is_empty(), "orderBooks list is empty");
   books
@@ -92,43 +93,50 @@ fn tier0_public_rest_strict_serde() {
   let env = target_environment();
   let client = live_http_client(env);
 
-  let status = client.execute(&GetStatus).expect("GET / failed");
-  assert_eq!(status.status(), 200);
+  let status_resp = client.execute(&GetStatus).expect("GET / failed");
+  assert_eq!(status_resp.status().as_u16(), 200);
+  assert_eq!(status_resp.into_body().status(), 200);
   pace();
 
   let contract = client
     .execute(&GetContractAddress)
-    .expect("GET /info failed");
+    .expect("GET /info failed")
+    .into_body();
   assert!(!contract.contract_address().is_zero());
   pace();
 
   let sys_cfg = client
     .execute(&GetSystemConfig)
-    .expect("GET /api/v1/systemConfig failed");
+    .expect("GET /api/v1/systemConfig failed")
+    .into_body();
   assert!(sys_cfg.code().is_ok());
   pace();
 
   let l1 = client
     .execute(&GetLayer1BasicInfo)
-    .expect("GET /api/v1/layer1BasicInfo failed");
+    .expect("GET /api/v1/layer1BasicInfo failed")
+    .into_body();
   assert!(l1.code().is_ok());
   pace();
 
   let delay = client
     .execute(&GetWithdrawalDelay)
-    .expect("GET /api/v1/withdrawalDelay failed");
+    .expect("GET /api/v1/withdrawalDelay failed")
+    .into_body();
   assert!(delay.seconds() >= 0);
   pace();
 
   let ann = client
     .execute(&GetAnnouncements)
-    .expect("GET /api/v1/announcement failed");
+    .expect("GET /api/v1/announcement failed")
+    .into_body();
   assert!(ann.code().is_ok());
   pace();
 
   let tiers = client
     .execute(&GetFeeTiers)
-    .expect("GET /api/v1/feeTiers failed");
+    .expect("GET /api/v1/feeTiers failed")
+    .into_body();
   assert!(!tiers.user_tiers().is_empty());
   pace();
 
@@ -137,37 +145,43 @@ fn tier0_public_rest_strict_serde() {
 
   let details = client
     .execute(&GetOrderBookDetails::all())
-    .expect("GET /api/v1/orderBookDetails failed");
+    .expect("GET /api/v1/orderBookDetails failed")
+    .into_body();
   assert!(details.code().is_ok());
   pace();
 
   let orders = client
     .execute(&GetOrderBookOrders::new(market_id, 10))
-    .expect("GET /api/v1/orderBookOrders failed");
+    .expect("GET /api/v1/orderBookOrders failed")
+    .into_body();
   assert!(orders.code().is_ok());
   pace();
 
   let recent = client
     .execute(&GetRecentTrades::new(market_id, 5))
-    .expect("GET /api/v1/recentTrades failed");
+    .expect("GET /api/v1/recentTrades failed")
+    .into_body();
   assert!(recent.code().is_ok());
   pace();
 
   let fr = client
     .execute(&GetFundingRates)
-    .expect("GET /api/v1/funding-rates failed");
+    .expect("GET /api/v1/funding-rates failed")
+    .into_body();
   assert!(fr.code().is_ok());
   pace();
 
   let stats = client
     .execute(&GetExchangeStats)
-    .expect("GET /api/v1/exchangeStats failed");
+    .expect("GET /api/v1/exchangeStats failed")
+    .into_body();
   assert!(stats.code().is_ok());
   pace();
 
   let assets = client
     .execute(&GetAssetDetails::all())
-    .expect("GET /api/v1/assetDetails failed");
+    .expect("GET /api/v1/assetDetails failed")
+    .into_body();
   assert!(assets.code().is_ok());
 }
 
@@ -314,26 +328,30 @@ fn tier1_testnet_private_read_strict_serde() {
 
   let acc = client
     .execute(&GetAccount::by_index(account_index))
-    .expect("GET /api/v1/account failed");
+    .expect("GET /api/v1/account failed")
+    .into_body();
   assert!(acc.code().is_ok());
   pace();
 
   let keys = client
     .execute(&GetApiKeys::all(account_index))
-    .expect("GET /api/v1/apikeys failed");
+    .expect("GET /api/v1/apikeys failed")
+    .into_body();
   assert!(keys.code().is_ok());
   pace();
 
   let nonce = client
     .execute(&GetNextNonce::new(account_index, api_key_index))
-    .expect("GET /api/v1/nextNonce failed");
+    .expect("GET /api/v1/nextNonce failed")
+    .into_body();
   assert!(nonce.code().is_ok());
   pace();
 
   // Regression guard for issue #8 (`bo_maker_fee_rate` under `strict-serde`).
   let limits = client
     .execute(&GetAccountLimits::new(account_index, auth_token.clone()))
-    .expect("GET /api/v1/accountLimits failed under strict-serde");
+    .expect("GET /api/v1/accountLimits failed under strict-serde")
+    .into_body();
   assert!(limits.code().is_ok());
   pace();
 
@@ -343,7 +361,8 @@ fn tier1_testnet_private_read_strict_serde() {
       market_id,
       auth_token.clone(),
     ))
-    .expect("GET /api/v1/accountActiveOrders failed");
+    .expect("GET /api/v1/accountActiveOrders failed")
+    .into_body();
   assert!(active.code().is_ok());
   pace();
 
@@ -353,7 +372,8 @@ fn tier1_testnet_private_read_strict_serde() {
       5,
       auth_token.clone(),
     ))
-    .expect("GET /api/v1/accountInactiveOrders failed");
+    .expect("GET /api/v1/accountInactiveOrders failed")
+    .into_body();
   assert!(inactive.code().is_ok());
 
   // Private WS subscribe + unsubscribe lifecycle under strict-serde.
@@ -455,6 +475,7 @@ fn tier2_testnet_ws_sendtx_cancel_all_roundtrip() {
   let nonce_before = http
     .execute(&GetNextNonce::new(account_index, api_key_index))
     .expect("GET /api/v1/nextNonce before sendtx")
+    .into_body()
     .nonce()
     .get();
 
@@ -503,7 +524,7 @@ fn tier2_testnet_ws_sendtx_cancel_all_roundtrip() {
   for _ in 0..10 {
     thread::sleep(Duration::from_secs(1));
     if let Ok(tx) = http.execute(&GetTx::by_hash(ack.tx_hash().to_owned())) {
-      assert_eq!(tx.hash(), ack.tx_hash());
+      assert_eq!(tx.into_body().hash(), ack.tx_hash());
       tx_seen = true;
       break;
     }
@@ -524,7 +545,8 @@ fn tier2_testnet_ws_sendtx_cancel_all_roundtrip() {
     let rest_signed = SignedTx::new(rest_tx_type, rest_tx_info).with_price_protection(true);
     let resp = http
       .execute(&SendTx::from(rest_signed))
-      .expect("REST POST /api/v1/sendTx failed");
+      .expect("REST POST /api/v1/sendTx failed")
+      .into_body();
     assert!(resp.code().is_ok(), "unexpected REST sendTx code: {resp:?}");
     assert!(!resp.tx_hash().is_empty());
   }
@@ -532,6 +554,7 @@ fn tier2_testnet_ws_sendtx_cancel_all_roundtrip() {
   let nonce_after = http
     .execute(&GetNextNonce::new(account_index, api_key_index))
     .expect("GET /api/v1/nextNonce after sendtx")
+    .into_body()
     .nonce()
     .get();
   assert!(
