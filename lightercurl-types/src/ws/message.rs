@@ -420,6 +420,12 @@ pub struct WsMarketStatsUpdate {
   #[view(get(const = false))]
   channel: Utf8Bytes,
   /// The single-market or multi-market stats payload.
+  // Said here, so that a missing key is an error. serde would hand it to the reader
+  // of the payload as if it were `null`.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "WsMarketStatsPayload::deserialize")
+  )]
   market_stats: WsMarketStatsPayload,
   /// The server timestamp in Unix milliseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
@@ -515,6 +521,12 @@ pub struct WsSpotMarketStatsUpdate {
   #[view(get(const = false))]
   channel: Utf8Bytes,
   /// The spot stats payload.
+  // Said here, so that a missing key is an error. serde would hand it to the reader
+  // of the payload as if it were `null`.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "WsSpotMarketStatsPayload::deserialize")
+  )]
   spot_market_stats: WsSpotMarketStatsPayload,
   /// The server timestamp in Unix milliseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
