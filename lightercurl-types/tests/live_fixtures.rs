@@ -7,26 +7,31 @@ use core::str::FromStr;
 use lightercurl_types::{
   Decimal, Utf8Bytes,
   enums::{
-    AccountTradingMode, AssetRouteType, BatchStatus, CancelAllTimeInForce, CandleResolution,
-    ErrorCode, FundingDirection, GroupingType, KeyType, L2TxAttributeType, MarginMode,
-    MarginUpdateDirection, MarketOutcome, MarketStatus, MarketType, OrderStatus, OrderType,
-    PositionSign, RfqDirection, SelfTradeBehavior, SelfTradeEquality, SettlementType, TimeInForce,
-    TradeType, TxStatus, TxType,
+    AccountTradingMode, AssetRouteType, BatchStatus, BridgeDepositStatus, BridgeDepositStep,
+    CancelAllTimeInForce, CandleResolution, ErrorCode, FundingDirection, GroupingType, KeyType,
+    L2TxAttributeType, MarginMode, MarginUpdateDirection, MarketKind, MarketOutcome, MarketStatus,
+    MarketType, OrderFillType, OrderStatus, OrderType, PositionSign, RfqDirection,
+    SelfTradeBehavior, SelfTradeEquality, SettlementType, TimeInForce, TradeRole, TradeType,
+    TxStatus, TxType, VolumeQuotaPurchaseStatus,
   },
   error::ApiError,
   ids::{AccountIndex, ApiKeyIndex, AssetId, BlockHeight, MarketId, Nonce},
   rest::{
     account::{
-      Account, AccountApiKeys, AccountLimits, ApiToken, DetailedAccounts, NextNonce,
-      RespGetApiTokens, RespPostApiToken, RespPublicPoolsMetadata, RespRevokeApiToken, SubAccounts,
+      Account, AccountApiKeys, AccountLimits, AccountMetadatas, ApiToken, DetailedAccounts,
+      ExportData, HistoricalTradesExportData, L1Metadata, NextNonce, OrderFills, PnlLeaderboard,
+      RespBuyVolumeQuota, RespChangeAccountTier, RespGetApiTokens, RespGetMakerOnlyApiKeys,
+      RespPostApiToken, RespPublicPoolsMetadata, RespRevokeApiToken, RespSetMakerOnlyApiKeys,
+      SubAccounts,
     },
     explorer::{
       ExplorerBatch, ExplorerBlock, ExplorerLog, ExplorerMarket, ExplorerTotalValues,
       ExplorerTradePubDataEnvelope,
     },
     market::{
-      AssetDetails, Candles, ExchangeStats, FundingRates, Fundings, MarkPriceCandles, OrderBook,
-      OrderBookDetails, OrderBookOrders, OrderBooks, Trades,
+      AggregatedTrades, AssetDetails, Candles, ExchangeStats, FundingRates, Fundings,
+      MarkPriceCandles, MarketPriceCharts, OrderBook, OrderBookDetails, OrderBookOrders,
+      OrderBooks, Trades,
     },
     system::{
       Announcements, ContractAddress, CurrentHeight, FeeTiers, Layer1BasicInfo, ResultCode, Status,
@@ -36,12 +41,12 @@ use lightercurl_types::{
       AccountTxs, ApproveIntegratorTxInfo, BinaryOptionsOperatorCreateMarketTxInfo,
       BinaryOptionsOperatorSettleMarketTxInfo, BinaryOptionsOperatorUpdateMarketTxInfo,
       BridgeSupportedNetworks, BurnSharesTxInfo, CancelAllOrdersTxInfo, CancelOrderTxInfo,
-      ChangeEcdsaPubKeyTxInfo, ChangePubKeyTxInfo, CreateGroupedOrdersTxInfo, CreateOrderTxInfo,
-      CreatePublicPoolTxInfo, CreateSubAccountTxInfo, EnrichedTx, L2TxAttributes, MintSharesTxInfo,
-      ModifyOrderTxInfo, ReqSendTx, ReqSendTxBatch, RespFastWithdraw, RespGetFastBridgeInfo,
-      StakeAssetsTxInfo, TransferTxInfo, UnstakeAssetsTxInfo, UpdateAccountAssetConfigTxInfo,
-      UpdateAccountConfigTxInfo, UpdateLeverageTxInfo, UpdateMarginTxInfo, UpdatePublicPoolTxInfo,
-      WithdrawTxInfo,
+      ChangeEcdsaPubKeyTxInfo, ChangePubKeyTxInfo, CreateGroupedOrdersTxInfo,
+      CreateIntentAddressResp, CreateOrderTxInfo, CreatePublicPoolTxInfo, CreateSubAccountTxInfo,
+      Deposit, EnrichedTx, L2TxAttributes, MintSharesTxInfo, ModifyOrderTxInfo, ReqSendTx,
+      ReqSendTxBatch, RespFastWithdraw, RespGetFastBridgeInfo, StakeAssetsTxInfo, TransferTxInfo,
+      UnstakeAssetsTxInfo, UpdateAccountAssetConfigTxInfo, UpdateAccountConfigTxInfo,
+      UpdateLeverageTxInfo, UpdateMarginTxInfo, UpdatePublicPoolTxInfo, WithdrawTxInfo,
     },
   },
   ws::{
@@ -1958,5 +1963,345 @@ fn account_txs_height_tokens_fastwithdraw_and_faucet_models() {
       .is_err()
     );
     assert!(serde_json::from_str::<ResultCode>(r#"{"code":200,"extra":1}"#).is_err());
+  }
+}
+
+#[test]
+fn pr6_trading_account_and_money_models() {
+  // 1. Live testnet capture: `GET /api/v1/accountMetadata`
+  let metas: AccountMetadatas = decode(include_str!("fixtures/account_metadata_llp.json"));
+  assert_eq!(metas.code(), ErrorCode::OK);
+  assert_eq!(metas.message(), None);
+  assert_eq!(metas.next_cursor(), None);
+  assert_eq!(metas.account_metadatas().len(), 1);
+  let meta0 = &metas.account_metadatas()[0];
+  assert_eq!(meta0.account_index(), AccountIndex::LLP);
+  assert_eq!(meta0.name(), "");
+  assert_eq!(meta0.description(), "");
+  assert!(meta0.can_invite());
+  assert_eq!(meta0.referral_points_percentage(), None);
+  assert!(meta0.can_rfq());
+  assert!(meta0.can_rfq_market_ids().is_empty());
+  assert!(!meta0.agent_enabled());
+  assert_eq!(meta0.created_at(), 0);
+  assert_eq!(meta0.metadata().unwrap().color(), "");
+  assert_eq!(meta0.instance(), None);
+  assert_eq!(
+    decode::<AccountMetadatas>(&serde_json::to_string(&metas).unwrap()),
+    metas
+  );
+
+  // Also test populated referral_points_percentage, next_cursor, and instance.
+  let metas_full: AccountMetadatas = decode(
+    r##"{"code":200,"account_metadatas":[{"account_index":42,"name":"Desk A","description":"Main","can_invite":true,"referral_points_percentage":"10.0","can_rfq":true,"can_rfq_market_ids":["0"],"agent_enabled":true,"created_at":1737098583,"metadata":{"color":"#112233"},"instance":"core"}],"next_cursor":"c2"}"##,
+  );
+  assert_eq!(metas_full.next_cursor(), Some("c2"));
+  assert_eq!(
+    metas_full.account_metadatas()[0].referral_points_percentage(),
+    Some(Decimal::from_str("10.0").unwrap())
+  );
+  assert_eq!(metas_full.account_metadatas()[0].instance(), Some("core"));
+  assert_eq!(
+    decode::<AccountMetadatas>(&serde_json::to_string(&metas_full).unwrap()),
+    metas_full
+  );
+
+  // 2. Documented `POST /api/v1/buyVolumeQuota` (`credited` and `pending`)
+  let bvq: RespBuyVolumeQuota = decode(include_str!("fixtures/documented_buy_volume_quota.json"));
+  assert_eq!(bvq.code(), ErrorCode::OK);
+  assert_eq!(bvq.quota(), 1_000_000);
+  assert_eq!(bvq.volume_quota_remaining(), Some(2_500_000));
+  assert_eq!(bvq.status(), VolumeQuotaPurchaseStatus::Credited);
+  assert_eq!(
+    decode::<RespBuyVolumeQuota>(&serde_json::to_string(&bvq).unwrap()),
+    bvq
+  );
+  let bvq_pending: RespBuyVolumeQuota = decode(
+    r#"{"code":200,"tx_hash":"0x03","l1_address":"0x0000000000000000000000000000000000000001","quota":500000,"status":"pending"}"#,
+  );
+  assert_eq!(bvq_pending.volume_quota_remaining(), None);
+  assert_eq!(bvq_pending.status(), VolumeQuotaPurchaseStatus::Pending);
+
+  // 3. Documented `POST /api/v1/changeAccountTier`
+  let cat: RespChangeAccountTier =
+    decode(include_str!("fixtures/documented_change_account_tier.json"));
+  assert_eq!(cat.code(), ErrorCode::OK);
+  assert_eq!(cat.message(), Some("tier updated"));
+  assert_eq!(
+    decode::<RespChangeAccountTier>(&serde_json::to_string(&cat).unwrap()),
+    cat
+  );
+
+  // 4. Documented `GET /api/v1/l1Metadata`
+  let l1_meta: L1Metadata = decode(include_str!("fixtures/documented_l1_metadata.json"));
+  assert_eq!(l1_meta.code(), None);
+  assert!(l1_meta.can_invite());
+  assert_eq!(
+    l1_meta.referral_points_percentage(),
+    Some(Decimal::from_str("10.0").unwrap())
+  );
+  assert_eq!(
+    l1_meta.referral_program_kickback(),
+    Some(Decimal::from_str("5.0").unwrap())
+  );
+  assert_eq!(l1_meta.referral_program_kickback_history().len(), 1);
+  assert_eq!(
+    l1_meta.referral_program_kickback_history()[0].date(),
+    1_796_600_000
+  );
+  assert_eq!(
+    l1_meta.referral_program_kickback_history()[0].percentage(),
+    Decimal::from_str("5.0").unwrap()
+  );
+  assert!(l1_meta.can_create_guild());
+  assert_eq!(
+    decode::<L1Metadata>(&serde_json::to_string(&l1_meta).unwrap()),
+    l1_meta
+  );
+
+  // 5. Documented `GET /api/v1/pnlLeaderboard`
+  let lb: PnlLeaderboard = decode(include_str!("fixtures/documented_pnl_leaderboard.json"));
+  assert_eq!(lb.code(), ErrorCode::OK);
+  assert_eq!(lb.total(), 1);
+  assert_eq!(lb.updated_at(), 1_798_171_200);
+  assert_eq!(lb.entries().len(), 1);
+  let e0 = &lb.entries()[0];
+  assert_eq!(e0.rank(), 1);
+  assert_eq!(e0.streak(), 4);
+  assert_eq!(e0.longest_streak(), 13);
+  assert_eq!(e0.biggest_position_asset(), Some("ETH"));
+  assert_eq!(e0.global_rank(), Some(1));
+  assert_eq!(e0.guild_id(), Some(7));
+  assert_eq!(e0.guild_name(), Some("Alpha Guild"));
+  assert_eq!(
+    decode::<PnlLeaderboard>(&serde_json::to_string(&lb).unwrap()),
+    lb
+  );
+
+  // 6 & 7 & 8. Maker-only API keys & restrictions
+  let mo_get: RespGetMakerOnlyApiKeys = decode(include_str!(
+    "fixtures/documented_get_maker_only_api_keys.json"
+  ));
+  assert_eq!(mo_get.code(), ErrorCode::OK);
+  assert_eq!(
+    mo_get.api_key_indexes(),
+    &[ApiKeyIndex::new(4), ApiKeyIndex::new(5)]
+  );
+  assert_eq!(
+    decode::<RespGetMakerOnlyApiKeys>(&serde_json::to_string(&mo_get).unwrap()),
+    mo_get
+  );
+
+  let mo_set: RespSetMakerOnlyApiKeys = decode(include_str!(
+    "fixtures/documented_set_maker_only_api_keys.json"
+  ));
+  assert_eq!(mo_set.code(), ErrorCode::OK);
+  assert_eq!(mo_set.message(), Some("ok"));
+  assert_eq!(
+    decode::<RespSetMakerOnlyApiKeys>(&serde_json::to_string(&mo_set).unwrap()),
+    mo_set
+  );
+
+  let restr: ResultCode = decode(include_str!(
+    "fixtures/documented_set_api_key_restrictions.json"
+  ));
+  assert_eq!(restr.code(), ErrorCode::OK);
+  assert_eq!(restr.message(), Some("restrictions updated"));
+
+  // 9 & 10. Bridge intent address & latest deposit
+  let intent: CreateIntentAddressResp = decode(include_str!(
+    "fixtures/documented_create_intent_address.json"
+  ));
+  assert_eq!(intent.code(), ErrorCode::OK);
+  assert_eq!(
+    format!("{:#x}", intent.intent_address()),
+    "0x0000000000000000000000000000000000000002"
+  );
+  assert_eq!(
+    decode::<CreateIntentAddressResp>(&serde_json::to_string(&intent).unwrap()),
+    intent
+  );
+
+  let dep: Deposit = decode(include_str!("fixtures/documented_deposit_latest.json"));
+  assert_eq!(dep.code(), ErrorCode::OK);
+  assert_eq!(dep.source(), "Arbitrum One");
+  assert_eq!(dep.source_chain_id(), "42161");
+  assert_eq!(dep.amount(), Decimal::from_str("250.50").unwrap());
+  assert_eq!(dep.status(), BridgeDepositStatus::Completed);
+  assert_eq!(dep.step(), BridgeDepositStep::BridgeCompleted);
+  assert_eq!(dep.description(), "Bridge completed");
+  assert!(!dep.is_external_deposit());
+  assert!(dep.is_next_bridge_fast());
+  assert_eq!(
+    decode::<Deposit>(&serde_json::to_string(&dep).unwrap()),
+    dep
+  );
+
+  // 11. Live testnet capture: `GET /api/v1/marketPriceCharts` (+ `null` slice fallback)
+  let charts: MarketPriceCharts = decode(include_str!("fixtures/market_price_charts.json"));
+  assert_eq!(charts.code(), ErrorCode::OK);
+  assert_eq!(charts.resolution(), CandleResolution::OneHour);
+  assert_eq!(charts.price_charts().len(), 2);
+  assert_eq!(charts.price_charts()[0].market_id(), MarketId::new(4095));
+  assert_eq!(charts.price_charts()[0].prices().len(), 12);
+  assert_eq!(
+    decode::<MarketPriceCharts>(&serde_json::to_string(&charts).unwrap()),
+    charts
+  );
+  let null_charts: MarketPriceCharts =
+    decode(r#"{"code":200,"resolution":"1h","price_charts":[{"market_id":0,"prices":null}]}"#);
+  assert!(null_charts.price_charts()[0].prices().is_empty());
+  let null_trades: Trades = decode(r#"{"code":200,"trades":null}"#);
+  assert!(null_trades.trades().is_empty());
+
+  // 12. Documented `GET /api/v1/accountOrderFills`
+  let fills: OrderFills = decode(include_str!("fixtures/documented_account_order_fills.json"));
+  assert_eq!(fills.code(), ErrorCode::OK);
+  assert_eq!(fills.next_cursor(), Some("cursor-fills-2"));
+  assert_eq!(fills.market_id(), MarketId::new(4096));
+  assert_eq!(fills.fills().len(), 2);
+  assert_eq!(fills.fills()[0].fill_type(), OrderFillType::Order);
+  assert!(fills.fills()[0].is_ask());
+  assert_eq!(fills.fills()[1].fill_type(), OrderFillType::Deleverage);
+  assert_eq!(
+    decode::<OrderFills>(&serde_json::to_string(&fills).unwrap()),
+    fills
+  );
+
+  // 13. Live testnet capture: `GET /api/v1/aggregatedTrades` (with `closed_size` / `closed_usd_amount`
+  //     and documented variant without them)
+  let agg: AggregatedTrades = decode(include_str!("fixtures/aggregated_trades.json"));
+  assert_eq!(agg.code(), ErrorCode::OK);
+  assert!(agg.next_cursor().is_some());
+  assert_eq!(agg.trades().len(), 2);
+  let t0 = &agg.trades()[0];
+  assert_eq!(t0.account_index(), AccountIndex::new(28));
+  assert_eq!(t0.market_id(), MarketId::new(4096));
+  assert_eq!(t0.market_symbol(), "BTC");
+  assert_eq!(t0.market_kind(), MarketKind::Perps);
+  assert!(t0.is_ask());
+  assert_eq!(t0.trade_type(), TradeType::Trade);
+  assert_eq!(t0.role(), TradeRole::Maker);
+  assert_eq!(t0.fill_count(), 1);
+  assert_eq!(
+    t0.closed_size(),
+    Some(Decimal::from_str("0.00023").unwrap())
+  );
+  assert_eq!(
+    t0.closed_usd_amount(),
+    Some(Decimal::from_str("11.336148").unwrap())
+  );
+  assert_eq!(t0.pnl(), Some(Decimal::from_str("-0.013549").unwrap()));
+  assert_eq!(t0.fee_asset_id(), AssetId::USDC);
+  assert_eq!(agg.trades()[1].pnl(), None);
+  assert_eq!(
+    decode::<AggregatedTrades>(&serde_json::to_string(&agg).unwrap()),
+    agg
+  );
+
+  let agg_without_closed: AggregatedTrades = decode(
+    r#"{"code":200,"trades":[{"account_index":42,"order_id":"1","grouping_id":null,"master_twap_id":null,"market_id":0,"market_symbol":"ETH","market_kind":"perps","is_ask":false,"type":"trade","role":"taker","first_trade_id":"10","last_trade_id":"11","first_timestamp":1793807287488,"last_timestamp":1793808698879,"first_block_height":100,"last_block_height":101,"fill_count":2,"size":"1.0","usd_amount":"1500.0","pnl":null,"average_price":"1500.0","fee":"0.15","integrator_fee":"0.0","fee_asset_id":3,"position_size_before":null,"entry_quote_before":null,"position_sign_changed":null,"initial_margin_fraction_before":500,"allocated_margin_usdc_before":0,"allocated_margin_usdc_after":0}]}"#,
+  );
+  assert_eq!(agg_without_closed.trades()[0].closed_size(), None);
+  assert_eq!(agg_without_closed.trades()[0].closed_usd_amount(), None);
+  assert_eq!(agg_without_closed.trades()[0].grouping_id(), None);
+  assert_eq!(agg_without_closed.trades()[0].position_sign_changed(), None);
+
+  // 14 & 15 & 16. Export, historical trades export, and setAccountMetadata
+  let exp: ExportData = decode(include_str!("fixtures/documented_export.json"));
+  assert_eq!(exp.code(), ErrorCode::OK);
+  assert_eq!(
+    exp.data_url(),
+    "https://exports.lighter.example/account-42-trades.csv"
+  );
+  assert_eq!(
+    decode::<ExportData>(&serde_json::to_string(&exp).unwrap()),
+    exp
+  );
+
+  let hist_exp: HistoricalTradesExportData = decode(include_str!(
+    "fixtures/documented_export_historical_trades.json"
+  ));
+  assert_eq!(hist_exp.code(), ErrorCode::OK);
+  assert!(hist_exp.data_url().ends_with(".parquet"));
+  assert_eq!(hist_exp.expires_at().as_second(), 1_798_178_400);
+  assert_eq!(
+    decode::<HistoricalTradesExportData>(&serde_json::to_string(&hist_exp).unwrap()),
+    hist_exp
+  );
+
+  let set_meta: ResultCode = decode(include_str!(
+    "fixtures/documented_set_account_metadata.json"
+  ));
+  assert_eq!(set_meta.code(), ErrorCode::OK);
+  assert_eq!(set_meta.message(), Some("metadata updated"));
+
+  #[cfg(feature = "strict-serde")]
+  {
+    assert!(
+      serde_json::from_str::<AccountMetadatas>(r#"{"code":200,"account_metadatas":[],"extra":1}"#)
+        .is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespBuyVolumeQuota>(
+        r#"{"code":200,"tx_hash":"0x1","l1_address":"0x0000000000000000000000000000000000000001","quota":1,"status":"credited","extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(serde_json::from_str::<RespChangeAccountTier>(r#"{"code":200,"extra":1}"#).is_err());
+    assert!(
+      serde_json::from_str::<L1Metadata>(
+        r#"{"l1_address":"0x0000000000000000000000000000000000000001","can_invite":false,"referral_points_percentage":"","referral_program_kickback":"","referral_program_kickback_history":[],"can_create_guild":false,"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<PnlLeaderboard>(
+        r#"{"code":200,"entries":[],"total":0,"updated_at":1,"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespGetMakerOnlyApiKeys>(
+        r#"{"code":200,"api_key_indexes":[],"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(serde_json::from_str::<RespSetMakerOnlyApiKeys>(r#"{"code":200,"extra":1}"#).is_err());
+    assert!(
+      serde_json::from_str::<CreateIntentAddressResp>(
+        r#"{"code":200,"intent_address":"0x0000000000000000000000000000000000000002","extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<Deposit>(
+        r#"{"code":200,"source":"Base","source_chain_id":"8453","fast_bridge_tx_hash":"","batch_claim_tx_hash":"","cctp_burn_tx_hash":"","amount":"10","intent_address":"0x0000000000000000000000000000000000000002","status":"pending","step":"0","description":"","created_at":1,"updated_at":1,"is_external_deposit":false,"is_next_bridge_fast":false,"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<MarketPriceCharts>(
+        r#"{"code":200,"resolution":"1h","price_charts":[],"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<OrderFills>(r#"{"code":200,"market_id":0,"fills":[],"extra":1}"#)
+        .is_err()
+    );
+    assert!(
+      serde_json::from_str::<AggregatedTrades>(r#"{"code":200,"trades":[],"extra":1}"#).is_err()
+    );
+    assert!(
+      serde_json::from_str::<ExportData>(r#"{"code":200,"data_url":"https://x","extra":1}"#)
+        .is_err()
+    );
+    assert!(
+      serde_json::from_str::<HistoricalTradesExportData>(
+        r#"{"code":200,"data_url":"https://x","expires_at":"2026-12-25T06:00:00Z","extra":1}"#
+      )
+      .is_err()
+    );
   }
 }

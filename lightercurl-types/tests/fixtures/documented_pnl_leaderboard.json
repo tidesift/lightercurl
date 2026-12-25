@@ -1,0 +1,25 @@
+{
+  "code": 200,
+  "entries": [
+    {
+      "rank": 1,
+      "l1_address": "0x0000000000000000000000000000000000000001",
+      "account_value": 3232884.331041,
+      "pnl": 46923053.944414,
+      "roi": 636.6736611040776,
+      "volume": 389663715.723739,
+      "streak": 4,
+      "longest_streak": 13,
+      "net_position": 7872087.642006,
+      "biggest_position_value": 4101231.877848,
+      "biggest_position_asset": "ETH",
+      "long_percentage": 95.1,
+      "short_percentage": 4.9,
+      "global_rank": 1,
+      "guild_id": 7,
+      "guild_name": "Alpha Guild"
+    }
+  ],
+  "total": 1,
+  "updated_at": 1798171200
+}
