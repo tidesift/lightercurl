@@ -32,6 +32,74 @@ Sans-I/O architecture:
 
 **Pre-release (`0.0.3`).** Layer 0 wire data models (`lightercurl-types`), Layer 1A Sans-I/O protocol core (`lightercurl-proto`), and Layer 2 HTTP/WebSocket transport clients (`lightercurl`) are available; pure-Rust signing and CLI are under active development.
 
+## Quick example
+
+`SyncHttpClient::execute` and `AsyncHttpClient::execute` return `http::Response<Op::Output>` on
+success (call `.into_body()` for the decoded value while preserving status, version, and headers)
+and `HttpClientError::Decode(FailedResponse<DecodeError>)` on failure so callers retain the full
+`RawHttpResponse` (`Retry-After`, firewall headers such as `x-amzn-waf-action`, status, and raw
+body).
+
+Synchronous HTTP client (`ureq` + `serde` features):
+
+```rust,no_run
+#[cfg(all(feature = "std", feature = "ureq", feature = "serde"))]
+fn sync_example() -> Result<(), Box<dyn std::error::Error>> {
+  use lightercurl::{HttpClientError, UreqHttpClient, proto::http::system::GetStatus};
+
+  let client = UreqHttpClient::mainnet();
+  match client.execute(&GetStatus) {
+    Ok(response) => {
+      let status = response.status();
+      let headers_len = response.headers().len();
+      let body = response.into_body();
+      println!("HTTP {status} ({headers_len} headers): {}", body.status());
+    }
+    Err(HttpClientError::Decode(failed)) => {
+      let status = failed.response().status();
+      let retry_after = failed.response().retry_after();
+      let waf_action = failed
+        .response()
+        .headers()
+        .get("x-amzn-waf-action")
+        .and_then(|v| v.to_str().ok());
+      eprintln!(
+        "HTTP {status} (retry_after={retry_after:?}, waf={waf_action:?}): {}",
+        failed.error()
+      );
+    }
+    Err(err) => return Err(err.into()),
+  }
+  Ok(())
+}
+```
+
+Asynchronous HTTP client (`reqwest` + `serde` features):
+
+```rust,no_run
+#[cfg(all(feature = "std", feature = "reqwest", feature = "serde"))]
+async fn async_example() -> Result<(), Box<dyn std::error::Error>> {
+  use lightercurl::{ReqwestHttpClient, proto::http::system::GetStatus};
+
+  let client = ReqwestHttpClient::mainnet();
+  let response = client.execute(&GetStatus).await?;
+  let status = response.status();
+  let body = response.into_body();
+  println!("HTTP {status}: {}", body.status());
+  Ok(())
+}
+```
+
+### Rate-limit cooldowns
+
+Lighter enforces two distinct cooldowns when rejecting traffic:
+
+- **Firewall cooldown:** `60` seconds from the edge firewall (including HTTP `429`, `403` HTML
+  blocks, AWS WAF `202` with `x-amzn-waf-action: challenge`, and `405` with
+  `x-amzn-waf-action: captcha`).
+- **API server cooldown:** `weight / (total weight / 60)` seconds from the API servers (inspect
+  `failed.response().retry_after()` and `failed.error()` on `HttpClientError::Decode`).
+
 ## Feature flags
 
 `std` is enabled by default. `std` and `alloc` are independent tiers; `serde` and `strict-serde` never imply a tier.

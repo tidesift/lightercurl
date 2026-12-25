@@ -1,10 +1,37 @@
 //! Synchronous and asynchronous HTTP clients for Lighter's REST and Explorer APIs built on
 //! [`tidecurl_transport`] and [`lightercurl_proto`].
+//!
+//! # Response preservation
+//!
+//! [`SyncHttpClient::execute`] and [`AsyncHttpClient::execute`] preserve the full HTTP response on
+//! both success and failure:
+//!
+//! - On success, `execute` returns an
+//!   [`http::Response<Op::Output>`](tidecurl_transport::http_types::Response) carrying the HTTP
+//!   status, protocol version, response headers, and decoded payload (call `.into_body()` to unwrap
+//!   the value).
+//! - On failure, `execute` returns [`HttpClientError::Decode`] wrapping a
+//!   [`FailedResponse<DecodeError>`](FailedResponse) with both the protocol [`DecodeError`] and the
+//!   full [`RawHttpResponse`] (status, version, headers, and raw body bytes).
+//!
+//! # Lighter rate limits and firewall responses
+//!
+//! Callers inspecting a [`FailedResponse`] from Lighter should account for two distinct cooldown
+//! regimes:
+//!
+//! - **Firewall cooldown:** `60` seconds when rate-limited, challenged, or blocked by Lighter's
+//!   edge firewall (for example HTTP `429`, `403` HTML responses, AWS WAF `202` with
+//!   `x-amzn-waf-action: challenge`, or `405` with `x-amzn-waf-action: captcha`).
+//! - **API server cooldown:** `weight / (total weight / 60)` seconds from Lighter's API servers
+//!   when a request exceeds the account's rolling weight budget (for example HTTP `429` with a
+//!   Lighter `{code, message}` JSON error body and/or a `Retry-After` header, accessible via
+//!   [`RawHttpResponse::retry_after`]).
 
 use lightercurl_proto::{
   DecodeError, EncodeError, EncodedRequest, EndpointConfigError, EndpointOptions, Endpoints,
   Environment, HttpOperation, http::AUTHORIZATION_HEADER,
 };
+pub use tidecurl_transport::FailedResponse;
 #[cfg(any(feature = "ureq", feature = "reqwest"))]
 use tidecurl_transport::HttpClientOptions;
 #[cfg(feature = "reqwest")]
@@ -13,7 +40,7 @@ use tidecurl_transport::ReqwestTransport;
 use tidecurl_transport::UreqTransport;
 use tidecurl_transport::{
   AsyncHttpTransport, HttpOptionsError, RawHttpRequest, RawHttpResponse, SyncHttpTransport,
-  http_types::header::CONTENT_TYPE,
+  http_types::{Response, header::CONTENT_TYPE},
 };
 use vitrina::View;
 
@@ -39,8 +66,11 @@ pub enum HttpClientError<E> {
   Transport(#[source] E),
 
   /// Decoding the HTTP response status or body failed.
+  ///
+  /// Carries a [`FailedResponse`] containing both the protocol [`DecodeError`] and the full
+  /// [`RawHttpResponse`] (HTTP status, version, headers, and raw body bytes).
   #[error("failed to decode Lighter HTTP response: {0}")]
-  Decode(#[from] DecodeError),
+  Decode(#[from] FailedResponse<DecodeError>),
 }
 
 /// Converts a protocol-layer [`EncodedRequest`] into a wire-ready [`RawHttpRequest`] targeting
@@ -132,14 +162,22 @@ impl<T: SyncHttpTransport> SyncHttpClient<T> {
     self.transport.send(raw).map_err(HttpClientError::Transport)
   }
 
-  /// Encodes, transmits, and decodes a typed [`HttpOperation`].
+  /// Encodes, transmits, and decodes a typed [`HttpOperation`], returning the full
+  /// [`http::Response`](tidecurl_transport::http_types::Response) with status, version, headers,
+  /// and decoded body (`.into_body()` extracts the value).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`HttpClientError::Decode`] wrapping a [`FailedResponse`] when decoding fails so
+  /// callers retain the HTTP status, headers (such as `Retry-After` or `x-amzn-waf-action`), and
+  /// raw body bytes alongside the protocol [`DecodeError`].
   pub fn execute<Op: HttpOperation>(
     &self,
     operation: &Op,
-  ) -> Result<Op::Output, HttpClientError<T::Error>> {
+  ) -> Result<Response<Op::Output>, HttpClientError<T::Error>> {
     let encoded = operation.encode_request()?;
     let response = self.send_encoded(encoded)?;
-    Ok(operation.decode_response(response.status_code(), response.body())?)
+    Ok(response.decode_with(|raw| operation.decode_response(raw.status_code(), raw.body()))?)
   }
 }
 
@@ -215,14 +253,22 @@ impl<T: AsyncHttpTransport> AsyncHttpClient<T> {
       .map_err(HttpClientError::Transport)
   }
 
-  /// Encodes, transmits asynchronously, and decodes a typed [`HttpOperation`].
+  /// Encodes, transmits asynchronously, and decodes a typed [`HttpOperation`], returning the full
+  /// [`http::Response`](tidecurl_transport::http_types::Response) with status, version, headers,
+  /// and decoded body (`.into_body()` extracts the value).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`HttpClientError::Decode`] wrapping a [`FailedResponse`] when decoding fails so
+  /// callers retain the HTTP status, headers (such as `Retry-After` or `x-amzn-waf-action`), and
+  /// raw body bytes alongside the protocol [`DecodeError`].
   pub async fn execute<Op: HttpOperation>(
     &self,
     operation: &Op,
-  ) -> Result<Op::Output, HttpClientError<T::Error>> {
+  ) -> Result<Response<Op::Output>, HttpClientError<T::Error>> {
     let encoded = operation.encode_request()?;
     let response = self.send_encoded(encoded).await?;
-    Ok(operation.decode_response(response.status_code(), response.body())?)
+    Ok(response.decode_with(|raw| operation.decode_response(raw.status_code(), raw.body()))?)
   }
 }
 
