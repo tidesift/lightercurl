@@ -15,6 +15,8 @@ pub mod codec;
 pub mod explorer;
 /// Typed Lighter fee-credit lease operations (`/leaseOptions`, `/leases`, `/litLease`).
 pub mod fee_credits;
+/// Typed Lighter guild discovery, membership, leaderboard, and guild duel operations.
+pub mod guilds;
 /// Typed Lighter exchange metrics, execution stats, partner stats, oracle info, and token list
 /// operations.
 pub mod info;
