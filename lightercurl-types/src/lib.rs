@@ -48,8 +48,11 @@ mod tests {
       TimeInForce, TxStatus, TxType,
     },
     ids::{
-      AccountIndex, ApiKeyIndex, ChainId, MAX_ACCOUNT_INDEX, MAX_API_KEY_INDEX, MAX_MARKET_INDEX,
-      MAX_NONCE, MarketId, NIL_MARKET_INDEX, Nonce,
+      AccountIndex, ApiKeyIndex, AssetId, ChainId, MAX_ACCOUNT_INDEX, MAX_API_KEY_INDEX,
+      MAX_ASSET_INDEX, MAX_MARKET_INDEX, MAX_NONCE, MAX_TIMESTAMP, MAX_TRANSFER_AMOUNT,
+      MAX_WITHDRAWAL_AMOUNT, MIN_ASSET_INDEX, MIN_TRANSFER_AMOUNT, MarketId, NIL_ASSET_INDEX,
+      NIL_MARKET_INDEX, Nonce, validate_timestamp, validate_transfer_amount,
+      validate_withdrawal_amount,
     },
   };
 
@@ -148,7 +151,63 @@ mod tests {
     assert!(Nonce::try_new(0).is_ok());
     assert!(Nonce::try_new(MAX_NONCE).is_ok());
     assert!(Nonce::try_new(-1).is_err());
+    assert!(Nonce::try_new(MAX_NONCE + 1).is_err());
     assert!(Nonce::NIL.is_nil());
+    assert_eq!(MAX_NONCE, (1_i64 << 48) - 1);
+    assert_eq!(MAX_MARKET_INDEX, (1_i64 << 48) - 1);
+
+    assert_eq!(AssetId::NIL.get(), NIL_ASSET_INDEX);
+    assert!(AssetId::NIL.is_nil());
+    assert!(!AssetId::ETH.is_nil());
+    let zero_asset_err = AssetId::try_new(NIL_ASSET_INDEX).unwrap_err();
+    assert_eq!(u16::from(zero_asset_err), 0);
+    assert!(!std::format!("{zero_asset_err}").is_empty());
+    assert_eq!(AssetId::try_new(MIN_ASSET_INDEX).unwrap(), AssetId::ETH);
+    assert_eq!(AssetId::try_new(3).unwrap(), AssetId::USDC);
+    assert_eq!(
+      AssetId::try_new(MAX_ASSET_INDEX).unwrap(),
+      AssetId::new(MAX_ASSET_INDEX)
+    );
+    assert!(AssetId::try_new(MAX_ASSET_INDEX + 1).is_err());
+    assert!(AssetId::try_new(u16::MAX).is_err());
+
+    assert_eq!(MIN_TRANSFER_AMOUNT, 1);
+    assert_eq!(MAX_TRANSFER_AMOUNT, (1_i64 << 60) - 1);
+    assert!(validate_transfer_amount(i64::MIN).is_err());
+    assert!(validate_transfer_amount(-1).is_err());
+    let zero_transfer_err = validate_transfer_amount(0).unwrap_err();
+    assert_eq!(i64::from(zero_transfer_err), 0);
+    assert!(!std::format!("{zero_transfer_err}").is_empty());
+    assert_eq!(validate_transfer_amount(MIN_TRANSFER_AMOUNT), Ok(1));
+    assert_eq!(
+      validate_transfer_amount(MAX_TRANSFER_AMOUNT),
+      Ok(MAX_TRANSFER_AMOUNT)
+    );
+    assert!(validate_transfer_amount(MAX_TRANSFER_AMOUNT + 1).is_err());
+    assert!(validate_transfer_amount(i64::MAX).is_err());
+
+    assert_eq!(MAX_WITHDRAWAL_AMOUNT, (1_u64 << 60) - 1);
+    assert_eq!(validate_withdrawal_amount(0), Ok(0));
+    assert_eq!(validate_withdrawal_amount(1), Ok(1));
+    assert_eq!(
+      validate_withdrawal_amount(MAX_WITHDRAWAL_AMOUNT),
+      Ok(MAX_WITHDRAWAL_AMOUNT)
+    );
+    let over_withdraw_err = validate_withdrawal_amount(MAX_WITHDRAWAL_AMOUNT + 1).unwrap_err();
+    assert_eq!(u64::from(over_withdraw_err), MAX_WITHDRAWAL_AMOUNT + 1);
+    assert!(!std::format!("{over_withdraw_err}").is_empty());
+    assert!(validate_withdrawal_amount(u64::MAX).is_err());
+
+    assert_eq!(MAX_TIMESTAMP, (1_i64 << 48) - 1);
+    assert!(validate_timestamp(i64::MIN).is_err());
+    let neg_ts_err = validate_timestamp(-1).unwrap_err();
+    assert_eq!(i64::from(neg_ts_err), -1);
+    assert!(!std::format!("{neg_ts_err}").is_empty());
+    assert_eq!(validate_timestamp(0), Ok(0));
+    assert_eq!(validate_timestamp(1_796_625_000_000), Ok(1_796_625_000_000));
+    assert_eq!(validate_timestamp(MAX_TIMESTAMP), Ok(MAX_TIMESTAMP));
+    assert!(validate_timestamp(MAX_TIMESTAMP + 1).is_err());
+    assert!(validate_timestamp(i64::MAX).is_err());
 
     assert_eq!(ChainId::LIGHTER_MAINNET.get(), 304);
     assert_eq!(ChainId::LIGHTER_TESTNET.get(), 300);
