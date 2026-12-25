@@ -36,3 +36,6 @@ lightercurl-proto = { version = "0.0.3", path = "lightercurl-proto", default-fea
 rust_2018_idioms = "warn"
 single_use_lifetimes = "warn"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
+
+[patch.crates-io]
+tidecurl-transport = { git = "https://github.com/tidesift/tidecurl", rev = "dcaf55356dd0d9227e9d60421db5058ae177efae" }
