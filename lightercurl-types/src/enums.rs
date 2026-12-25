@@ -2336,6 +2336,310 @@ pub enum RfqResponseStatus {
   NotInterested,
 }
 
+/// Volume quota purchase credit status (`status` on `RespBuyVolumeQuota`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+pub enum VolumeQuotaPurchaseStatus {
+  /// Quota has been added to the target L1 address (`"credited"`).
+  Credited,
+  /// Transfer has not yet executed within the synchronous wait window (`"pending"`).
+  Pending,
+}
+
+/// PnL leaderboard time window (`time_window` query parameter on `GET /api/v1/pnlLeaderboard`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(view = copy, as_str(attrs(inline)), display, is(attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum LeaderboardTimeWindow {
+  /// Rolling 24-hour window (`"24h"`).
+  #[view(str = "24h")]
+  #[cfg_attr(feature = "serde", serde(rename = "24h"))]
+  TwentyFourHours,
+  /// Rolling 7-day window (`"7d"`).
+  #[view(str = "7d")]
+  #[cfg_attr(feature = "serde", serde(rename = "7d"))]
+  SevenDays,
+  /// Rolling 30-day window (`"30d"`).
+  #[view(str = "30d")]
+  #[cfg_attr(feature = "serde", serde(rename = "30d"))]
+  ThirtyDays,
+  /// All-time window (`"all"`).
+  #[default]
+  #[view(str = "all")]
+  #[cfg_attr(feature = "serde", serde(rename = "all"))]
+  All,
+}
+
+impl FromStr for LeaderboardTimeWindow {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "24h" => Ok(Self::TwentyFourHours),
+      "7d" => Ok(Self::SevenDays),
+      "30d" => Ok(Self::ThirtyDays),
+      "all" => Ok(Self::All),
+      _ => Err(ParseEnumError::new("LeaderboardTimeWindow")),
+    }
+  }
+}
+
+/// Sort metric for `GET /api/v1/pnlLeaderboard` (`sort_by` query parameter).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum PnlLeaderboardSortBy {
+  /// Sort by realized/unrealized PnL (`"pnl"`).
+  #[default]
+  Pnl,
+  /// Sort by return on investment (`"roi"`).
+  Roi,
+  /// Sort by trading volume (`"volume"`).
+  Volume,
+  /// Sort by account value (`"account_value"`).
+  AccountValue,
+  /// Sort by profitable streak (`"streak"`).
+  Streak,
+}
+
+/// Execution role of an account on a fill (`role` on `AggregatedTrade` and `aggregatedTrades`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+pub enum TradeRole {
+  /// Resting maker order (`"maker"`).
+  Maker,
+  /// Crossing taker order (`"taker"`).
+  Taker,
+}
+
+/// Role filter accepting `"all"`, `"maker"`, or `"taker"` (`export` and `trades` queries).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+pub enum TradeRoleFilter {
+  /// Both maker and taker fills (`"all"`).
+  #[default]
+  All,
+  /// Maker fills only (`"maker"`).
+  Maker,
+  /// Taker fills only (`"taker"`).
+  Taker,
+}
+
+/// Fill kind returned inside `GET /api/v1/accountOrderFills` (`type` on `OrderFill`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "kebab-case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "kebab-case"))]
+pub enum OrderFillType {
+  /// Filled user order (`"order"`).
+  Order,
+  /// Auto-deleverage fill (`"deleverage"`).
+  Deleverage,
+  /// Binary-options market settlement fill (`"market-settlement"`).
+  MarketSettlement,
+}
+
+/// Market category token accepted in `GET /api/v1/aggregatedTrades` (`market_type` query parameter).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+pub enum MarketFilterKind {
+  /// Perpetual futures markets (`"perp"`).
+  Perp,
+  /// Spot markets (`"spot"`).
+  Spot,
+  /// Binary-options markets (`"bo"`).
+  Bo,
+}
+
+/// Record category requested from `GET /api/v1/export` (`type` query parameter).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+pub enum ExportRecordType {
+  /// Funding payment history (`"funding"`).
+  Funding,
+  /// Trade fill history (`"trade"`).
+  Trade,
+}
+
+/// Side filter accepting `"all"`, `"long"`, or `"short"` (`export` and `positionFunding` queries).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+pub enum ExportSideFilter {
+  /// Both long and short sides (`"all"`).
+  #[default]
+  All,
+  /// Long side only (`"long"`).
+  Long,
+  /// Short side only (`"short"`).
+  Short,
+}
+
+/// Trade type filter accepting `"all"` or a specific [`TradeType`] (`export` and `trades` queries).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "kebab-case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "kebab-case"))]
+pub enum ExportTradeTypeFilter {
+  /// All trade execution types (`"all"`).
+  #[default]
+  All,
+  /// Regular CLOB fill (`"trade"`).
+  Trade,
+  /// Liquidation execution (`"liquidation"`).
+  Liquidation,
+  /// Auto-deleverage execution (`"deleverage"`).
+  Deleverage,
+  /// Binary-options settlement record (`"market-settlement"`).
+  MarketSettlement,
+}
+
+/// CCTP bridge deposit progress status (`status` on `Deposit` from `GET /api/v1/deposit/latest`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+pub enum BridgeDepositStatus {
+  /// Bridge deposit is in progress (`"pending"`).
+  Pending,
+  /// Bridge deposit has completed (`"completed"`).
+  Completed,
+}
+
+/// CCTP bridge deposit stage (`step` on `Deposit` from `GET /api/v1/deposit/latest`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, as_str(attrs(inline)), display, is(attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum BridgeDepositStep {
+  /// Stage `0`: waiting for deposit (`"0"`).
+  #[view(str = "0")]
+  #[cfg_attr(feature = "serde", serde(rename = "0"))]
+  WaitingForDeposit,
+  /// Stage `1`: deposited (`"1"`).
+  #[view(str = "1")]
+  #[cfg_attr(feature = "serde", serde(rename = "1"))]
+  Deposited,
+  /// Stage `2`: CCTP burn initiated (`"2"`).
+  #[view(str = "2")]
+  #[cfg_attr(feature = "serde", serde(rename = "2"))]
+  CctpBurnInitiated,
+  /// Stage `4`: fast bridge initiated (`"4"`).
+  #[view(str = "4")]
+  #[cfg_attr(feature = "serde", serde(rename = "4"))]
+  FastBridgeInitiated,
+  /// Stage `5`: fast bridge completed (`"5"`).
+  #[view(str = "5")]
+  #[cfg_attr(feature = "serde", serde(rename = "5"))]
+  FastBridgeCompleted,
+  /// Stage `6`: attestation ready (`"6"`).
+  #[view(str = "6")]
+  #[cfg_attr(feature = "serde", serde(rename = "6"))]
+  AttestationReady,
+  /// Stage `7`: claim initiated (`"7"`).
+  #[view(str = "7")]
+  #[cfg_attr(feature = "serde", serde(rename = "7"))]
+  ClaimInitiated,
+  /// Stage `8`: claim completed (`"8"`).
+  #[view(str = "8")]
+  #[cfg_attr(feature = "serde", serde(rename = "8"))]
+  ClaimCompleted,
+  /// Stage `9`: bridge completed (`"9"`).
+  #[view(str = "9")]
+  #[cfg_attr(feature = "serde", serde(rename = "9"))]
+  BridgeCompleted,
+}
+
+impl FromStr for BridgeDepositStep {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "0" => Ok(Self::WaitingForDeposit),
+      "1" => Ok(Self::Deposited),
+      "2" => Ok(Self::CctpBurnInitiated),
+      "4" => Ok(Self::FastBridgeInitiated),
+      "5" => Ok(Self::FastBridgeCompleted),
+      "6" => Ok(Self::AttestationReady),
+      "7" => Ok(Self::ClaimInitiated),
+      "8" => Ok(Self::ClaimCompleted),
+      "9" => Ok(Self::BridgeCompleted),
+      _ => Err(ParseEnumError::new("BridgeDepositStep")),
+    }
+  }
+}
+
 impl fmt::Display for TxType {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(f, "{}", self.as_code())

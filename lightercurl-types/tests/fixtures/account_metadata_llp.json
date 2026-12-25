@@ -1,0 +1,19 @@
+{
+  "code": 200,
+  "account_metadatas": [
+    {
+      "account_index": 281474976710654,
+      "name": "",
+      "description": "",
+      "can_invite": true,
+      "referral_points_percentage": "",
+      "can_rfq": true,
+      "can_rfq_market_ids": [],
+      "agent_enabled": false,
+      "created_at": 0,
+      "metadata": {
+        "color": ""
+      }
+    }
+  ]
+}

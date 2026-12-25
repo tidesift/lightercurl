@@ -42,10 +42,13 @@ mod tests {
   use super::{
     Decimal, Utf8Bytes, VERSION,
     enums::{
-      AccountTradingMode, AssetRouteType, CancelAllTimeInForce, CandleResolution, ErrorCode,
-      GroupingType, KeyType, L2TxAttributeType, MarginMode, MarginUpdateDirection, MarketOutcome,
-      OrderType, PositionSign, RfqDirection, SelfTradeBehavior, SelfTradeEquality, SettlementType,
-      TimeInForce, TxStatus, TxType,
+      AccountTradingMode, AssetRouteType, BridgeDepositStatus, BridgeDepositStep,
+      CancelAllTimeInForce, CandleResolution, ErrorCode, ExportRecordType, ExportSideFilter,
+      ExportTradeTypeFilter, GroupingType, KeyType, L2TxAttributeType, LeaderboardTimeWindow,
+      MarginMode, MarginUpdateDirection, MarketFilterKind, MarketOutcome, OrderFillType, OrderType,
+      PnlLeaderboardSortBy, PositionSign, RfqDirection, SelfTradeBehavior, SelfTradeEquality,
+      SettlementType, TimeInForce, TradeRole, TradeRoleFilter, TxStatus, TxType,
+      VolumeQuotaPurchaseStatus,
     },
     ids::{
       AccountIndex, ApiKeyIndex, AssetId, ChainId, MAX_ACCOUNT_INDEX, MAX_API_KEY_INDEX,
@@ -413,6 +416,57 @@ mod tests {
       assert_eq!(CandleResolution::from_str(s).unwrap(), expected);
     }
     assert!(CandleResolution::from_str("2h").is_err());
+
+    for (s, expected) in [
+      ("24h", LeaderboardTimeWindow::TwentyFourHours),
+      ("7d", LeaderboardTimeWindow::SevenDays),
+      ("30d", LeaderboardTimeWindow::ThirtyDays),
+      ("all", LeaderboardTimeWindow::All),
+    ] {
+      assert_eq!(LeaderboardTimeWindow::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert_eq!(LeaderboardTimeWindow::default(), LeaderboardTimeWindow::All);
+    assert!(LeaderboardTimeWindow::from_str("1h").is_err());
+
+    for (s, expected) in [
+      ("0", BridgeDepositStep::WaitingForDeposit),
+      ("1", BridgeDepositStep::Deposited),
+      ("2", BridgeDepositStep::CctpBurnInitiated),
+      ("4", BridgeDepositStep::FastBridgeInitiated),
+      ("5", BridgeDepositStep::FastBridgeCompleted),
+      ("6", BridgeDepositStep::AttestationReady),
+      ("7", BridgeDepositStep::ClaimInitiated),
+      ("8", BridgeDepositStep::ClaimCompleted),
+      ("9", BridgeDepositStep::BridgeCompleted),
+    ] {
+      assert_eq!(BridgeDepositStep::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert!(BridgeDepositStep::from_str("3").is_err());
+
+    assert_eq!(VolumeQuotaPurchaseStatus::Credited.as_str(), "credited");
+    assert_eq!(VolumeQuotaPurchaseStatus::Pending.as_str(), "pending");
+    assert_eq!(PnlLeaderboardSortBy::default().as_str(), "pnl");
+    assert_eq!(PnlLeaderboardSortBy::AccountValue.as_str(), "account_value");
+    assert_eq!(TradeRole::Maker.as_str(), "maker");
+    assert_eq!(TradeRole::Taker.as_str(), "taker");
+    assert_eq!(TradeRoleFilter::default().as_str(), "all");
+    assert_eq!(
+      OrderFillType::MarketSettlement.as_str(),
+      "market-settlement"
+    );
+    assert_eq!(MarketFilterKind::Perp.as_str(), "perp");
+    assert_eq!(MarketFilterKind::Spot.as_str(), "spot");
+    assert_eq!(MarketFilterKind::Bo.as_str(), "bo");
+    assert_eq!(ExportRecordType::Funding.as_str(), "funding");
+    assert_eq!(ExportRecordType::Trade.as_str(), "trade");
+    assert_eq!(ExportSideFilter::default().as_str(), "all");
+    assert_eq!(
+      ExportTradeTypeFilter::MarketSettlement.as_str(),
+      "market-settlement"
+    );
+    assert_eq!(BridgeDepositStatus::Completed.as_str(), "completed");
 
     assert!(ErrorCode::OK.is_ok());
     assert!(!ErrorCode::INVALID_NONCE.is_ok());

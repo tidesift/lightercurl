@@ -12,7 +12,7 @@ use crate::{
   Decimal, Utf8Bytes,
   enums::{
     AssetMarginMode, CandleResolution, ErrorCode, FundingDirection, MarketKind, MarketOutcome,
-    MarketStatus, MarketType, SettlementType, TradeType,
+    MarketStatus, MarketType, SettlementType, TradeRole, TradeType,
   },
   ids::{AccountIndex, AssetId, BlockHeight, ClientOrderIndex, MarketId, OrderIndex, TradeId},
 };
@@ -632,6 +632,13 @@ pub struct Trades {
   )]
   next_cursor: Option<Utf8Bytes>,
   /// The trade records.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   trades: Vec<Trade>,
 }
 
@@ -934,4 +941,198 @@ pub struct AssetDetails {
   message: Option<Utf8Bytes>,
   /// Registered assets.
   asset_details: Vec<Asset>,
+}
+
+/// 24-hour hourly price series for a single market inside [`MarketPriceCharts`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct MarketPriceChart {
+  /// The market ID.
+  market_id: MarketId,
+  /// Hourly prices over the trailing 24 hours (mark price for perpetuals, index price for spot).
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
+  prices: Vec<Decimal>,
+}
+
+/// Response envelope returned by `GET /api/v1/marketPriceCharts`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct MarketPriceCharts {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// The chart sampling resolution (for example `"1h"`).
+  resolution: CandleResolution,
+  /// Per-market 24-hour price charts.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
+  price_charts: Vec<MarketPriceChart>,
+}
+
+/// Per-order aggregated fill subgroup returned inside [`AggregatedTrades`] (`GET /api/v1/aggregatedTrades`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct AggregatedTrade {
+  /// The queried account index.
+  account_index: AccountIndex,
+  /// The string-encoded order index (`"0"` for synthetic entries without a normal order ID).
+  #[view(get(const = false))]
+  order_id: Utf8Bytes,
+  /// Opaque grouping identifier returned by the indexer, if present.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  grouping_id: Option<Utf8Bytes>,
+  /// Parent TWAP order ID string if this order is a TWAP child, otherwise `None`.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  master_twap_id: Option<Utf8Bytes>,
+  /// The market ID.
+  market_id: MarketId,
+  /// The market symbol.
+  #[view(get(const = false))]
+  market_symbol: Utf8Bytes,
+  /// The market product category (`perps`, `spot`, or `bo`).
+  market_kind: MarketKind,
+  /// `true` for sell (ask), `false` for buy (bid).
+  is_ask: bool,
+  /// The execution trade type (`trade`, `liquidation`, `deleverage`, `market-settlement`).
+  #[cfg_attr(feature = "serde", serde(rename = "type"))]
+  trade_type: TradeType,
+  /// The account's execution role (`maker` or `taker`).
+  role: TradeRole,
+  /// First fill trade ID string in this subgroup.
+  #[view(get(const = false))]
+  first_trade_id: Utf8Bytes,
+  /// Last fill trade ID string in this subgroup.
+  #[view(get(const = false))]
+  last_trade_id: Utf8Bytes,
+  /// First fill execution timestamp in Unix milliseconds.
+  first_timestamp: i64,
+  /// Last fill execution timestamp in Unix milliseconds.
+  last_timestamp: i64,
+  /// First fill L2 block height.
+  first_block_height: BlockHeight,
+  /// Last fill L2 block height.
+  last_block_height: BlockHeight,
+  /// Total number of individual fills aggregated in this subgroup.
+  fill_count: i64,
+  /// Total filled base size.
+  size: Decimal,
+  /// Total filled quote notional in USDC.
+  usd_amount: Decimal,
+  /// Position size closed by these fills, if reported by the server.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  closed_size: Option<Decimal>,
+  /// Closed quote notional in USDC, if reported by the server.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  closed_usd_amount: Option<Decimal>,
+  /// Realized PnL in USDC (`None` when the fills did not reduce a position).
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  pnl: Option<Decimal>,
+  /// Size-weighted average fill price.
+  average_price: Decimal,
+  /// Total fee paid in `fee_asset_id` units.
+  fee: Decimal,
+  /// Total integrator fee paid in `fee_asset_id` units.
+  integrator_fee: Decimal,
+  /// Asset ID in which fees were charged (`AssetId::USDC` = `3` for USDC).
+  fee_asset_id: AssetId,
+  /// Position size prior to the first fill in this subgroup, if available.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  position_size_before: Option<Decimal>,
+  /// Position entry quote prior to the first fill in this subgroup, if available.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  entry_quote_before: Option<Decimal>,
+  /// Whether the position sign changed across this subgroup, if available.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  position_sign_changed: Option<bool>,
+  /// Initial margin fraction in 1/10_000 ticks prior to the first fill (`500` = 5%).
+  #[cfg_attr(feature = "serde", serde(default))]
+  initial_margin_fraction_before: i32,
+  /// Isolated-margin allocation in scaled USDC prior to the first fill.
+  #[cfg_attr(feature = "serde", serde(default))]
+  allocated_margin_usdc_before: i64,
+  /// Isolated-margin allocation in scaled USDC after the last fill.
+  #[cfg_attr(feature = "serde", serde(default))]
+  allocated_margin_usdc_after: i64,
+}
+
+/// Response envelope returned by `GET /api/v1/aggregatedTrades`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct AggregatedTrades {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// Opaque pagination cursor for the next page, if more order aggregates exist.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  next_cursor: Option<Utf8Bytes>,
+  /// Aggregated per-order trade subgroups.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
+  trades: Vec<AggregatedTrade>,
 }

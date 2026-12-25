@@ -1,5 +1,6 @@
 use std::{collections::BTreeMap, string::String, vec::Vec};
 
+use alloy_primitives::Address;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Deserializer, Serialize};
 use vitrina::View;
@@ -7,9 +8,10 @@ use vitrina::View;
 use crate::{
   Decimal, Utf8Bytes,
   enums::{
-    AccountTradingMode, AssetRouteType, CancelAllTimeInForce, DepositStatus, ErrorCode,
-    GroupingType, L2TxAttributeType, MarginMode, MarginUpdateDirection, SettlementType,
-    TransferRoute, TxStatus, TxType, WithdrawStatus, WithdrawType,
+    AccountTradingMode, AssetRouteType, BridgeDepositStatus, BridgeDepositStep,
+    CancelAllTimeInForce, DepositStatus, ErrorCode, GroupingType, L2TxAttributeType, MarginMode,
+    MarginUpdateDirection, SettlementType, TransferRoute, TxStatus, TxType, WithdrawStatus,
+    WithdrawType,
   },
   ids::{
     AccountIndex, ApiKeyIndex, AssetId, BlockHeight, ClientOrderIndex, MarketId, Nonce, OrderIndex,
@@ -1773,4 +1775,82 @@ pub struct RespGetFastWithdrawalInfo {
   withdraw_limit: Decimal,
   /// The maximum single fast withdrawal amount.
   max_withdrawal_amount: Decimal,
+}
+
+/// CCTP bridge intent address response returned by `POST /api/v1/createIntentAddress`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct CreateIntentAddressResp {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// The generated CCTP bridge intent address on the source chain.
+  #[view(get(by = copy))]
+  intent_address: Address,
+}
+
+/// Latest CCTP bridge deposit status returned by `GET /api/v1/deposit/latest`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct Deposit {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// Source-chain display name (as returned by `GET /api/v1/deposit/networks`).
+  #[view(get(const = false))]
+  source: Utf8Bytes,
+  /// Source-chain decimal chain ID string.
+  #[view(get(const = false))]
+  source_chain_id: Utf8Bytes,
+  /// Fast-bridge transaction hash (empty when unused).
+  #[view(get(const = false))]
+  #[cfg_attr(feature = "serde", serde(default))]
+  fast_bridge_tx_hash: Utf8Bytes,
+  /// Batch claim transaction hash (empty until claimed).
+  #[view(get(const = false))]
+  #[cfg_attr(feature = "serde", serde(default))]
+  batch_claim_tx_hash: Utf8Bytes,
+  /// CCTP burn transaction hash on the source chain (empty before burn).
+  #[view(get(const = false))]
+  #[cfg_attr(feature = "serde", serde(default))]
+  cctp_burn_tx_hash: Utf8Bytes,
+  /// Deposit amount.
+  amount: Decimal,
+  /// Bridge intent address.
+  #[view(get(by = copy))]
+  intent_address: Address,
+  /// Bridge deposit progress status (`pending` or `completed`).
+  status: BridgeDepositStatus,
+  /// Current CCTP / fast-bridge step (`0`..=`9`, excluding `3`).
+  step: BridgeDepositStep,
+  /// Human-readable status description.
+  #[view(get(const = false))]
+  #[cfg_attr(feature = "serde", serde(default))]
+  description: String,
+  /// Deposit creation timestamp in Unix seconds.
+  created_at: i64,
+  /// Last status update timestamp in Unix seconds.
+  updated_at: i64,
+  /// Whether this deposit originated from an external wallet address.
+  #[cfg_attr(feature = "serde", serde(default))]
+  is_external_deposit: bool,
+  /// Whether the next bridge deposit is eligible for fast-bridge execution.
+  #[cfg_attr(feature = "serde", serde(default))]
+  is_next_bridge_fast: bool,
 }
