@@ -1,0 +1,16 @@
+{
+  "assets": {
+    "2": {
+      "symbol": "LIT",
+      "asset_id": 2,
+      "balance": "26198.81120571",
+      "locked_balance": "0.00000000"
+    },
+    "3": {
+      "symbol": "USDC",
+      "asset_id": 3,
+      "balance": "0.000000",
+      "locked_balance": "0.000000"
+    }
+  }
+}

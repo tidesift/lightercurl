@@ -1,0 +1,38 @@
+[
+  {
+    "type": "batch",
+    "batch": {
+      "batch_number": 300902,
+      "updated_at": "2026-12-25T07:31:17.326761Z",
+      "batch_details": {
+        "commit_tx_hash": "0xdd70701080b03dee982aa092fde6198dc271a8cc24a64f4c68c8c306164c1c46",
+        "verify_tx_hash": "0xf1729e21c379922fd44c44c4618a05ed14a3dd93c02ec60807084e062902c07c",
+        "execute_tx_hash": null
+      },
+      "blocks": [
+        {
+          "block_number": 440558152,
+          "updated_at": "2026-12-25T07:07:17.849924Z",
+          "total_transactions": 500
+        },
+        {
+          "block_number": 440558153,
+          "updated_at": "2026-12-25T07:07:17.998271Z",
+          "total_transactions": 500
+        }
+      ],
+      "status_changes": [
+        {
+          "hash": "0xdd70701080b03dee982aa092fde6198dc271a8cc24a64f4c68c8c306164c1c46",
+          "updated_at": "2026-12-25T07:16:11Z",
+          "batch_status": "committed"
+        },
+        {
+          "hash": "0xf1729e21c379922fd44c44c4618a05ed14a3dd93c02ec60807084e062902c07c",
+          "updated_at": "2026-12-25T07:29:35Z",
+          "batch_status": "nothing_to_execute"
+        }
+      ]
+    }
+  }
+]

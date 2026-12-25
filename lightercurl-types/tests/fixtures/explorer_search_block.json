@@ -1,0 +1,78 @@
+[
+  {
+    "type": "block",
+    "block": {
+      "batch_number": 300902,
+      "block_number": 440558152,
+      "created_at": 1798182437732,
+      "batch_status": "nothing_to_execute",
+      "batch_status_time": "2026-12-25T07:29:35Z",
+      "batch_details": {
+        "commit_tx_hash": "0xdd70701080b03dee982aa092fde6198dc271a8cc24a64f4c68c8c306164c1c46",
+        "verify_tx_hash": "0xf1729e21c379922fd44c44c4618a05ed14a3dd93c02ec60807084e062902c07c",
+        "execute_tx_hash": null
+      },
+      "total_transactions": 500,
+      "logs": [
+        {
+          "tx_type": "L2CreateOrder",
+          "hash": "4eb5664364a4aa30b765cc3a77d86e79d147d1f14d35a6453c0b45930bd3e99cb56b36698042e293",
+          "time": "2026-12-25T07:07:17.732Z",
+          "pubdata": {
+            "trade_pubdata": {
+              "trade_type": 0,
+              "market_index": 1,
+              "is_taker_ask": 0,
+              "maker_fee": 32,
+              "taker_fee": 0,
+              "taker_account_index": "737089",
+              "maker_account_index": "513030",
+              "fee_account_index": "0",
+              "price": "49786.6",
+              "size": "0.00466"
+            }
+          },
+          "pubdata_type": "Trade",
+          "status": "nothing_to_execute"
+        },
+        {
+          "tx_type": "L2CreateOrder",
+          "hash": "a921a9d41b29197c1b958caee80d583e5e2758ebff40502459ef1d30df223d5b209bf88dbf66276a",
+          "time": "2026-12-25T07:07:17.732Z",
+          "pubdata": {
+            "trade_pubdata": {
+              "trade_type": 0,
+              "market_index": 1,
+              "is_taker_ask": 0,
+              "maker_fee": 32,
+              "taker_fee": 0,
+              "taker_account_index": "281474976366977",
+              "maker_account_index": "513030",
+              "fee_account_index": "0",
+              "price": "49786.6",
+              "size": "0.00064"
+            }
+          },
+          "pubdata_type": "Trade",
+          "status": "nothing_to_execute"
+        }
+      ],
+      "markets": [
+        {
+          "market_index": 0,
+          "market_price": "1575.330000",
+          "index_price": "1575.700000",
+          "open_interest": "72122574.868605",
+          "last_funding_rate": "0.0012"
+        },
+        {
+          "market_index": 1,
+          "market_price": "49784.700000",
+          "index_price": "49800.700000",
+          "open_interest": "96394088.023464",
+          "last_funding_rate": "0.0012"
+        }
+      ]
+    }
+  }
+]

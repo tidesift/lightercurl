@@ -9,13 +9,14 @@ use lightercurl_types::{
   enums::{
     AccountTradingMode, AssetRouteType, BatchStatus, BridgeDepositStatus, BridgeDepositStep,
     CancelAllTimeInForce, CandleResolution, DisplayNameSource, ErrorCode, EventKind,
-    ExecuteStatsPeriod, FundingDirection, GroupingType, GuildDuelMetric, GuildDuelOfferStatus,
-    GuildDuelPayoutKind, GuildDuelPayoutStatus, GuildDuelStatus, KeyType, L2TxAttributeType,
-    LeaseStatus, MarginMode, MarginUpdateDirection, MarketKind, MarketOutcome, MarketStatus,
-    MarketType, NotificationKind, OrderFillType, OrderStatus, OrderType, PositionSign,
-    RfqDirection, RfqResponseStatus, RfqStatus, SelfTradeBehavior, SelfTradeEquality,
-    SettlementType, TimeInForce, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole,
-    TradeType, TxStatus, TxType, UpDownCandleResolution, VolumeQuotaPurchaseStatus,
+    ExecuteStatsPeriod, ExplorerSearchResultType, ExplorerStatsPeriod, FundingDirection,
+    GroupingType, GuildDuelMetric, GuildDuelOfferStatus, GuildDuelPayoutKind,
+    GuildDuelPayoutStatus, GuildDuelStatus, KeyType, L2TxAttributeType, LeaseStatus, MarginMode,
+    MarginUpdateDirection, MarketKind, MarketOutcome, MarketStatus, MarketType, NotificationKind,
+    OrderFillType, OrderStatus, OrderType, PositionSide, PositionSign, RfqDirection,
+    RfqResponseStatus, RfqStatus, SelfTradeBehavior, SelfTradeEquality, SettlementType,
+    TimeInForce, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole, TradeType,
+    TxStatus, TxType, UpDownCandleResolution, VolumeQuotaPurchaseStatus,
   },
   error::ApiError,
   ids::{AccountIndex, ApiKeyIndex, AssetId, BlockHeight, MarketId, Nonce, TradeId},
@@ -32,8 +33,9 @@ use lightercurl_types::{
       RespRegisterEventOrderBook,
     },
     explorer::{
-      ExplorerBatch, ExplorerBlock, ExplorerLog, ExplorerMarket, ExplorerTotalValues,
-      ExplorerTradePubDataEnvelope,
+      ExplorerAccountAssets, ExplorerAccountPositions, ExplorerBatch, ExplorerBatchDetail,
+      ExplorerBlock, ExplorerBlockDetail, ExplorerLog, ExplorerMarket, ExplorerMarketLog,
+      ExplorerSearchResult, ExplorerTotalValues, ExplorerTradePubDataEnvelope, ExplorerTxStats,
     },
     fee_credits::{RespGetLeaseOptions, RespGetLeases},
     guilds::{
@@ -3424,6 +3426,224 @@ fn guilds_and_duels_models() {
     assert!(
       serde_json::from_str::<RespGetGuild<serde_json::Value>>(
         r#"{"code":200,"guild_id":1,"name":"A","description":"","accepts_join_requests":false,"max_members":10,"leader_l1":"0x0000000000000000000000000000000000000001","member_count":1,"created_at":1,"members":[],"competitions":[],"in_duel":false,"extra":1}"#
+      )
+      .is_err()
+    );
+  }
+}
+
+#[test]
+fn explorer_remaining_endpoints_and_ws_aggregated_trades_fixtures() {
+  // 1. Explorer GET /accounts/{param}/assets (live mainnet capture)
+  let acc_assets: ExplorerAccountAssets =
+    decode(include_str!("fixtures/explorer_account_assets.json"));
+  assert_eq!(acc_assets.assets().len(), 2);
+  let usdc = acc_assets.assets().get("3").expect("USDC entry");
+  assert_eq!(usdc.asset_id(), AssetId::USDC);
+  assert_eq!(usdc.symbol(), "USDC");
+  assert_eq!(
+    usdc.locked_balance(),
+    Decimal::from_str("0.000000").unwrap()
+  );
+  assert_eq!(
+    decode::<ExplorerAccountAssets>(&serde_json::to_string(&acc_assets).unwrap()),
+    acc_assets
+  );
+
+  // 2. Explorer GET /accounts/{param}/positions (live mainnet capture)
+  let acc_pos: ExplorerAccountPositions =
+    decode(include_str!("fixtures/explorer_account_positions.json"));
+  assert!(!acc_pos.positions().is_empty());
+  assert!(
+    acc_pos
+      .positions()
+      .values()
+      .any(|p| p.side() == PositionSide::Long)
+  );
+  assert!(
+    acc_pos
+      .positions()
+      .values()
+      .any(|p| p.side() == PositionSide::Short)
+  );
+  assert_eq!(
+    decode::<ExplorerAccountPositions>(&serde_json::to_string(&acc_pos).unwrap()),
+    acc_pos
+  );
+
+  // 3. Explorer GET /markets/{symbol}/logs (live mainnet capture)
+  let mlogs: std::vec::Vec<ExplorerMarketLog<serde_json::Value>> =
+    decode(include_str!("fixtures/explorer_market_logs.json"));
+  assert_eq!(mlogs.len(), 2);
+  assert_eq!(mlogs[0].pubdata_type(), "TradeWithFunding");
+  assert!(!mlogs[0].hash().is_empty());
+  assert_eq!(
+    decode::<std::vec::Vec<ExplorerMarketLog<serde_json::Value>>>(
+      &serde_json::to_string(&mlogs).unwrap()
+    ),
+    mlogs
+  );
+
+  // 4. Explorer GET /search (live mainnet captures covering account, block, batch, and log)
+  let s_acc: std::vec::Vec<ExplorerSearchResult<serde_json::Value>> =
+    decode(include_str!("fixtures/explorer_search_account.json"));
+  assert_eq!(s_acc.len(), 1);
+  assert_eq!(s_acc[0].result_type(), ExplorerSearchResultType::Account);
+  assert!(s_acc[0].account_assets().is_some());
+  assert!(s_acc[0].account_positions().is_some());
+  assert_eq!(s_acc[0].account_logs().unwrap().len(), 2);
+  assert_eq!(
+    s_acc[0].account_logs().unwrap()[0].status(),
+    Some(BatchStatus::Executed)
+  );
+
+  let s_blk: std::vec::Vec<ExplorerSearchResult<serde_json::Value>> =
+    decode(include_str!("fixtures/explorer_search_block.json"));
+  assert_eq!(s_blk.len(), 1);
+  assert_eq!(s_blk[0].result_type(), ExplorerSearchResultType::Block);
+  let blk = s_blk[0].block().expect("block payload");
+  assert_eq!(blk.batch_status(), Some(BatchStatus::Committed));
+  assert!(blk.batch_status_time().is_some());
+  assert!(blk.batch_number().is_some());
+  assert!(!blk.logs().is_empty());
+  assert!(!blk.markets().is_empty());
+
+  let s_ublk: std::vec::Vec<ExplorerSearchResult<serde_json::Value>> = decode(include_str!(
+    "fixtures/explorer_search_block_unbatched.json"
+  ));
+  assert_eq!(s_ublk.len(), 1);
+  let ublk = s_ublk[0].block().expect("unbatched block payload");
+  assert_eq!(ublk.batch_number(), None);
+  assert_eq!(ublk.batch_status(), None);
+  assert_eq!(ublk.batch_status_time(), None);
+  assert_eq!(ublk.batch_details(), None);
+
+  let s_bat: std::vec::Vec<ExplorerSearchResult<serde_json::Value>> =
+    decode(include_str!("fixtures/explorer_search_batch.json"));
+  assert_eq!(s_bat.len(), 1);
+  assert_eq!(s_bat[0].result_type(), ExplorerSearchResultType::Batch);
+  let bat = s_bat[0].batch().expect("batch payload");
+  assert!(!bat.blocks().is_empty());
+  assert_eq!(bat.status_changes().len(), 1);
+  assert_eq!(
+    bat.status_changes()[0].batch_status(),
+    BatchStatus::Committed
+  );
+
+  let s_log: std::vec::Vec<ExplorerSearchResult<serde_json::Value>> =
+    decode(include_str!("fixtures/explorer_search_log.json"));
+  assert_eq!(s_log.len(), 1);
+  assert_eq!(s_log[0].result_type(), ExplorerSearchResultType::Log);
+  assert!(s_log[0].log().is_some());
+  assert_eq!(
+    decode::<std::vec::Vec<ExplorerSearchResult<serde_json::Value>>>(
+      &serde_json::to_string(&s_log).unwrap()
+    ),
+    s_log
+  );
+
+  // 5. Explorer GET /stats/tx (live mainnet capture)
+  let stats: ExplorerTxStats = decode(include_str!("fixtures/explorer_stats_tx.json"));
+  assert_eq!(stats.data().chart().types().len(), 3);
+  assert_eq!(stats.data().chart().types()[0], "timestamp");
+  assert_eq!(stats.data().chart().data().len(), 5);
+  assert_eq!(stats.data().chart().data()[0].len(), 3);
+  assert_eq!(
+    decode::<ExplorerTxStats>(&serde_json::to_string(&stats).unwrap()),
+    stats
+  );
+  assert_eq!(
+    serde_json::to_string(&ExplorerStatsPeriod::OneHour).unwrap(),
+    "\"1h\""
+  );
+
+  // 6. WebSocket `account_aggregated_trades` subscription and documented message fixtures
+  let sub = Subscription::AccountAggregatedTrades(AccountIndex::new(28));
+  assert_eq!(sub.channel_name(), "account_aggregated_trades/28");
+  assert_eq!(sub.response_channel(), "account_aggregated_trades:28");
+  assert!(!sub.requires_auth());
+
+  let ws_sub: WsMessage = decode(include_str!(
+    "fixtures/documented_ws_subscribed_account_aggregated_trades.json"
+  ));
+  assert_eq!(
+    ws_sub.message_type(),
+    Some("subscribed/account_aggregated_trades")
+  );
+  assert_eq!(
+    decode::<WsMessage>(&serde_json::to_string(&ws_sub).unwrap()),
+    ws_sub
+  );
+  let sub_payload = ws_sub.unwrap_subscribed_account_aggregated_trades();
+  assert_eq!(sub_payload.channel(), "account_aggregated_trades:28");
+  assert!(sub_payload.trades().is_empty());
+
+  let ws_upd: WsMessage = decode(include_str!(
+    "fixtures/documented_ws_update_account_aggregated_trades.json"
+  ));
+  assert_eq!(
+    ws_upd.message_type(),
+    Some("update/account_aggregated_trades")
+  );
+  assert_eq!(
+    decode::<WsMessage>(&serde_json::to_string(&ws_upd).unwrap()),
+    ws_upd
+  );
+  let upd_payload = ws_upd.unwrap_update_account_aggregated_trades();
+  assert_eq!(upd_payload.channel(), "account_aggregated_trades:28");
+  assert_eq!(upd_payload.trades().len(), 2);
+  assert_eq!(upd_payload.trades()[0].market_symbol(), "BTC");
+  assert_eq!(upd_payload.trades()[0].role(), TradeRole::Maker);
+
+  // 7. Null-collection resilience (null -> empty map/vec)
+  let null_assets: ExplorerAccountAssets = decode(r#"{"assets":null}"#);
+  assert!(null_assets.assets().is_empty());
+  let null_pos: ExplorerAccountPositions = decode(r#"{"positions":null}"#);
+  assert!(null_pos.positions().is_empty());
+  let null_block: ExplorerBlockDetail<serde_json::Value> = decode(
+    r#"{"block_number":1,"batch_number":null,"batch_status":null,"batch_status_time":null,"batch_details":null,"total_transactions":0,"logs":null,"markets":null}"#,
+  );
+  assert!(null_block.logs().is_empty());
+  assert!(null_block.markets().is_empty());
+  let null_batch: ExplorerBatchDetail = decode(
+    r#"{"batch_number":1,"updated_at":"2026-12-25T07:00:00Z","batch_details":null,"blocks":null,"status_changes":null}"#,
+  );
+  assert!(null_batch.blocks().is_empty());
+  assert!(null_batch.status_changes().is_empty());
+  let null_stats: ExplorerTxStats = decode(r#"{"data":{"chart":{"types":null,"data":null}}}"#);
+  assert!(null_stats.data().chart().types().is_empty());
+  assert!(null_stats.data().chart().data().is_empty());
+  let null_ws: WsMessage = decode(
+    r#"{"type":"update/account_aggregated_trades","channel":"account_aggregated_trades:28","trades":null}"#,
+  );
+  assert!(
+    null_ws
+      .unwrap_update_account_aggregated_trades()
+      .trades()
+      .is_empty()
+  );
+
+  #[cfg(feature = "strict-serde")]
+  {
+    assert!(serde_json::from_str::<ExplorerAccountAssets>(r#"{"assets":{},"extra":1}"#).is_err());
+    assert!(
+      serde_json::from_str::<ExplorerAccountPositions>(r#"{"positions":{},"extra":1}"#).is_err()
+    );
+    assert!(
+      serde_json::from_str::<ExplorerTxStats>(
+        r#"{"data":{"chart":{"types":[],"data":[]}},"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<ExplorerSearchResult<serde_json::Value>>(
+        r#"{"type":"account","extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<WsMessage>(
+        r#"{"type":"subscribed/account_aggregated_trades","channel":"account_aggregated_trades:1","trades":[],"extra":1}"#
       )
       .is_err()
     );
