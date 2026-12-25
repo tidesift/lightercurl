@@ -2,6 +2,9 @@
 
 /// Typed Lighter account, pool, nonce, API key, read-only token, and order query operations.
 pub mod account;
+/// Typed Lighter binary-options event, operator market, binary-options PnL, and up/down candle
+/// operations.
+pub mod binary_options;
 /// Encoded HTTP request bodies and RFC 3986 query/form encoders.
 pub mod body;
 /// Pluggable JSON wire codecs and Lighter error-envelope decoders.
@@ -26,6 +29,9 @@ pub mod points;
 /// Typed Lighter referral code, kickback, referral points, referral stats, and user referral
 /// operations.
 pub mod referral;
+/// Typed Lighter request-for-quote (RFQ) operations (`/rfq/create`, `/rfq/get`, `/rfq/list`,
+/// `/rfq/respond`, `/rfq/update`).
+pub mod rfq;
 /// Typed Lighter system, height, config, fee tier, announcement, and testnet faucet operations.
 pub mod system;
 /// Typed Lighter transaction submission, lookup, account tx, deposit/withdraw/transfer, and bridge operations.
