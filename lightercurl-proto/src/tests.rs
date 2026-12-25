@@ -2342,10 +2342,10 @@ mod serde_proto_tests {
         .is_empty()
     );
 
-    // Reference operation wrapped via (&op).authenticated(...) and &Authenticated<Op> blanket impl.
+    // Reference operation wrapped via (&op).authenticated(...).
     let nonce_op = GetNextNonce::new(acc, ApiKeyIndex::new(4));
     let auth_nonce_ref = (&nonce_op).authenticated("ro:nonce-tok");
-    let auth_nonce_req = (&auth_nonce_ref).encode_request().unwrap();
+    let auth_nonce_req = auth_nonce_ref.encode_request().unwrap();
     assert_eq!(
       auth_nonce_req.path_and_query(),
       "/api/v1/nextNonce?account_index=42&api_key_index=4"
