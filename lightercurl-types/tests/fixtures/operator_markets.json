@@ -1,0 +1,23 @@
+{
+  "code": 200,
+  "next_cursor": 1416,
+  "slots": [
+    {
+      "market_slot": 1414,
+      "market": {
+        "market_id": 4114,
+        "symbol": "DOTA2-M4PO26-FROG-CYBE-1225-M2",
+        "status": "active",
+        "open_interest_limit": "5000.0000"
+      }
+    },
+    {
+      "market_slot": 1415,
+      "market": null
+    },
+    {
+      "market_slot": 1416,
+      "market": null
+    }
+  ]
+}

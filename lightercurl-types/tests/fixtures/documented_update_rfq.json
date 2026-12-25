@@ -1,0 +1,23 @@
+{
+  "code": 200,
+  "id": 5001,
+  "account_index": 42,
+  "market_index": 0,
+  "direction": 1,
+  "base_amount": "10.50",
+  "quote_amount": "",
+  "status": "order_created",
+  "metadata": {
+    "mark_price": "2498.50"
+  },
+  "responses": [
+    {
+      "account_index": 101,
+      "status": "liquidity_provided",
+      "responded_at": 1798170006000,
+      "updated_at": 1798170010000
+    }
+  ],
+  "created_at": 1798170000000,
+  "updated_at": 1798170030000
+}

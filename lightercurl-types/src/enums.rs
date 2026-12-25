@@ -2249,6 +2249,136 @@ pub enum PointsLeaderboardType {
   Competition,
 }
 
+/// Binary-options event recurrence category (`event_kind` on `EventDetail` and event endpoints).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum EventKind {
+  /// Single non-repeating event (`"one_off"`).
+  #[default]
+  OneOff,
+  /// Repeating series event (`"recurrent"`).
+  Recurrent,
+}
+
+impl FromStr for EventKind {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "one_off" => Ok(Self::OneOff),
+      "recurrent" => Ok(Self::Recurrent),
+      _ => Err(ParseEnumError::new("EventKind")),
+    }
+  }
+}
+
+/// Sort field for `GET /api/v1/events` (`sort` query parameter).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum EventSortBy {
+  /// Sort by event identifier (`"id"`).
+  #[default]
+  Id,
+  /// Sort by event observation start timestamp (`"start_at"`).
+  StartAt,
+}
+
+impl FromStr for EventSortBy {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "id" => Ok(Self::Id),
+      "start_at" => Ok(Self::StartAt),
+      _ => Err(ParseEnumError::new("EventSortBy")),
+    }
+  }
+}
+
+/// Candlestick interval for `GET /api/v1/upDownCandles` and `UpDownCandle` (`"1s"` or `"30s"`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(view = copy, as_str(attrs(inline)), display, is(attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum UpDownCandleResolution {
+  /// 1-second resolution (exact price observations, `"1s"`).
+  #[default]
+  #[view(str = "1s")]
+  #[cfg_attr(feature = "serde", serde(rename = "1s"))]
+  OneSecond,
+  /// 30-second OHLC aggregation (`"30s"`).
+  #[view(str = "30s")]
+  #[cfg_attr(feature = "serde", serde(rename = "30s"))]
+  ThirtySeconds,
+}
+
+impl FromStr for UpDownCandleResolution {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "1s" => Ok(Self::OneSecond),
+      "30s" => Ok(Self::ThirtySeconds),
+      _ => Err(ParseEnumError::new("UpDownCandleResolution")),
+    }
+  }
+}
+
+/// Target RFQ status accepted by `POST /api/v1/rfq/update` (`"order_created"` or `"closed"`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum RfqUpdateStatus {
+  /// Transition RFQ after creating a matching order (`"order_created"`).
+  OrderCreated,
+  /// Close the RFQ (`"closed"`).
+  Closed,
+}
+
+impl From<RfqUpdateStatus> for RfqStatus {
+  #[inline]
+  fn from(value: RfqUpdateStatus) -> Self {
+    match value {
+      RfqUpdateStatus::OrderCreated => Self::OrderCreated,
+      RfqUpdateStatus::Closed => Self::Closed,
+    }
+  }
+}
+
+impl FromStr for RfqUpdateStatus {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "order_created" => Ok(Self::OrderCreated),
+      "closed" => Ok(Self::Closed),
+      _ => Err(ParseEnumError::new("RfqUpdateStatus")),
+    }
+  }
+}
+
 impl fmt::Display for TxType {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(f, "{}", self.as_code())
