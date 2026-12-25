@@ -9,6 +9,8 @@ request.
 
 ## Unreleased
 
+## 0.0.4 (2026-12-26)
+
 ### Added
 
 - Add missing documented optional query parameters across 11 `lightercurl-proto` HTTP operations (`GetAccount` `active_only`/`cursor`, `GetAccountsByL1Address` `cursor`, `GetPositionFunding` `market_ids`/`start_timestamp_ms`/`end_timestamp_ms`, `GetAccountActiveOrders` `market_type`, `GetAccountInactiveOrders` `market_type`/`ask_filter`, `GetOrderBookOrders` `n_sig_figs`/`mantissa`, `GetTrades` `market_type`/`order_index`/`order_index_str`/`from`/`ask_filter`/`role`/`trade_type`/`aggregate`/`skip_ask_order_id`/`skip_bid_order_id`/`integrator_account_index`, `GetCandles` `merge_mark_price`, `GetMarkPriceCandles` `connect_opens`, `GetFeeTiers` `filter`, and `GetTransferHistory` `transfer_types`), along with `FeeTierFilter` and `TransferHistoryType` enums in `lightercurl_types::enums`.

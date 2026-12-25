@@ -1461,11 +1461,14 @@ fn tier0_public_rest_strict_serde() {
         }
         pace();
       }
-      if !deposit_verified {
-        eprintln!(
-          "GET /api/v1/deposit/latest returned NOT_FOUND for all sampled Mainnet wallets; continuing"
-        );
-      }
+      // The server compares the address with its EIP-55 checksum. Written in another way, every
+      // wallet looks as if it had no deposit.
+      check_cond(
+        &mut failures,
+        "GetLatestDeposit (GET /api/v1/deposit/latest)",
+        deposit_verified,
+        "none of the sampled Mainnet wallets has a deposit: is the address still checksummed?",
+      );
     }
   } else if let Some(l1_addr) = l1_address {
     // Testnet accounts without a pending/recent CCTP bridge deposit answer
