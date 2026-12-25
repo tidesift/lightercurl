@@ -8,6 +8,8 @@ pub mod binary_options;
 pub mod explorer;
 /// LIT fee-credit lease option and account lease models.
 pub mod fee_credits;
+/// Guild discovery, membership, leaderboard, and guild duel models.
+pub mod guilds;
 /// Exchange metrics, execution statistics, partner statistics, oracle info, and token list models.
 pub mod info;
 /// Order-book metadata, depth, trade, candlestick, funding, and asset models.

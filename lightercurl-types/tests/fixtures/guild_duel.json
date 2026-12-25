@@ -1,0 +1,67 @@
+{
+  "code": 200,
+  "duel": {
+    "duel_id": 1,
+    "status": "proposed",
+    "challenger": {
+      "guild_id": 496,
+      "name": "QQ群",
+      "leader_l1": "0x828F54ee534957837f80C37E67D39fC548E522d0",
+      "roster_size": 0,
+      "stake_status": "",
+      "staked_amount": 0,
+      "stake_tx_hash": "",
+      "leader_profile": {
+        "l1_address": "0x828F54ee534957837f80C37E67D39fC548E522d0",
+        "x_verified": true
+      }
+    },
+    "challenged": {
+      "guild_id": 0,
+      "name": "",
+      "leader_l1": "",
+      "roster_size": 0,
+      "stake_status": "",
+      "staked_amount": 0,
+      "stake_tx_hash": ""
+    },
+    "pending_offer": {
+      "offer_id": 1,
+      "seq": 1,
+      "from_guild_id": 496,
+      "created_by_l1": "0x828F54ee534957837f80C37E67D39fC548E522d0",
+      "metric": "pnl_sqrt_capital",
+      "stake_amount": 1000000000,
+      "start_time": 1798279200000,
+      "duration_secs": 259200,
+      "min_members": 3,
+      "end_time": 1798538400000,
+      "status": "pending",
+      "created_at": 1798019505896,
+      "expires_at": 1798192305955
+    },
+    "offer_expires_at": 1798192305955,
+    "created_at": 1798019505896
+  },
+  "offers": [
+    {
+      "offer_id": 1,
+      "seq": 1,
+      "from_guild_id": 496,
+      "created_by_l1": "0x828F54ee534957837f80C37E67D39fC548E522d0",
+      "metric": "pnl_sqrt_capital",
+      "stake_amount": 1000000000,
+      "start_time": 1798279200000,
+      "duration_secs": 259200,
+      "min_members": 3,
+      "end_time": 1798538400000,
+      "status": "pending",
+      "created_at": 1798019505896,
+      "expires_at": 1798192305955
+    }
+  ],
+  "roster": [],
+  "stakes": [],
+  "payouts": [],
+  "scores": []
+}

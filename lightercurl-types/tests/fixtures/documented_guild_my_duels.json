@@ -1,0 +1,41 @@
+{
+  "code": 200,
+  "next_cursor": "cursor-duel-2",
+  "duels": [
+    {
+      "duel_id": 42,
+      "status": "live",
+      "challenger": {
+        "guild_id": 7,
+        "name": "Alpha Guild",
+        "leader_l1": "0x0000000000000000000000000000000000000001",
+        "roster_size": 3,
+        "roster_locked_at": 1798100000000,
+        "stake_status": "funded",
+        "staked_amount": 2000000000,
+        "stake_tx_hash": "00000000000000000000000000000000000000000000000000000000000000000000000000000011"
+      },
+      "challenged": {
+        "guild_id": 8,
+        "name": "Beta Guild",
+        "leader_l1": "0x0000000000000000000000000000000000000002",
+        "roster_size": 3,
+        "roster_locked_at": 1798100000000,
+        "stake_status": "funded",
+        "staked_amount": 2000000000,
+        "stake_tx_hash": "00000000000000000000000000000000000000000000000000000000000000000000000000000012"
+      },
+      "terms": {
+        "metric": "pnl_sqrt_capital",
+        "stake_amount": 2000000000,
+        "start_time": 1798150000000,
+        "duration_secs": 172800,
+        "min_members": 3,
+        "end_time": 1798322800000
+      },
+      "created_at": 1798090000000,
+      "accepted_at": 1798100000000,
+      "live_at": 1798150000000
+    }
+  ]
+}

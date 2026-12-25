@@ -3073,6 +3073,316 @@ impl FromStr for RfqUpdateStatus {
   }
 }
 
+/// Source used to render a wallet's public display name in guild profiles (`PublicProfile`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum DisplayNameSource {
+  /// Display raw L1 Ethereum address (`"address"`).
+  Address,
+  /// Display custom Lighter username (`"username"`).
+  Username,
+  /// Display ENS name (`"ens"`).
+  Ens,
+  /// Display linked X handle (`"x"`).
+  X,
+}
+
+impl FromStr for DisplayNameSource {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "address" => Ok(Self::Address),
+      "username" => Ok(Self::Username),
+      "ens" => Ok(Self::Ens),
+      "x" => Ok(Self::X),
+      _ => Err(ParseEnumError::new("DisplayNameSource")),
+    }
+  }
+}
+
+/// Lifecycle status of a guild duel (`GuildDuel`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum GuildDuelStatus {
+  /// Pending challenge or counteroffer awaiting acceptance (`"proposed"`).
+  Proposed,
+  /// Offer accepted and rosters locked; awaiting stake funding (`"accepted"`).
+  Accepted,
+  /// Both sides funded escrow; waiting for `start_time` (`"funded"`).
+  Funded,
+  /// Duel competition currently running (`"live"`).
+  Live,
+  /// Trading window ended; awaiting payout settlement (`"finished"`).
+  Finished,
+  /// Escrow settled and payouts confirmed (`"settled"`).
+  Settled,
+  /// Targeted offer declined by the receiving guild (`"declined"`).
+  Declined,
+  /// Duel cancelled before completion (`"cancelled"`).
+  Cancelled,
+  /// Offer expired without acceptance (`"expired"`).
+  Expired,
+  /// Duel voided and stakes refunded (`"voided"`).
+  Voided,
+}
+
+impl FromStr for GuildDuelStatus {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "proposed" => Ok(Self::Proposed),
+      "accepted" => Ok(Self::Accepted),
+      "funded" => Ok(Self::Funded),
+      "live" => Ok(Self::Live),
+      "finished" => Ok(Self::Finished),
+      "settled" => Ok(Self::Settled),
+      "declined" => Ok(Self::Declined),
+      "cancelled" => Ok(Self::Cancelled),
+      "expired" => Ok(Self::Expired),
+      "voided" => Ok(Self::Voided),
+      _ => Err(ParseEnumError::new("GuildDuelStatus")),
+    }
+  }
+}
+
+/// Scoring metric for a guild duel (`GuildDuelOffer`, `GuildDuelTerms`, and
+/// `POST /api/v1/guild/duel/challenge`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum GuildDuelMetric {
+  /// Median member ROI (`"median_roi"`).
+  MedianRoi,
+  /// Aggregate guild ROI (`"guild_roi"`).
+  GuildRoi,
+  /// Total realized and unrealized PnL (`"pnl"`).
+  Pnl,
+  /// Total trading volume (`"volume"`).
+  Volume,
+  /// ROI weighted by square root of volume (`"roi_sqrt_volume"`).
+  RoiSqrtVolume,
+  /// PnL weighted by square root of capital (`"pnl_sqrt_capital"`).
+  PnlSqrtCapital,
+}
+
+impl FromStr for GuildDuelMetric {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "median_roi" => Ok(Self::MedianRoi),
+      "guild_roi" => Ok(Self::GuildRoi),
+      "pnl" => Ok(Self::Pnl),
+      "volume" => Ok(Self::Volume),
+      "roi_sqrt_volume" => Ok(Self::RoiSqrtVolume),
+      "pnl_sqrt_capital" => Ok(Self::PnlSqrtCapital),
+      _ => Err(ParseEnumError::new("GuildDuelMetric")),
+    }
+  }
+}
+
+/// Status of a single guild duel offer (`GuildDuelOffer`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum GuildDuelOfferStatus {
+  /// Offer awaiting response (`"pending"`).
+  Pending,
+  /// Offer accepted by the opposing guild (`"accepted"`).
+  Accepted,
+  /// Offer declined (`"declined"`).
+  Declined,
+  /// Offer replaced by a counteroffer (`"superseded"`).
+  Superseded,
+  /// Offer expired before acceptance (`"expired"`).
+  Expired,
+}
+
+impl FromStr for GuildDuelOfferStatus {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "pending" => Ok(Self::Pending),
+      "accepted" => Ok(Self::Accepted),
+      "declined" => Ok(Self::Declined),
+      "superseded" => Ok(Self::Superseded),
+      "expired" => Ok(Self::Expired),
+      _ => Err(ParseEnumError::new("GuildDuelOfferStatus")),
+    }
+  }
+}
+
+/// Settlement transfer category inside `GuildDuelPayout` (`"payout"` or `"refund"`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum GuildDuelPayoutKind {
+  /// Winnings payout (`"payout"`).
+  Payout,
+  /// Stake refund (`"refund"`).
+  Refund,
+}
+
+impl FromStr for GuildDuelPayoutKind {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "payout" => Ok(Self::Payout),
+      "refund" => Ok(Self::Refund),
+      _ => Err(ParseEnumError::new("GuildDuelPayoutKind")),
+    }
+  }
+}
+
+/// Settlement transfer confirmation status inside `GuildDuelPayout` (`"pending"` or
+/// `"confirmed"`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum GuildDuelPayoutStatus {
+  /// Payout transfer queued or in flight (`"pending"`).
+  Pending,
+  /// Payout transfer confirmed on L2 (`"confirmed"`).
+  Confirmed,
+}
+
+impl FromStr for GuildDuelPayoutStatus {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "pending" => Ok(Self::Pending),
+      "confirmed" => Ok(Self::Confirmed),
+      _ => Err(ParseEnumError::new("GuildDuelPayoutStatus")),
+    }
+  }
+}
+
+/// Status filter accepted by `GET /api/v1/guild/duel/list`.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum GuildDuelListStatus {
+  /// Unexpired open challenges with pending offers (`"open"`).
+  Open,
+  /// Funded duels waiting to start (`"upcoming"`).
+  Upcoming,
+  /// Currently live duels (`"live"`).
+  Live,
+  /// Finished or settled duels (`"finished"`).
+  Finished,
+  /// All funded, live, finished, and settled duels (`"all"`, default).
+  #[default]
+  All,
+}
+
+impl FromStr for GuildDuelListStatus {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "open" => Ok(Self::Open),
+      "upcoming" => Ok(Self::Upcoming),
+      "live" => Ok(Self::Live),
+      "finished" => Ok(Self::Finished),
+      "all" => Ok(Self::All),
+      _ => Err(ParseEnumError::new("GuildDuelListStatus")),
+    }
+  }
+}
+
+/// Status filter accepted by `GET /api/v1/guild/myDuels`.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "snake_case",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum MyGuildDuelsStatus {
+  /// Proposals, accepted, and funded duels (`"active"`).
+  Active,
+  /// Currently live duels (`"live"`).
+  Live,
+  /// Finished, settled, declined, cancelled, expired, or voided duels (`"finished"`).
+  Finished,
+  /// All guild duels including proposals (`"all"`, default).
+  #[default]
+  All,
+}
+
+impl FromStr for MyGuildDuelsStatus {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "active" => Ok(Self::Active),
+      "live" => Ok(Self::Live),
+      "finished" => Ok(Self::Finished),
+      "all" => Ok(Self::All),
+      _ => Err(ParseEnumError::new("MyGuildDuelsStatus")),
+    }
+  }
+}
+
 impl fmt::Display for TxType {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(f, "{}", self.as_code())

@@ -148,6 +148,70 @@ pub(crate) mod serde_helpers {
     }
   }
 
+  /// Serializes `Option<Address>` as a hex string (`""` when `None`) and deserializes `""` or
+  /// `null` as `None`.
+  ///
+  /// Live mainnet `/api/v1/guild/duel` and `/api/v1/guild/duel/list?status=open` emit
+  /// `"leader_l1": ""` on the unaccepted `challenged` side of an open challenge.
+  pub(crate) mod empty_str_address {
+    use alloy_primitives::Address;
+
+    use super::*;
+
+    pub(crate) fn serialize<S>(value: &Option<Address>, serializer: S) -> Result<S::Ok, S::Error>
+    where
+      S: Serializer,
+    {
+      match value {
+        Some(addr) => addr.serialize(serializer),
+        None => serializer.serialize_str(""),
+      }
+    }
+
+    pub(crate) fn deserialize<'de, D>(deserializer: D) -> Result<Option<Address>, D::Error>
+    where
+      D: Deserializer<'de>,
+    {
+      struct OptAddrVisitor;
+
+      impl<'de> Visitor<'de> for OptAddrVisitor {
+        type Value = Option<Address>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+          formatter.write_str("an Ethereum L1 address string, empty string, or null")
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+          Ok(None)
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+          Ok(None)
+        }
+
+        fn visit_some<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+        where
+          D: Deserializer<'de>,
+        {
+          deserializer.deserialize_str(Self)
+        }
+
+        fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+        where
+          E: DeError,
+        {
+          if value.is_empty() {
+            Ok(None)
+          } else {
+            value.parse::<Address>().map(Some).map_err(E::custom)
+          }
+        }
+      }
+
+      deserializer.deserialize_option(OptAddrVisitor)
+    }
+  }
+
   /// Serializes and deserializes an `i64` encoded as a base-10 JSON string (e.g. `"1737098461100"`
   /// in `OrderBook.created_at`).
   pub(crate) mod str_i64 {
