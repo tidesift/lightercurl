@@ -20,7 +20,7 @@ use lightercurl_types::{
 };
 use vitrina::View;
 
-use crate::auth::SignedTx;
+use crate::auth::{AuthToken, SignedTx};
 #[cfg(feature = "serde")]
 use crate::{
   error::{DecodeError, EncodeError},
@@ -285,8 +285,8 @@ pub struct GetAccountTxs {
   /// Maximum number of transactions to return (`1..=100`).
   limit: u32,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional sequence index cursor after which transactions are returned.
   #[view(
     new(init(value = None)),
@@ -314,9 +314,6 @@ impl HttpOperation for GetAccountTxs {
   type Output = AccountTxs;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.limit == 0 {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
@@ -330,10 +327,8 @@ impl HttpOperation for GetAccountTxs {
         qb.push_display("types", tx_type.as_code());
       }
     }
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -352,8 +347,8 @@ pub struct GetDepositHistory {
   #[view(get(by = copy))]
   l1_address: Address,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional pagination cursor.
   #[view(
     new(init(value = None)),
@@ -383,19 +378,14 @@ impl HttpOperation for GetDepositHistory {
   type Output = DepositHistory;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut qb = QueryBuilder::new("/api/v1/deposit/history");
     qb.push_display("account_index", self.account_index);
     let addr = std::format!("{:#x}", self.l1_address);
     qb.push_str("l1_address", addr.as_str());
     qb.push_opt_str("cursor", self.cursor.as_deref());
     qb.push_opt_str("filter", self.filter.as_deref());
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -416,8 +406,8 @@ pub struct GetWithdrawHistory {
   /// Owning account index.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional pagination cursor.
   #[view(
     new(init(value = None)),
@@ -447,17 +437,12 @@ impl HttpOperation for GetWithdrawHistory {
   type Output = WithdrawHistory;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut qb = QueryBuilder::new("/api/v1/withdraw/history");
     qb.push_display("account_index", self.account_index);
     qb.push_opt_str("cursor", self.cursor.as_deref());
     qb.push_opt_str("filter", self.filter.as_deref());
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -478,8 +463,8 @@ pub struct GetTransferHistory {
   /// Owning account index.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional pagination cursor.
   #[view(
     new(init(value = None)),
@@ -500,16 +485,11 @@ impl HttpOperation for GetTransferHistory {
   type Output = TransferHistory;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut qb = QueryBuilder::new("/api/v1/transfer/history");
     qb.push_display("account_index", self.account_index);
     qb.push_opt_str("cursor", self.cursor.as_deref());
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -594,8 +574,8 @@ pub struct GetFastWithdrawalInfo {
   /// Owning account index.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -607,15 +587,10 @@ impl HttpOperation for GetFastWithdrawalInfo {
   type Output = RespGetFastWithdrawalInfo;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut qb = QueryBuilder::new("/api/v1/fastwithdraw/info");
     qb.push_display("account_index", self.account_index);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -641,8 +616,8 @@ pub struct FastWithdraw {
   #[view(get(by = copy))]
   to_address: Address,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -654,9 +629,6 @@ impl HttpOperation for FastWithdraw {
   type Output = RespFastWithdraw;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.tx_info.is_empty() {
       return Err(EncodeError::InvalidInput("tx_info must not be empty"));
     }
@@ -664,16 +636,14 @@ impl HttpOperation for FastWithdraw {
     form.push_str("tx_info", self.tx_info.as_str());
     let to_addr = std::format!("{:#x}", self.to_address);
     form.push_str("to_address", to_addr.as_str());
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/fastwithdraw",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/fastwithdraw",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
