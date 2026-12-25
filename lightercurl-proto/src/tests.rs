@@ -5004,7 +5004,10 @@ mod serde_proto_tests {
       .with_include_positions(true)
       .authenticated("guild-read-tok");
     let g_pos_req = g_pos.encode_request().unwrap();
-    assert_eq!(g_pos_req.auth_token(), Some("guild-read-tok"));
+    assert_eq!(
+      g_pos_req.auth_token().map(AuthToken::as_str),
+      Some("guild-read-tok")
+    );
     assert_eq!(
       g_pos_req.path_and_query(),
       "/api/v1/guild?guild_id=34&include_positions=true"
@@ -5151,7 +5154,10 @@ mod serde_proto_tests {
     let gm = GetGuildMembership::new(acc, "gm-secret");
     assert!(!std::format!("{gm:?}").contains("gm-secret"));
     let gm_req = gm.encode_request().unwrap();
-    assert_eq!(gm_req.auth_token(), Some("gm-secret"));
+    assert_eq!(
+      gm_req.auth_token().map(AuthToken::as_str),
+      Some("gm-secret")
+    );
     assert_eq!(
       gm_req.path_and_query(),
       "/api/v1/guild/membership?account_index=42"
@@ -5173,7 +5179,10 @@ mod serde_proto_tests {
     let gmd = GetMyGuildDuel::new(acc, 42, "gmd-secret");
     assert!(!std::format!("{gmd:?}").contains("gmd-secret"));
     let gmd_req = gmd.encode_request().unwrap();
-    assert_eq!(gmd_req.auth_token(), Some("gmd-secret"));
+    assert_eq!(
+      gmd_req.auth_token().map(AuthToken::as_str),
+      Some("gmd-secret")
+    );
     assert_eq!(
       gmd_req.path_and_query(),
       "/api/v1/guild/myDuel?account_index=42&duel_id=42"
@@ -5204,7 +5213,10 @@ mod serde_proto_tests {
       .with_cursor("c2");
     assert!(!std::format!("{gmds:?}").contains("gmds-secret"));
     let gmds_req = gmds.encode_request().unwrap();
-    assert_eq!(gmds_req.auth_token(), Some("gmds-secret"));
+    assert_eq!(
+      gmds_req.auth_token().map(AuthToken::as_str),
+      Some("gmds-secret")
+    );
     assert_eq!(
       gmds_req.path_and_query(),
       "/api/v1/guild/myDuels?account_index=42&status=active&limit=25&cursor=c2"
@@ -5248,7 +5260,10 @@ mod serde_proto_tests {
       agd_req.content_type(),
       Some("application/x-www-form-urlencoded")
     );
-    assert_eq!(agd_req.auth_token(), Some("agd-secret"));
+    assert_eq!(
+      agd_req.auth_token().map(AuthToken::as_str),
+      Some("agd-secret")
+    );
     assert_eq!(
       core::str::from_utf8(agd_req.body_bytes()).unwrap(),
       "account_index=42&duel_id=1&offer_id=2&l1_addresses=0x0101010101010101010101010101010101010101%2C0x0202020202020202020202020202020202020202"
@@ -5365,7 +5380,10 @@ mod serde_proto_tests {
     let cgd_req = cgd.encode_request().unwrap();
     assert_eq!(cgd_req.method(), HttpMethod::Post);
     assert_eq!(cgd_req.path_and_query(), "/api/v1/guild/duel/challenge");
-    assert_eq!(cgd_req.auth_token(), Some("cgd-secret"));
+    assert_eq!(
+      cgd_req.auth_token().map(AuthToken::as_str),
+      Some("cgd-secret")
+    );
     assert_eq!(
       core::str::from_utf8(cgd_req.body_bytes()).unwrap(),
       "account_index=42&target_guild_id=8&metric=pnl_sqrt_capital&stake_amount=2000000000&start_time=1798279200000&duration_secs=259200&min_members=3&message=72h%20battle&l1_addresses=0x0101010101010101010101010101010101010101"
@@ -5392,7 +5410,10 @@ mod serde_proto_tests {
     let dgd_req = dgd.encode_request().unwrap();
     assert_eq!(dgd_req.method(), HttpMethod::Post);
     assert_eq!(dgd_req.path_and_query(), "/api/v1/guild/duel/decline");
-    assert_eq!(dgd_req.auth_token(), Some("dgd-secret"));
+    assert_eq!(
+      dgd_req.auth_token().map(AuthToken::as_str),
+      Some("dgd-secret")
+    );
     assert_eq!(
       core::str::from_utf8(dgd_req.body_bytes()).unwrap(),
       "account_index=42&duel_id=1&offer_id=2"
@@ -5419,7 +5440,10 @@ mod serde_proto_tests {
     let sgd_req = sgd.encode_request().unwrap();
     assert_eq!(sgd_req.method(), HttpMethod::Post);
     assert_eq!(sgd_req.path_and_query(), "/api/v1/guild/duel/stake");
-    assert_eq!(sgd_req.auth_token(), Some("sgd-secret"));
+    assert_eq!(
+      sgd_req.auth_token().map(AuthToken::as_str),
+      Some("sgd-secret")
+    );
     assert_eq!(
       core::str::from_utf8(sgd_req.body_bytes()).unwrap(),
       "account_index=42&duel_id=1&tx_hash=0xdeadbeef"
@@ -5447,7 +5471,10 @@ mod serde_proto_tests {
     let rjg_req = rjg.encode_request().unwrap();
     assert_eq!(rjg_req.method(), HttpMethod::Post);
     assert_eq!(rjg_req.path_and_query(), "/api/v1/guild/join/request");
-    assert_eq!(rjg_req.auth_token(), Some("rjg-secret"));
+    assert_eq!(
+      rjg_req.auth_token().map(AuthToken::as_str),
+      Some("rjg-secret")
+    );
     assert_eq!(
       core::str::from_utf8(rjg_req.body_bytes()).unwrap(),
       "account_index=42&guild_id=7&source=referral_prompt"
@@ -5470,7 +5497,10 @@ mod serde_proto_tests {
     let lg_req = lg.encode_request().unwrap();
     assert_eq!(lg_req.method(), HttpMethod::Post);
     assert_eq!(lg_req.path_and_query(), "/api/v1/guild/leave");
-    assert_eq!(lg_req.auth_token(), Some("lg-secret"));
+    assert_eq!(
+      lg_req.auth_token().map(AuthToken::as_str),
+      Some("lg-secret")
+    );
     assert_eq!(
       core::str::from_utf8(lg_req.body_bytes()).unwrap(),
       "account_index=42"
@@ -5795,12 +5825,74 @@ mod serde_proto_tests {
       &mut checked,
     );
     check_op(
+      "GetGuildMembership",
+      GetGuildMembership::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetMyGuildDuel",
+      GetMyGuildDuel::new(acc, 1, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetMyGuildDuels",
+      GetMyGuildDuels::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "AcceptGuildDuel",
+      AcceptGuildDuel::new(acc, 1, 1, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "ChallengeGuildDuel",
+      ChallengeGuildDuel::new(
+        acc,
+        GuildDuelMetric::PnlSqrtCapital,
+        1_000_000_000,
+        1_798_279_200_000,
+        172_800,
+        3,
+        SECRET,
+      ),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "DeclineGuildDuel",
+      DeclineGuildDuel::new(acc, 1, 1, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "StakeGuildDuel",
+      StakeGuildDuel::new(acc, 1, "0xdeadbeef", SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "RequestJoinGuild",
+      RequestJoinGuild::new(acc, 7, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "LeaveGuild",
+      LeaveGuild::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
       "Authenticated",
       GetStatus.authenticated(SECRET),
       SECRET,
       &mut checked,
     );
-    assert_eq!(checked, 49);
+    assert_eq!(checked, 58);
 
     // WebSocket request and session types redact tokens in `Debug`.
     let ws_sub =
@@ -5883,6 +5975,14 @@ mod serde_proto_tests {
       UpdateEvent::new(7, acc, "Title", 1_000, 2_000)
         .with_auth("bad\ttoken")
         .encode_request(),
+      Err(invalid_err.clone())
+    );
+    assert_eq!(
+      GetGuildMembership::new(acc, "bad token").encode_request(),
+      Err(invalid_err.clone())
+    );
+    assert_eq!(
+      LeaveGuild::new(acc, "bad\ntoken").encode_request(),
       Err(invalid_err)
     );
   }
