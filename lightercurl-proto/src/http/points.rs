@@ -1,8 +1,5 @@
 //! Points leaderboard and live points HTTP operations (Lighter on Robinhood Chain).
 
-#[cfg(feature = "serde")]
-use std::format;
-
 use alloy_primitives::Address;
 #[cfg(feature = "serde")]
 use lightercurl_types::rest::points::{Leaderboard, LivePointsTotal};
@@ -65,10 +62,7 @@ impl HttpOperation for GetLeaderboard {
     }
     let mut qb = QueryBuilder::new("/api/v1/leaderboard");
     qb.push_str("type", self.leaderboard_type.as_str());
-    if let Some(addr) = self.l1_address {
-      let hex = format!("{addr:#x}");
-      qb.push_str("l1_address", hex.as_str());
-    }
+    qb.push_opt_display("l1_address", self.l1_address);
     qb.push_opt_str(
       "competition_id",
       self.competition_id.as_ref().map(Utf8Bytes::as_str),

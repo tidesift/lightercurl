@@ -6042,6 +6042,92 @@ mod serde_proto_tests {
       Err(invalid_err)
     );
   }
+
+  #[test]
+  fn eip55_checksummed_address_encoding() {
+    let checksummed = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
+    let addr = Address::from_str("0xd8da6bf26964af9d7eed9e03e53415d37aa96045").unwrap();
+    let acc = AccountIndex::new(42);
+    let expected_suffix = std::format!("={checksummed}");
+
+    for req in [
+      GetAccount::by_l1_address(addr).encode_request().unwrap(),
+      GetAccountsByL1Address::new(addr).encode_request().unwrap(),
+      GetAccountMetadata::by_l1_address(addr)
+        .encode_request()
+        .unwrap(),
+      GetL1Metadata::new(addr, "tok").encode_request().unwrap(),
+      GetHistoricalTradesExport::new(addr, "2026-01-15", "tok")
+        .encode_request()
+        .unwrap(),
+      GetLeaderboard::new(PointsLeaderboardType::All)
+        .with_l1_address(addr)
+        .encode_request()
+        .unwrap(),
+      GetReferralStats::new(addr, "tok").encode_request().unwrap(),
+      GetUserReferrals::new(addr, "tok").encode_request().unwrap(),
+      GetFaucet::new(addr).encode_request().unwrap(),
+      GetDepositHistory::new(acc, addr, "tok")
+        .encode_request()
+        .unwrap(),
+      GetLatestDeposit::new(addr).encode_request().unwrap(),
+    ] {
+      assert!(
+        req.path_and_query().contains(expected_suffix.as_str()),
+        "expected EIP-55 checksummed address in query `{}`",
+        req.path_and_query()
+      );
+    }
+
+    for req in [
+      BuyVolumeQuota::purchase(100, "{}")
+        .with_destination_l1_address(addr)
+        .encode_request()
+        .unwrap(),
+      AcceptGuildDuel::new(acc, 1, 2, "tok")
+        .with_l1_addresses(std::vec![addr, addr])
+        .encode_request()
+        .unwrap(),
+      ChallengeGuildDuel::new(
+        acc,
+        GuildDuelMetric::PnlSqrtCapital,
+        1_000_000_000,
+        1_798_279_200_000,
+        172_800,
+        3,
+        "tok",
+      )
+      .with_l1_addresses(std::vec![addr])
+      .encode_request()
+      .unwrap(),
+      UseReferralCode::new(addr, "CODE", "tok")
+        .encode_request()
+        .unwrap(),
+      FastWithdraw::new("{}", addr, "tok")
+        .encode_request()
+        .unwrap(),
+      CreateIntentAddress::new("42161", addr, Decimal::ONE)
+        .encode_request()
+        .unwrap(),
+    ] {
+      let body = core::str::from_utf8(req.body_bytes()).unwrap();
+      assert!(
+        body.contains(expected_suffix.as_str()),
+        "expected EIP-55 checksummed address in form body `{body}`"
+      );
+    }
+
+    let agd_req = AcceptGuildDuel::new(acc, 1, 2, "tok")
+      .with_l1_addresses(std::vec![addr, addr])
+      .encode_request()
+      .unwrap();
+    let agd_body = core::str::from_utf8(agd_req.body_bytes()).unwrap();
+    let expected_csv = std::format!("l1_addresses={checksummed}%2C{checksummed}");
+    assert!(
+      agd_body.contains(expected_csv.as_str()),
+      "expected comma-separated EIP-55 addresses in `{agd_body}`"
+    );
+  }
 }
 
 #[cfg(all(feature = "std", not(miri)))]

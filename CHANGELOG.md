@@ -38,6 +38,7 @@ request.
 
 ### Fixed
 
+- Encode `Address` query and form parameters using EIP-55 checksummed hex (`Display`) instead of all-lowercase hex across `lightercurl-proto` HTTP operations (required by case-sensitive Lighter endpoints such as `GET /api/v1/deposit/latest`).
 - Accept JSON `null` as an empty list or map for every non-optional `Vec` and `BTreeMap` (including nested `Vec<Vec<_>>`, `BTreeMap<_, Vec<_>>` values, and polymorphic `WsMarketStatsPayload` / `WsSpotMarketStatsPayload` maps) across REST and WebSocket response models in `lightercurl-types`, while preserving required-key errors, `#[serde(default)]` behavior, and unchanged serialization.
 - Redact authentication tokens in `Debug` output for `SubscribeRequest` and `AuthRequest` in `lightercurl-types`, and for `EncodedRequest`, `WsOutboundMessage`, and every authenticated HTTP operation in `lightercurl-proto`.
 - Accept JSON `null` (as well as `{}` and an omitted key) as empty for `L2TxAttributes` and `Sig` on signed L2 transaction bodies (`CreateOrderTxInfo`, `CancelOrderTxInfo`, `CancelAllOrdersTxInfo`, `ModifyOrderTxInfo`, `CreateGroupedOrdersTxInfo`, `UpdateLeverageTxInfo`, `UpdateMarginTxInfo`) under both `serde` and `strict-serde`, without changing serialized output or `EnrichedTx::info`.

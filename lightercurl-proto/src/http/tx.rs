@@ -380,8 +380,7 @@ impl HttpOperation for GetDepositHistory {
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
     let mut qb = QueryBuilder::new("/api/v1/deposit/history");
     qb.push_display("account_index", self.account_index);
-    let addr = std::format!("{:#x}", self.l1_address);
-    qb.push_str("l1_address", addr.as_str());
+    qb.push_display("l1_address", self.l1_address);
     qb.push_opt_str("cursor", self.cursor.as_deref());
     qb.push_opt_str("filter", self.filter.as_deref());
     EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
@@ -634,8 +633,7 @@ impl HttpOperation for FastWithdraw {
     }
     let mut form = FormBuilder::new();
     form.push_str("tx_info", self.tx_info.as_str());
-    let to_addr = std::format!("{:#x}", self.to_address);
-    form.push_str("to_address", to_addr.as_str());
+    form.push_display("to_address", self.to_address);
     EncodedRequest::post(
       Self::ENDPOINT,
       "/api/v1/fastwithdraw",
@@ -699,8 +697,7 @@ impl HttpOperation for CreateIntentAddress {
     }
     let mut form = FormBuilder::new();
     form.push_str("chain_id", self.chain_id.as_str());
-    let from_addr = std::format!("{:#x}", self.from_addr);
-    form.push_str("from_addr", from_addr.as_str());
+    form.push_display("from_addr", self.from_addr);
     form.push_display("amount", self.amount);
     if let Some(ext) = self.is_external_deposit {
       form.push_bool("is_external_deposit", ext);
@@ -745,8 +742,7 @@ impl HttpOperation for GetLatestDeposit {
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
     let mut qb = QueryBuilder::new("/api/v1/deposit/latest");
-    let hex = std::format!("{:#x}", self.l1_address);
-    qb.push_str("l1_address", hex.as_str());
+    qb.push_display("l1_address", self.l1_address);
     Ok(EncodedRequest::get(
       Self::ENDPOINT,
       qb.finish(),
