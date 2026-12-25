@@ -1,0 +1,13 @@
+{
+  "l1_address": "0x0000000000000000000000000000000000000001",
+  "can_invite": true,
+  "referral_points_percentage": "10.0",
+  "referral_program_kickback": "5.0",
+  "referral_program_kickback_history": [
+    {
+      "date": 1796600000,
+      "percentage": "5.0"
+    }
+  ],
+  "can_create_guild": true
+}

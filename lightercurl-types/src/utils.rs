@@ -21,6 +21,15 @@ pub(crate) mod serde_helpers {
     Ok(Option::<Utf8Bytes>::deserialize(deserializer)?.unwrap_or_default())
   }
 
+  /// Deserializes a `Vec<T>`, accepting JSON `null` (from Go `nil` slices) as an empty vector.
+  pub(crate) fn null_as_empty_vec<'de, D, T>(deserializer: D) -> Result<std::vec::Vec<T>, D::Error>
+  where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+  {
+    Ok(Option::<std::vec::Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
+  }
+
   /// Serializes `Option<Decimal>` as a string (`""` when `None`) and deserializes `""` or `null`
   /// as `None`.
   ///

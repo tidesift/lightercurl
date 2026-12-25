@@ -4,6 +4,7 @@
 use std::{collections::BTreeMap, string::String, vec::Vec};
 
 use alloy_primitives::Address;
+use jiff::Timestamp;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use vitrina::View;
@@ -12,7 +13,8 @@ use crate::{
   Decimal, Utf8Bytes,
   enums::{
     AccountTradingMode, AssetMarginMode, ErrorCode, FundingDirection, KeyType, LiquidationType,
-    MarginMode, MarketKind, OrderStatus, OrderType, PositionSign, TimeInForce, TriggerStatus,
+    MarginMode, MarketKind, OrderFillType, OrderStatus, OrderType, PositionSign, TimeInForce,
+    TriggerStatus, VolumeQuotaPurchaseStatus,
   },
   ids::{
     AccountIndex, ApiKeyIndex, AssetId, BlockHeight, ClientOrderIndex, MarketId, Nonce, OrderIndex,
@@ -1237,4 +1239,419 @@ pub struct Orders {
   next_cursor: Option<Utf8Bytes>,
   /// The orders.
   orders: Vec<Order>,
+}
+
+/// Account metadata entry returned inside `GET /api/v1/accountMetadata`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct AccountMetadata {
+  /// The account index.
+  account_index: AccountIndex,
+  /// The display name (empty when redacted or unset).
+  #[view(get(const = false))]
+  #[cfg_attr(feature = "serde", serde(default))]
+  name: Utf8Bytes,
+  /// The display description (empty when redacted or unset).
+  #[cfg_attr(feature = "serde", serde(default))]
+  description: String,
+  /// Whether this account can invite referrals.
+  #[cfg_attr(feature = "serde", serde(default))]
+  can_invite: bool,
+  /// Referral points share percentage string (`None` when empty or omitted).
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, with = "crate::utils::serde_helpers::empty_str_decimal")
+  )]
+  referral_points_percentage: Option<Decimal>,
+  /// Whether this account is eligible for RFQ.
+  #[cfg_attr(feature = "serde", serde(default))]
+  can_rfq: bool,
+  /// Market IDs on which this account may submit RFQs.
+  #[cfg_attr(feature = "serde", serde(default))]
+  can_rfq_market_ids: Vec<Utf8Bytes>,
+  /// Whether delegated agent execution is enabled.
+  #[cfg_attr(feature = "serde", serde(default))]
+  agent_enabled: bool,
+  /// Account creation timestamp.
+  #[cfg_attr(feature = "serde", serde(default))]
+  created_at: i64,
+  /// Optional sub-account UI metadata.
+  #[cfg_attr(feature = "serde", serde(default))]
+  metadata: Option<SubAccountMetadata>,
+  /// Optional deployment instance identifier.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  instance: Option<Utf8Bytes>,
+}
+
+/// Response envelope returned by `GET /api/v1/accountMetadata`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct AccountMetadatas {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// Account metadata entries.
+  #[cfg_attr(feature = "serde", serde(default))]
+  account_metadatas: Vec<AccountMetadata>,
+  /// The pagination cursor, if more pages exist.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  next_cursor: Option<Utf8Bytes>,
+}
+
+/// Response envelope returned by `POST /api/v1/buyVolumeQuota`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct RespBuyVolumeQuota {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// The L2 USDC payment transfer hash.
+  #[view(get(const = false))]
+  tx_hash: Utf8Bytes,
+  /// The L1 address credited (or to be credited) with the purchased quota.
+  #[view(get(by = copy))]
+  l1_address: Address,
+  /// The purchased volume quota in transactions.
+  quota: i64,
+  /// Remaining volume quota balance after the purchase (omitted while pending).
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  volume_quota_remaining: Option<i64>,
+  /// Whether the purchase has been credited or is still pending transfer execution.
+  status: VolumeQuotaPurchaseStatus,
+}
+
+/// Response envelope returned by `POST /api/v1/changeAccountTier`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct RespChangeAccountTier {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+}
+
+/// Historical referral kickback rate entry inside [`L1Metadata`].
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct ReferralProgramKickback {
+  /// The update timestamp.
+  date: i64,
+  /// The kickback percentage.
+  percentage: Decimal,
+}
+
+/// L1 wallet referral and guild-eligibility metadata returned by `GET /api/v1/l1Metadata`.
+///
+/// Successful responses return this object bare without a top-level `code` field, though optional
+/// `code` and `message` fields are accepted if an intermediary includes them.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct L1Metadata {
+  /// Optional status code when included on the wire.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  code: Option<ErrorCode>,
+  /// Optional status message when included on the wire.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// The queried Ethereum L1 wallet address.
+  #[view(get(by = copy))]
+  l1_address: Address,
+  /// Whether the wallet can invite referrals.
+  can_invite: bool,
+  /// Referral points share percentage (`None` when empty).
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, with = "crate::utils::serde_helpers::empty_str_decimal")
+  )]
+  referral_points_percentage: Option<Decimal>,
+  /// Current referral program kickback percentage (`None` when empty).
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, with = "crate::utils::serde_helpers::empty_str_decimal")
+  )]
+  referral_program_kickback: Option<Decimal>,
+  /// Historical referral kickback percentage updates.
+  #[cfg_attr(feature = "serde", serde(default))]
+  referral_program_kickback_history: Vec<ReferralProgramKickback>,
+  /// Whether the wallet is eligible to create a guild.
+  #[cfg_attr(feature = "serde", serde(default))]
+  can_create_guild: bool,
+}
+
+/// Ranking entry inside [`PnlLeaderboard`] (`GET /api/v1/pnlLeaderboard`).
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct PnlLeaderboardEntry {
+  /// Rank within the filtered result set.
+  rank: i64,
+  /// Wallet Ethereum L1 address.
+  #[view(get(by = copy))]
+  l1_address: Address,
+  /// Total account value in USD.
+  account_value: f64,
+  /// Realized and unrealized PnL in USD.
+  pnl: f64,
+  /// Return on investment percentage.
+  roi: f64,
+  /// Trading volume in USD.
+  volume: f64,
+  /// Current profitable streak count.
+  #[cfg_attr(feature = "serde", serde(default))]
+  streak: i64,
+  /// Longest profitable streak count.
+  #[cfg_attr(feature = "serde", serde(default))]
+  longest_streak: i64,
+  /// Signed net open position notional in USD.
+  #[cfg_attr(feature = "serde", serde(default))]
+  net_position: f64,
+  /// Largest single open position notional in USD.
+  #[cfg_attr(feature = "serde", serde(default))]
+  biggest_position_value: f64,
+  /// Asset symbol of the largest open position, if any.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  biggest_position_asset: Option<Utf8Bytes>,
+  /// Percentage of exposure on the long side, if reported.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  long_percentage: Option<f64>,
+  /// Percentage of exposure on the short side, if reported.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  short_percentage: Option<f64>,
+  /// Global leaderboard rank across all wallets, if reported.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  global_rank: Option<i64>,
+  /// Associated guild identifier, if the wallet belongs to a guild.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  guild_id: Option<i64>,
+  /// Associated guild display name, if the wallet belongs to a guild.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  guild_name: Option<Utf8Bytes>,
+}
+
+/// Response envelope returned by `GET /api/v1/pnlLeaderboard`.
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct PnlLeaderboard {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// Leaderboard entries.
+  #[cfg_attr(feature = "serde", serde(default))]
+  entries: Vec<PnlLeaderboardEntry>,
+  /// Total number of ranked entries matching the query.
+  total: i64,
+  /// Leaderboard snapshot timestamp in Unix seconds.
+  updated_at: i64,
+}
+
+/// Response envelope returned by `GET /api/v1/getMakerOnlyApiKeys`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct RespGetMakerOnlyApiKeys {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// API key indices currently marked as maker-only.
+  #[cfg_attr(feature = "serde", serde(default))]
+  api_key_indexes: Vec<ApiKeyIndex>,
+}
+
+/// Response envelope returned by `POST /api/v1/setMakerOnlyApiKeys`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct RespSetMakerOnlyApiKeys {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+}
+
+/// Order fill or deleverage/settlement fill entry inside [`OrderFills`] (`GET /api/v1/accountOrderFills`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct OrderFill {
+  /// The market ID.
+  market_id: MarketId,
+  /// Fill execution timestamp in Unix milliseconds.
+  timestamp: i64,
+  /// `true` for an ask (sell) fill, `false` for a bid (buy) fill.
+  is_ask: bool,
+  /// Filled base amount.
+  base_amount: Decimal,
+  /// Filled quote amount.
+  quote_amount: Decimal,
+  /// Whether this entry came from a filled order, deleverage, or market settlement.
+  #[cfg_attr(feature = "serde", serde(rename = "type"))]
+  fill_type: OrderFillType,
+  /// Order index string (`"0"` for deleverage and market-settlement fills).
+  #[view(get(const = false))]
+  order_id: Utf8Bytes,
+  /// Trade ID string (`"0"` for order fills).
+  #[view(get(const = false))]
+  trade_id: Utf8Bytes,
+}
+
+/// Response envelope returned by `GET /api/v1/accountOrderFills`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct OrderFills {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// The pagination cursor, if more filled orders exist.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  next_cursor: Option<Utf8Bytes>,
+  /// The queried market ID.
+  market_id: MarketId,
+  /// Filled order, deleverage, and market-settlement entries.
+  #[cfg_attr(feature = "serde", serde(default))]
+  fills: Vec<OrderFill>,
+}
+
+/// Response envelope returned by `GET /api/v1/export`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct ExportData {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// Presigned download URL for the exported account data.
+  #[view(get(const = false))]
+  data_url: String,
+}
+
+/// Response envelope returned by `GET /api/v1/export/historicalTrades`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct HistoricalTradesExportData {
+  /// The response status code.
+  code: ErrorCode,
+  /// The optional response message.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  message: Option<Utf8Bytes>,
+  /// Presigned S3 URL for one UTC day of historical trades.
+  #[view(get(const = false))]
+  data_url: String,
+  /// Presigned URL expiration timestamp (RFC 3339 UTC date-time).
+  #[view(get(by = copy))]
+  expires_at: Timestamp,
 }

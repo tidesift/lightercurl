@@ -1,0 +1,17 @@
+{
+  "code": 200,
+  "source": "Arbitrum One",
+  "source_chain_id": "42161",
+  "fast_bridge_tx_hash": "0x0000000000000000000000000000000000000000000000000000000000000011",
+  "batch_claim_tx_hash": "",
+  "cctp_burn_tx_hash": "0x0000000000000000000000000000000000000000000000000000000000000022",
+  "amount": "250.50",
+  "intent_address": "0x0000000000000000000000000000000000000002",
+  "status": "completed",
+  "step": "9",
+  "description": "Bridge completed",
+  "created_at": 1796600000,
+  "updated_at": 1796600300,
+  "is_external_deposit": false,
+  "is_next_bridge_fast": true
+}

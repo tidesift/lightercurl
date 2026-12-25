@@ -1,0 +1,27 @@
+{
+  "code": 200,
+  "next_cursor": "cursor-fills-2",
+  "market_id": 4096,
+  "fills": [
+    {
+      "market_id": 4096,
+      "timestamp": 1798173967675,
+      "is_ask": true,
+      "base_amount": "0.00023",
+      "quote_amount": "11.336148",
+      "type": "order",
+      "order_id": "562949953722059",
+      "trade_id": "0"
+    },
+    {
+      "market_id": 4096,
+      "timestamp": 1798173900000,
+      "is_ask": false,
+      "base_amount": "0.00100",
+      "quote_amount": "49.300000",
+      "type": "deleverage",
+      "order_id": "0",
+      "trade_id": "1000000800"
+    }
+  ]
+}
