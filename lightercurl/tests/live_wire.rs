@@ -18,6 +18,10 @@ use std::{
   time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(feature = "reqwest")]
+use lightercurl::ReqwestHttpClient;
+#[cfg(feature = "tokio-tungstenite")]
+use lightercurl::TokioTungsteniteWsClient;
 use lightercurl::{
   TungsteniteWsClient, UreqHttpClient, WsClientOptions,
   proto::{
@@ -351,6 +355,47 @@ fn tier0_public_rest_strict_serde() {
       .expect("GET /api/v1/guild/leaderboard failed");
     assert!(guild_lb.code().is_ok());
   }
+}
+
+#[cfg(feature = "reqwest")]
+#[tokio::test]
+#[ignore = "hits live Lighter REST API via reqwest; run via live-public.yml"]
+async fn tier0_public_rest_strict_serde_async() {
+  let env = target_environment();
+  let http_opts = HttpClientOptions::new()
+    .with_connect_timeout(Duration::from_secs(10))
+    .with_timeout(Duration::from_secs(20));
+  let client = ReqwestHttpClient::from_options(&EndpointOptions::official(env), &http_opts)
+    .expect("official Lighter endpoint options are valid");
+
+  let status_resp = client
+    .execute(&GetStatus)
+    .await
+    .expect("async GET / failed");
+  assert_eq!(status_resp.status().as_u16(), 200);
+  assert_eq!(status_resp.into_body().status(), 200);
+}
+
+#[cfg(feature = "tokio-tungstenite")]
+#[tokio::test]
+#[ignore = "hits live Lighter WebSocket API via tokio-tungstenite; run via live-public.yml"]
+async fn tier0_public_ws_async_connect_strict_serde() {
+  let env = target_environment();
+  let ws_opts = WsClientOptions::official(env);
+  let mut ws = TokioTungsteniteWsClient::connect_default(&ws_opts)
+    .await
+    .expect("async WS connect failed");
+
+  let connected = tokio::time::timeout(Duration::from_secs(10), ws.next_event())
+    .await
+    .expect("timed out waiting for async connected greeting")
+    .expect("async read connected frame failed");
+  assert!(
+    connected.is_connected(),
+    "expected WsEvent::Connected, got {connected:?}"
+  );
+
+  ws.close().await.expect("async WS close failed");
 }
 
 #[test]
