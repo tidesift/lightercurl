@@ -5913,6 +5913,53 @@ mod serde_proto_tests {
       .unwrap();
     assert!(!std::format!("{session:?}").contains(SECRET));
 
+    // Connected session with both an `auth` frame and a private `subscribe` frame queued.
+    session.handle_connected(1_000).unwrap();
+    let connected_dbg = std::format!("{session:?}");
+    assert!(
+      !connected_dbg.contains(SECRET),
+      "connected WsSession Debug leaked auth token: {connected_dbg}"
+    );
+    assert!(
+      !std::format!("{session:#?}").contains(SECRET),
+      "connected WsSession pretty Debug leaked auth token"
+    );
+
+    let auth_msg = session
+      .poll_transmit(1_000)
+      .expect("queued auth frame after handle_connected");
+    assert_eq!(auth_msg.kind(), WsOutboundKind::Auth);
+    assert!(auth_msg.as_str().contains(SECRET));
+    let auth_msg_dbg = std::format!("{auth_msg:?}");
+    assert!(
+      !auth_msg_dbg.contains(SECRET),
+      "auth WsOutboundMessage Debug leaked auth token: {auth_msg_dbg}"
+    );
+    assert!(
+      !std::format!("{auth_msg:#?}").contains(SECRET),
+      "auth WsOutboundMessage pretty Debug leaked auth token"
+    );
+    assert!(auth_msg_dbg.contains("Auth"));
+    assert!(auth_msg_dbg.contains(&std::format!("{}", auth_msg.as_str().len())));
+
+    let sub_msg = session
+      .poll_transmit(1_000)
+      .expect("queued private subscribe frame after handle_connected");
+    assert_eq!(sub_msg.kind(), WsOutboundKind::Subscribe);
+    assert!(sub_msg.as_str().contains(SECRET));
+    let sub_msg_dbg = std::format!("{sub_msg:?}");
+    assert!(
+      !sub_msg_dbg.contains(SECRET),
+      "private subscribe WsOutboundMessage Debug leaked auth token: {sub_msg_dbg}"
+    );
+    assert!(
+      !std::format!("{sub_msg:#?}").contains(SECRET),
+      "private subscribe WsOutboundMessage pretty Debug leaked auth token"
+    );
+    assert!(sub_msg_dbg.contains("Subscribe"));
+    assert!(sub_msg_dbg.contains(&std::format!("{}", sub_msg.as_str().len())));
+    assert!(session.poll_transmit(1_000).is_none());
+
     // Centralized validation rejects empty (`MissingAuth`) and blank/control chars (`InvalidInput`).
     let invalid_err = AuthToken::try_new("bad token").unwrap_err();
     assert_eq!(
