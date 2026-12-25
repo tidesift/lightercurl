@@ -25,6 +25,7 @@ use super::{
   },
 };
 use crate::{
+  auth::AuthToken,
   error::{DecodeError, EncodeError},
   rate_limit::{RateLimitBudget, RateLimitConfig},
 };
@@ -157,7 +158,7 @@ pub enum WsEvent {
 struct TrackedSubscription {
   subscription: Subscription,
   state: SubscriptionState,
-  auth: Option<String>,
+  auth: Option<AuthToken>,
   market_ids: Option<Vec<MarketId>>,
   partial: Option<bool>,
 }
@@ -172,7 +173,7 @@ pub struct WsSession {
   config: WsSessionConfig,
   connected: bool,
   authenticated: bool,
-  connection_auth: Option<String>,
+  connection_auth: Option<AuthToken>,
   /// Tracked subscriptions keyed by canonical slash-delimited `channel_name`.
   subscriptions: BTreeMap<String, TrackedSubscription>,
   /// Reverse index from server colon-delimited `response_channel` to canonical `channel_name`.
@@ -263,14 +264,15 @@ impl WsSession {
     if token.is_empty() {
       return Err(EncodeError::MissingAuth);
     }
-    self.connection_auth = Some(token.clone());
-    self.authenticated = false;
+    let auth_token = AuthToken::from(token);
     if self.connected {
-      let frame = encode_ws_request(&WsRequest::Auth(AuthRequest::new(token)))?;
+      let frame = encode_ws_request(&WsRequest::Auth(AuthRequest::new(auth_token.as_str())))?;
       self
         .outbound
         .push_back(WsOutboundMessage::new(WsOutboundKind::Auth, frame));
     }
+    self.connection_auth = Some(auth_token);
+    self.authenticated = false;
     Ok(())
   }
 
@@ -339,7 +341,7 @@ impl WsSession {
     let entry = TrackedSubscription {
       subscription,
       state: SubscriptionState::PendingSubscribe,
-      auth: auth_token,
+      auth: auth_token.map(AuthToken::from),
       market_ids,
       partial,
     };
@@ -440,7 +442,7 @@ impl WsSession {
     }
 
     if let Some(ref token) = self.connection_auth {
-      let frame = encode_ws_request(&WsRequest::Auth(AuthRequest::new(token.clone())))?;
+      let frame = encode_ws_request(&WsRequest::Auth(AuthRequest::new(token.as_str())))?;
       self
         .outbound
         .push_back(WsOutboundMessage::new(WsOutboundKind::Auth, frame));
@@ -632,7 +634,7 @@ impl WsSession {
 fn encode_tracked_subscribe(entry: &TrackedSubscription) -> Result<String, EncodeError> {
   let mut req = SubscribeRequest::from_subscription(&entry.subscription);
   if let Some(ref token) = entry.auth {
-    req = req.with_auth(token.clone());
+    req = req.with_auth(token.as_str());
   }
   if let Some(ref ids) = entry.market_ids {
     req = req.with_market_ids(ids.clone());

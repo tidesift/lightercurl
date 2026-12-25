@@ -52,7 +52,7 @@ pub fn build_raw_request(
   let method = request.method();
   let url = request.url_for(endpoints);
   let content_type = request.content_type();
-  let auth_token = request.auth_token().map(str::to_owned);
+  let auth_token = request.auth_token().cloned();
   let body = request.into_body();
 
   let mut raw = RawHttpRequest::new(method, url).with_body(body);

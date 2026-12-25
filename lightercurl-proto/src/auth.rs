@@ -16,11 +16,22 @@ use vitrina::View;
 
 use crate::error::EncodeError;
 
+const INVALID_AUTH_TOKEN_MSG: &str =
+  "auth token must be non-empty and free of whitespace or control characters";
+
 /// Opaque Lighter authentication token (`"{deadline_unix_s}:{account_index}:{api_key_index}:{sig_hex}"`).
 ///
 /// Used in the HTTP `Authorization` header on private REST endpoints, in the WebSocket handshake
 /// (`Authorization` header or `?auth=` query parameter), and in private WebSocket `subscribe`
 /// frames.
+///
+/// Always prints `AuthToken([REDACTED])` in [`Debug`](core::fmt::Debug) output so logging a
+/// request or operation never leaks credentials.
+///
+/// Converting via `From<&str>`, `From<String>`, or `From<Utf8Bytes>` performs no validation; the
+/// token is validated when a request is encoded (via
+/// [`EncodedRequest::with_auth_token`](crate::http::EncodedRequest::with_auth_token) or form-field
+/// encoding). Call [`AuthToken::try_new`] to validate eagerly.
 #[derive(Clone, PartialEq, Eq, Hash, View)]
 #[view(get(const = false, attrs(inline)))]
 pub struct AuthToken {
@@ -31,21 +42,67 @@ pub struct AuthToken {
 
 impl AuthToken {
   /// Validates and wraps a non-empty Lighter authentication token string.
-  pub fn try_new(token: impl Into<Utf8Bytes>) -> Result<Self, EncodeError> {
+  ///
+  /// Returns [`EncodeError::InvalidInput`] if `token` is empty or contains whitespace or control
+  /// characters.
+  pub fn try_new(token: impl Into<Self>) -> Result<Self, EncodeError> {
     let token = token.into();
-    let s = token.as_str();
-    if s.is_empty() || s.bytes().any(|b| b.is_ascii_control() || b == b' ') {
-      return Err(EncodeError::InvalidInput(
-        "auth token must be non-empty and free of whitespace or control characters",
-      ));
+    match token.validate_for_request() {
+      Ok(()) => Ok(token),
+      Err(EncodeError::MissingAuth) => Err(EncodeError::InvalidInput(INVALID_AUTH_TOKEN_MSG)),
+      Err(err) => Err(err),
     }
-    Ok(Self { token })
+  }
+
+  /// Validates this token for request encoding: empty returns [`EncodeError::MissingAuth`], while
+  /// whitespace or control characters return the same [`EncodeError::InvalidInput`] as
+  /// [`Self::try_new`].
+  pub(crate) fn validate_for_request(&self) -> Result<(), EncodeError> {
+    let s = self.token.as_str();
+    if s.is_empty() {
+      return Err(EncodeError::MissingAuth);
+    }
+    if s.chars().any(|c| c.is_control() || c.is_whitespace()) {
+      return Err(EncodeError::InvalidInput(INVALID_AUTH_TOKEN_MSG));
+    }
+    Ok(())
   }
 
   /// Returns the underlying token as an owned `Utf8Bytes` clone.
   #[inline]
   pub fn to_utf8_bytes(&self) -> Utf8Bytes {
     self.token.clone()
+  }
+}
+
+impl From<&str> for AuthToken {
+  /// Wraps a token string slice without validating it; validation runs when a request is encoded.
+  /// Use [`AuthToken::try_new`] for eager validation.
+  #[inline]
+  fn from(token: &str) -> Self {
+    Self {
+      token: Utf8Bytes::copy_from_str(token),
+    }
+  }
+}
+
+impl From<String> for AuthToken {
+  /// Wraps an owned token string without validating it; validation runs when a request is encoded.
+  /// Use [`AuthToken::try_new`] for eager validation.
+  #[inline]
+  fn from(token: String) -> Self {
+    Self {
+      token: tidecurl_utils::utf8_from_string(token),
+    }
+  }
+}
+
+impl From<Utf8Bytes> for AuthToken {
+  /// Wraps a [`Utf8Bytes`] token without validating it; validation runs when a request is encoded.
+  /// Use [`AuthToken::try_new`] for eager validation.
+  #[inline]
+  fn from(token: Utf8Bytes) -> Self {
+    Self { token }
   }
 }
 

@@ -21,6 +21,7 @@ use lightercurl_types::{
 };
 use vitrina::View;
 
+use crate::auth::AuthToken;
 #[cfg(feature = "serde")]
 use crate::{
   error::{DecodeError, EncodeError},
@@ -460,23 +461,14 @@ impl HttpOperation for GetGuildDuelMetrics {
 /// requests, and pending invitations (Lighter Core, authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetGuildMembership {
   /// Target account index.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for GetGuildMembership {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetGuildMembership")
-      .field("account_index", &self.account_index)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -488,15 +480,10 @@ impl HttpOperation for GetGuildMembership {
   type Output = RespGuildMembership;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut qb = QueryBuilder::new("/api/v1/guild/membership");
     qb.push_display("account_index", self.account_index);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -514,7 +501,7 @@ impl HttpOperation for GetGuildMembership {
 /// the caller's draft roster and any locked rosters (Lighter Core, authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetMyGuildDuel {
   /// Caller's account index.
@@ -522,18 +509,8 @@ pub struct GetMyGuildDuel {
   /// Target duel identifier (must be greater than zero).
   duel_id: i64,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for GetMyGuildDuel {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetMyGuildDuel")
-      .field("account_index", &self.account_index)
-      .field("duel_id", &self.duel_id)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -545,9 +522,6 @@ impl HttpOperation for GetMyGuildDuel {
   type Output = RespGetGuildDuel;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.duel_id <= 0 {
       return Err(EncodeError::InvalidInput(
         "duel_id must be greater than zero",
@@ -556,10 +530,8 @@ impl HttpOperation for GetMyGuildDuel {
     let mut qb = QueryBuilder::new("/api/v1/guild/myDuel");
     qb.push_display("account_index", self.account_index);
     qb.push_display("duel_id", self.duel_id);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -577,14 +549,14 @@ impl HttpOperation for GetMyGuildDuel {
 /// authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetMyGuildDuels {
   /// Caller's account index.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional status filter (`active`, `live`, `finished`, or `all`; server default `all`).
   #[view(
     new(init(value = None)),
@@ -612,18 +584,6 @@ pub struct GetMyGuildDuels {
   cursor: Option<String>,
 }
 
-impl core::fmt::Debug for GetMyGuildDuels {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetMyGuildDuels")
-      .field("account_index", &self.account_index)
-      .field("auth_token", &"[REDACTED]")
-      .field("status", &self.status)
-      .field("limit", &self.limit)
-      .field("cursor", &self.cursor)
-      .finish()
-  }
-}
-
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 impl HttpOperation for GetMyGuildDuels {
@@ -633,9 +593,6 @@ impl HttpOperation for GetMyGuildDuels {
   type Output = RespGetGuildDuelList;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.limit == Some(0) {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
@@ -647,10 +604,8 @@ impl HttpOperation for GetMyGuildDuels {
     );
     qb.push_opt_display("limit", self.limit);
     qb.push_opt_str("cursor", self.cursor.as_deref());
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -668,7 +623,7 @@ impl HttpOperation for GetMyGuildDuels {
 /// Core, guild leader only, authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct AcceptGuildDuel {
   /// Accepting guild leader's account index.
@@ -678,8 +633,8 @@ pub struct AcceptGuildDuel {
   /// Pending offer identifier (`pending_offer.offer_id`, must be greater than zero).
   offer_id: i64,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional L1 addresses forming the accepting side's draft roster (encoded comma-separated).
   #[view(
     new(init(value = None)),
@@ -688,18 +643,6 @@ pub struct AcceptGuildDuel {
     with(attrs(inline))
   )]
   l1_addresses: Option<Vec<Address>>,
-}
-
-impl core::fmt::Debug for AcceptGuildDuel {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("AcceptGuildDuel")
-      .field("account_index", &self.account_index)
-      .field("duel_id", &self.duel_id)
-      .field("offer_id", &self.offer_id)
-      .field("auth_token", &"[REDACTED]")
-      .field("l1_addresses", &self.l1_addresses)
-      .finish()
-  }
 }
 
 #[cfg(feature = "serde")]
@@ -711,9 +654,6 @@ impl HttpOperation for AcceptGuildDuel {
   type Output = RespGetGuildDuel;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.duel_id <= 0 {
       return Err(EncodeError::InvalidInput(
         "duel_id must be greater than zero",
@@ -732,16 +672,14 @@ impl HttpOperation for AcceptGuildDuel {
       let csv = encode_l1_addresses(addresses)?;
       form.push_str("l1_addresses", csv.as_str());
     }
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/guild/duel/accept",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/guild/duel/accept",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -763,7 +701,7 @@ impl HttpOperation for AcceptGuildDuel {
 /// `1_000_000_000..=100_000_000_000`), and `duration_secs` is a whole number of hours (published
 /// range `172_800..=604_800`). Only [`GuildDuelMetric::PnlSqrtCapital`] is currently accepted for
 /// new challenges. Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct ChallengeGuildDuel {
   /// Challenging guild leader's account index.
@@ -779,8 +717,8 @@ pub struct ChallengeGuildDuel {
   /// Minimum required members per side (must be greater than zero).
   min_members: i64,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional target guild ID for a targeted challenge (omit or `0` for an open challenge).
   #[view(
     new(init(value = None)),
@@ -808,23 +746,6 @@ pub struct ChallengeGuildDuel {
   l1_addresses: Option<Vec<Address>>,
 }
 
-impl core::fmt::Debug for ChallengeGuildDuel {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("ChallengeGuildDuel")
-      .field("account_index", &self.account_index)
-      .field("metric", &self.metric)
-      .field("stake_amount", &self.stake_amount)
-      .field("start_time_ms", &self.start_time_ms)
-      .field("duration_secs", &self.duration_secs)
-      .field("min_members", &self.min_members)
-      .field("auth_token", &"[REDACTED]")
-      .field("target_guild_id", &self.target_guild_id)
-      .field("message", &self.message)
-      .field("l1_addresses", &self.l1_addresses)
-      .finish()
-  }
-}
-
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 impl HttpOperation for ChallengeGuildDuel {
@@ -834,9 +755,6 @@ impl HttpOperation for ChallengeGuildDuel {
   type Output = RespGetGuildDuel;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if let Some(target_guild_id) = self.target_guild_id
       && target_guild_id < 0
     {
@@ -881,16 +799,14 @@ impl HttpOperation for ChallengeGuildDuel {
       let csv = encode_l1_addresses(addresses)?;
       form.push_str("l1_addresses", csv.as_str());
     }
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/guild/duel/challenge",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/guild/duel/challenge",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -908,7 +824,7 @@ impl HttpOperation for ChallengeGuildDuel {
 /// receiving guild leader only, authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct DeclineGuildDuel {
   /// Receiving guild leader's account index.
@@ -918,19 +834,8 @@ pub struct DeclineGuildDuel {
   /// Pending targeted offer identifier (must be greater than zero).
   offer_id: i64,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for DeclineGuildDuel {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("DeclineGuildDuel")
-      .field("account_index", &self.account_index)
-      .field("duel_id", &self.duel_id)
-      .field("offer_id", &self.offer_id)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -942,9 +847,6 @@ impl HttpOperation for DeclineGuildDuel {
   type Output = RespGetGuildDuel;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.duel_id <= 0 {
       return Err(EncodeError::InvalidInput(
         "duel_id must be greater than zero",
@@ -959,16 +861,14 @@ impl HttpOperation for DeclineGuildDuel {
     form.push_display("account_index", self.account_index);
     form.push_display("duel_id", self.duel_id);
     form.push_display("offer_id", self.offer_id);
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/guild/duel/decline",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/guild/duel/decline",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -986,7 +886,7 @@ impl HttpOperation for DeclineGuildDuel {
 /// `tx_hash` (Lighter Core, locked-roster member, authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct StakeGuildDuel {
   /// Contributing roster member's account index.
@@ -997,19 +897,8 @@ pub struct StakeGuildDuel {
   #[view(new(into), get(const = false))]
   tx_hash: Utf8Bytes,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for StakeGuildDuel {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("StakeGuildDuel")
-      .field("account_index", &self.account_index)
-      .field("duel_id", &self.duel_id)
-      .field("tx_hash", &self.tx_hash)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -1021,9 +910,6 @@ impl HttpOperation for StakeGuildDuel {
   type Output = RespGetGuildDuel;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.duel_id <= 0 {
       return Err(EncodeError::InvalidInput(
         "duel_id must be greater than zero",
@@ -1036,16 +922,14 @@ impl HttpOperation for StakeGuildDuel {
     form.push_display("account_index", self.account_index);
     form.push_display("duel_id", self.duel_id);
     form.push_str("tx_hash", self.tx_hash.as_str());
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/guild/duel/stake",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/guild/duel/stake",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -1063,7 +947,7 @@ impl HttpOperation for StakeGuildDuel {
 /// join requests (Lighter Core, authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct RequestJoinGuild {
   /// Applicant's account index.
@@ -1071,8 +955,8 @@ pub struct RequestJoinGuild {
   /// Target guild identifier (must be greater than zero).
   guild_id: i64,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional attribution source (for example `"referral_prompt"`).
   #[view(
     new(init(value = None)),
@@ -1084,17 +968,6 @@ pub struct RequestJoinGuild {
   source: Option<Utf8Bytes>,
 }
 
-impl core::fmt::Debug for RequestJoinGuild {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("RequestJoinGuild")
-      .field("account_index", &self.account_index)
-      .field("guild_id", &self.guild_id)
-      .field("auth_token", &"[REDACTED]")
-      .field("source", &self.source)
-      .finish()
-  }
-}
-
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 impl HttpOperation for RequestJoinGuild {
@@ -1104,9 +977,6 @@ impl HttpOperation for RequestJoinGuild {
   type Output = RespGuildJoinRequest;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.guild_id <= 0 {
       return Err(EncodeError::InvalidInput(
         "guild_id must be greater than zero",
@@ -1125,16 +995,14 @@ impl HttpOperation for RequestJoinGuild {
     if let Some(source) = self.source.as_ref() {
       form.push_str("source", source.as_str());
     }
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/guild/join/request",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/guild/join/request",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -1152,23 +1020,14 @@ impl HttpOperation for RequestJoinGuild {
 ///
 /// Guild leaders must transfer leadership before leaving. Redacts
 /// [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct LeaveGuild {
   /// Departing member's account index.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for LeaveGuild {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("LeaveGuild")
-      .field("account_index", &self.account_index)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -1180,21 +1039,16 @@ impl HttpOperation for LeaveGuild {
   type Output = ResultCode;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut form = FormBuilder::new();
     form.push_display("account_index", self.account_index);
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/guild/leave",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/guild/leave",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]

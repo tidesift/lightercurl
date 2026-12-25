@@ -20,7 +20,7 @@ use lightercurl_types::{
 };
 use vitrina::View;
 
-use crate::http::market::SortDirection;
+use crate::{auth::AuthToken, http::market::SortDirection};
 #[cfg(feature = "serde")]
 use crate::{
   error::{DecodeError, EncodeError},
@@ -36,7 +36,7 @@ use crate::{
 /// `Authorization` header) or via [`with_auth`](Self::with_auth) (sending the `auth` form field).
 /// Read-only tokens are rejected by the server. Redacts [`auth`](Self::auth) in
 /// [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct CreateEvent {
   /// Operator account index creating the event.
@@ -54,10 +54,9 @@ pub struct CreateEvent {
     new(init(value = None)),
     option,
     skip(ref, ref_mut),
-    get(const = false),
     with(into, attrs(inline))
   )]
-  auth: Option<Utf8Bytes>,
+  auth: Option<AuthToken>,
   /// Optional event description (maximum 500 characters).
   #[view(
     new(init(value = None)),
@@ -103,23 +102,6 @@ pub struct CreateEvent {
   metadata: Option<String>,
 }
 
-impl core::fmt::Debug for CreateEvent {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("CreateEvent")
-      .field("account_index", &self.account_index)
-      .field("title", &self.title)
-      .field("start_at_ms", &self.start_at_ms)
-      .field("end_at_ms", &self.end_at_ms)
-      .field("auth", &self.auth.as_ref().map(|_| "[REDACTED]"))
-      .field("description", &self.description)
-      .field("tag", &self.tag)
-      .field("event_kind", &self.event_kind)
-      .field("recurrence_period_seconds", &self.recurrence_period_seconds)
-      .field("metadata", &self.metadata)
-      .finish()
-  }
-}
-
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 impl HttpOperation for CreateEvent {
@@ -129,10 +111,8 @@ impl HttpOperation for CreateEvent {
   type Output = RespCreateEvent;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if let Some(auth) = self.auth.as_ref()
-      && auth.is_empty()
-    {
-      return Err(EncodeError::MissingAuth);
+    if let Some(auth) = self.auth.as_ref() {
+      auth.validate_for_request()?;
     }
     if self.title.is_empty() {
       return Err(EncodeError::InvalidInput("title must not be empty"));
@@ -206,7 +186,7 @@ impl HttpOperation for CreateEvent {
 /// [`HttpOperation::authenticated`](crate::http::HttpOperation::authenticated) or via
 /// [`with_auth`](Self::with_auth). Redacts [`auth`](Self::auth) in [`Debug`](core::fmt::Debug)
 /// output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct RegisterEventOrderBook {
   /// Operator and event-creator account index.
@@ -220,21 +200,9 @@ pub struct RegisterEventOrderBook {
     new(init(value = None)),
     option,
     skip(ref, ref_mut),
-    get(const = false),
     with(into, attrs(inline))
   )]
-  auth: Option<Utf8Bytes>,
-}
-
-impl core::fmt::Debug for RegisterEventOrderBook {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("RegisterEventOrderBook")
-      .field("account_index", &self.account_index)
-      .field("event_id", &self.event_id)
-      .field("market_index", &self.market_index)
-      .field("auth", &self.auth.as_ref().map(|_| "[REDACTED]"))
-      .finish()
-  }
+  auth: Option<AuthToken>,
 }
 
 #[cfg(feature = "serde")]
@@ -246,10 +214,8 @@ impl HttpOperation for RegisterEventOrderBook {
   type Output = RespRegisterEventOrderBook;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if let Some(auth) = self.auth.as_ref()
-      && auth.is_empty()
-    {
-      return Err(EncodeError::MissingAuth);
+    if let Some(auth) = self.auth.as_ref() {
+      auth.validate_for_request()?;
     }
     if self.event_id <= 0 {
       return Err(EncodeError::InvalidInput(
@@ -293,7 +259,7 @@ impl HttpOperation for RegisterEventOrderBook {
 /// [`HttpOperation::authenticated`](crate::http::HttpOperation::authenticated) or via
 /// [`with_auth`](Self::with_auth). Redacts [`auth`](Self::auth) in [`Debug`](core::fmt::Debug)
 /// output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct UpdateEvent {
   /// Event identifier to update.
@@ -312,10 +278,9 @@ pub struct UpdateEvent {
     new(init(value = None)),
     option,
     skip(ref, ref_mut),
-    get(const = false),
     with(into, attrs(inline))
   )]
-  auth: Option<Utf8Bytes>,
+  auth: Option<AuthToken>,
   /// Optional replacement event description (maximum 500 characters).
   #[view(
     new(init(value = None)),
@@ -362,24 +327,6 @@ pub struct UpdateEvent {
   metadata: Option<String>,
 }
 
-impl core::fmt::Debug for UpdateEvent {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("UpdateEvent")
-      .field("event_id", &self.event_id)
-      .field("account_index", &self.account_index)
-      .field("title", &self.title)
-      .field("start_at_ms", &self.start_at_ms)
-      .field("end_at_ms", &self.end_at_ms)
-      .field("auth", &self.auth.as_ref().map(|_| "[REDACTED]"))
-      .field("description", &self.description)
-      .field("tag", &self.tag)
-      .field("event_kind", &self.event_kind)
-      .field("recurrence_period_seconds", &self.recurrence_period_seconds)
-      .field("metadata", &self.metadata)
-      .finish()
-  }
-}
-
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 impl HttpOperation for UpdateEvent {
@@ -389,10 +336,8 @@ impl HttpOperation for UpdateEvent {
   type Output = ResultCode;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if let Some(auth) = self.auth.as_ref()
-      && auth.is_empty()
-    {
-      return Err(EncodeError::MissingAuth);
+    if let Some(auth) = self.auth.as_ref() {
+      auth.validate_for_request()?;
     }
     if self.event_id <= 0 {
       return Err(EncodeError::InvalidInput(
@@ -712,14 +657,14 @@ impl HttpOperation for GetOperatorMarkets {
 /// first (Lighter Core, authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetBoPnL {
   /// Account index to query.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional single binary-options event ID filter.
   #[view(
     new(init(value = None)),
@@ -746,18 +691,6 @@ pub struct GetBoPnL {
   limit: Option<u32>,
 }
 
-impl core::fmt::Debug for GetBoPnL {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetBoPnL")
-      .field("account_index", &self.account_index)
-      .field("auth_token", &"[REDACTED]")
-      .field("event_id", &self.event_id)
-      .field("cursor", &self.cursor)
-      .field("limit", &self.limit)
-      .finish()
-  }
-}
-
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 impl HttpOperation for GetBoPnL {
@@ -767,9 +700,6 @@ impl HttpOperation for GetBoPnL {
   type Output = RespGetBoPnL;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if let Some(event_id) = self.event_id
       && event_id <= 0
     {
@@ -785,10 +715,8 @@ impl HttpOperation for GetBoPnL {
     qb.push_opt_display("event_id", self.event_id);
     qb.push_opt_display("cursor", self.cursor);
     qb.push_opt_display("limit", self.limit);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]

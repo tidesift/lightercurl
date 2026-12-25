@@ -278,11 +278,12 @@ fn optimistic_nonce_state_lifecycle_and_recovery() {
 mod heap_tests {
   use super::*;
   use crate::{
-    AuthToken, EndpointOptions, EndpointUrlError, EndpointUrlField, Endpoints, KeyNoncePool,
-    SignTxRequest, SignedTx,
+    AuthToken, AuthTokenSource, EncodeError, EncodedRequest, EndpointOptions, EndpointUrlError,
+    EndpointUrlField, Endpoints, KeyNoncePool, SignTxRequest, SignedTx,
     http::{EncodedBody, FORM_CONTENT_TYPE, FormBuilder, QueryBuilder},
   };
   use lightercurl_types::{
+    Utf8Bytes,
     enums::TxType,
     ids::{AccountIndex, ApiKeyIndex},
   };
@@ -399,8 +400,93 @@ mod heap_tests {
     );
     assert_eq!(std::format!("{token:?}"), "AuthToken([REDACTED])");
     assert!(AuthToken::try_new("").is_err());
-    assert!(AuthToken::try_new("bad token").is_err());
-    assert!(AuthToken::try_new("bad\ntoken").is_err());
+    let space_err = AuthToken::try_new("bad token").unwrap_err();
+    let newline_err = AuthToken::try_new("bad\ntoken").unwrap_err();
+    let tab_err = AuthToken::try_new("bad\ttoken").unwrap_err();
+    assert!(matches!(space_err, EncodeError::InvalidInput(_)));
+    assert_eq!(space_err, newline_err);
+    assert_eq!(space_err, tab_err);
+
+    // Unchecked `From` impls accept `&str` (including non-static slices), `String`, and `Utf8Bytes`,
+    // deferring validation to request encoding while always redacting `Debug`.
+    let owned = std::string::String::from("do-not-print-me");
+    let from_slice = AuthToken::from(owned.as_str());
+    let from_string = AuthToken::from(owned.clone());
+    let from_utf8 = AuthToken::from(Utf8Bytes::copy_from_str(owned.as_str()));
+    assert_eq!(from_slice, from_string);
+    assert_eq!(from_slice, from_utf8);
+    assert_eq!(std::format!("{from_slice:?}"), "AuthToken([REDACTED])");
+    assert!(!std::format!("{from_slice:?}").contains("do-not-print-me"));
+
+    // `AuthTokenSource` flows directly into operations and `Authenticated` without conversion.
+    struct StaticTokenSource(AuthToken);
+    impl AuthTokenSource for StaticTokenSource {
+      fn auth_token(&mut self, _now_sec: i64) -> Result<AuthToken, EncodeError> {
+        Ok(self.0.clone())
+      }
+    }
+    let mut source = StaticTokenSource(AuthToken::try_new(owned.as_str()).unwrap());
+    let acc = AccountIndex::new(42);
+    let from_source_op =
+      crate::http::account::GetAccountLimits::new(acc, source.auth_token(0).unwrap());
+    assert_eq!(from_source_op.auth_token().as_str(), "do-not-print-me");
+    assert!(!std::format!("{from_source_op:?}").contains("do-not-print-me"));
+
+    // Centralized validation in `EncodedRequest::with_auth_token` and `with_opt_auth_token`.
+    let base_req = || EncodedRequest::get(EndpointKind::Rest, "/api/v1/accountLimits", 300);
+    let attached = base_req().with_auth_token(from_slice.clone()).unwrap();
+    assert_eq!(
+      attached.auth_token().map(AuthToken::as_str),
+      Some("do-not-print-me")
+    );
+    let attached_dbg = std::format!("{attached:?}");
+    assert!(!attached_dbg.contains("do-not-print-me"));
+    assert!(attached_dbg.contains("AuthToken([REDACTED])"));
+
+    assert_eq!(
+      base_req().with_auth_token(""),
+      Err(EncodeError::MissingAuth)
+    );
+    assert_eq!(base_req().with_auth_token(" "), Err(space_err.clone()));
+    assert_eq!(
+      base_req().with_auth_token("bad token"),
+      Err(space_err.clone())
+    );
+    assert_eq!(
+      base_req().with_auth_token("bad\ttoken"),
+      Err(space_err.clone())
+    );
+    assert_eq!(
+      base_req().with_auth_token("bad\ntoken"),
+      Err(space_err.clone())
+    );
+    assert_eq!(
+      base_req().with_auth_token("bad\rtoken"),
+      Err(space_err.clone())
+    );
+    assert_eq!(
+      base_req().with_auth_token("bad\0token"),
+      Err(space_err.clone())
+    );
+
+    let cleared = attached.with_opt_auth_token(None).unwrap();
+    assert_eq!(cleared.auth_token(), None);
+    assert_eq!(
+      base_req().with_opt_auth_token(Some(AuthToken::from(""))),
+      Err(EncodeError::MissingAuth)
+    );
+    assert_eq!(
+      base_req().with_opt_auth_token(Some(AuthToken::from("bad token"))),
+      Err(space_err)
+    );
+    let opt_ok = base_req()
+      .with_opt_auth_token(Some(AuthToken::from("do-not-print-me")))
+      .unwrap();
+    assert_eq!(
+      opt_ok.auth_token().map(AuthToken::as_str),
+      Some("do-not-print-me")
+    );
+    assert!(!std::format!("{opt_ok:?}").contains("do-not-print-me"));
 
     let plain_signed = SignedTx::new(TxType::L2CancelOrder, r#"{"Sig":"x"}"#);
     assert_eq!(
@@ -457,7 +543,7 @@ mod heap_tests {
       "1735689600:42:4:supersecret",
     );
     assert_eq!(wrapped.operation(), &crate::http::system::GetCurrentHeight);
-    assert_eq!(wrapped.auth_token(), "1735689600:42:4:supersecret");
+    assert_eq!(wrapped.auth_token().as_str(), "1735689600:42:4:supersecret");
     let wrapped_dbg = std::format!("{wrapped:?}");
     assert!(!wrapped_dbg.contains("supersecret"));
     assert!(wrapped_dbg.contains("[REDACTED]"));
@@ -599,14 +685,15 @@ mod serde_proto_tests {
     ids::{AccountIndex, ApiKeyIndex, AssetId, BatchNumber, BlockHeight, MarketId, Nonce},
     rest::{rfq::RfqMetadata, tx::ReqSendTx},
     ws::{
-      AccountMarketSubscription, CandleSubscription, Subscription, UpDownCandleSubscription,
-      WsMessage, WsOrderBookUpdate, WsSendTxBatchData, WsSendTxData,
+      AccountMarketSubscription, AuthRequest, CandleSubscription, SubscribeRequest, Subscription,
+      UpDownCandleSubscription, WsMessage, WsOrderBookUpdate, WsRequest, WsSendTxBatchData,
+      WsSendTxData,
     },
   };
 
   use crate::{
-    Authenticated, DecodeError, EncodeError, EndpointKind, Endpoints, Environment, HttpMethod,
-    HttpOperation, RateLimitBudget, RateLimitConfig, SignedTx, Venue,
+    AuthToken, Authenticated, DecodeError, EncodeError, EncodedRequest, EndpointKind, Endpoints,
+    Environment, HttpMethod, HttpOperation, RateLimitBudget, RateLimitConfig, SignedTx, Venue,
     http::{
       account::{
         AccountLookup, BuyVolumeQuota, ChangeAccountTier, CreateApiToken, GetAccount,
@@ -814,7 +901,10 @@ mod serde_proto_tests {
       GetAccountActiveOrders::new(AccountIndex::new(42), MarketId::new(0), "1700:42:4:sig")
         .encode_request()
         .unwrap();
-    assert_eq!(orders_req.auth_token(), Some("1700:42:4:sig"));
+    assert_eq!(
+      orders_req.auth_token().map(AuthToken::as_str),
+      Some("1700:42:4:sig")
+    );
 
     // SendTx form encoding & SendTxBatch fixed single-request weight.
     let send_req = SendTx::from(
@@ -1314,7 +1404,7 @@ mod serde_proto_tests {
       tr_req.path_and_query(),
       "/api/v1/trades?sort_by=block_height&limit=25&sort_dir=asc&market_id=0&account_index=42&cursor=c1"
     );
-    assert_eq!(tr_req.auth_token(), Some("tok"));
+    assert_eq!(tr_req.auth_token().map(AuthToken::as_str), Some("tok"));
     assert!(
       trades
         .decode_response(200, br#"{"code":200,"trades":[]}"#)
@@ -2620,7 +2710,10 @@ mod serde_proto_tests {
       auth_acc_req.path_and_query(),
       "/api/v1/account?by=index&value=42"
     );
-    assert_eq!(auth_acc_req.auth_token(), Some("ro:tok"));
+    assert_eq!(
+      auth_acc_req.auth_token().map(AuthToken::as_str),
+      Some("ro:tok")
+    );
     assert!(
       auth_acc
         .decode_response(200, br#"{"code":200,"total":0,"accounts":[]}"#)
@@ -2637,7 +2730,10 @@ mod serde_proto_tests {
       auth_nonce_req.path_and_query(),
       "/api/v1/nextNonce?account_index=42&api_key_index=4"
     );
-    assert_eq!(auth_nonce_req.auth_token(), Some("ro:nonce-tok"));
+    assert_eq!(
+      auth_nonce_req.auth_token().map(AuthToken::as_str),
+      Some("ro:nonce-tok")
+    );
     assert_eq!(auth_nonce_req.weight(), 6);
 
     assert!(matches!(
@@ -2680,7 +2776,7 @@ mod serde_proto_tests {
     let atx_basic = GetAccountTxs::new(acc, 25, "tok-txs");
     assert_eq!(atx_basic.account_index(), acc);
     assert_eq!(atx_basic.limit(), 25);
-    assert_eq!(atx_basic.auth_token(), "tok-txs");
+    assert_eq!(atx_basic.auth_token().as_str(), "tok-txs");
     assert_eq!(atx_basic.index(), None);
     assert_eq!(atx_basic.types(), None);
     let atx_basic_req = atx_basic.encode_request().unwrap();
@@ -2689,7 +2785,10 @@ mod serde_proto_tests {
       atx_basic_req.path_and_query(),
       "/api/v1/accountTxs?by=account_index&value=42&limit=25"
     );
-    assert_eq!(atx_basic_req.auth_token(), Some("tok-txs"));
+    assert_eq!(
+      atx_basic_req.auth_token().map(AuthToken::as_str),
+      Some("tok-txs")
+    );
 
     let atx_filtered = GetAccountTxs::new(acc, 10, "tok-txs")
       .with_index(1000)
@@ -2726,14 +2825,17 @@ mod serde_proto_tests {
     ));
     let get_toks = GetApiTokens::new(acc, "tok-list");
     assert_eq!(get_toks.account_index(), acc);
-    assert_eq!(get_toks.auth_token(), "tok-list");
+    assert_eq!(get_toks.auth_token().as_str(), "tok-list");
     let get_toks_req = get_toks.encode_request().unwrap();
     assert_eq!(get_toks_req.method(), HttpMethod::Get);
     assert_eq!(
       get_toks_req.path_and_query(),
       "/api/v1/tokens?account_index=42"
     );
-    assert_eq!(get_toks_req.auth_token(), Some("tok-list"));
+    assert_eq!(
+      get_toks_req.auth_token().map(AuthToken::as_str),
+      Some("tok-list")
+    );
     let get_toks_resp = get_toks
       .decode_response(
         200,
@@ -2753,7 +2855,7 @@ mod serde_proto_tests {
     assert_eq!(create_tok.name(), "bot-reader");
     assert_eq!(create_tok.expiry(), 1_800_000_000);
     assert!(!create_tok.sub_account_access());
-    assert_eq!(create_tok.auth_token(), "tok-create");
+    assert_eq!(create_tok.auth_token().as_str(), "tok-create");
     assert_eq!(create_tok.scopes(), None);
     let create_req = create_tok.encode_request().unwrap();
     assert_eq!(create_req.method(), HttpMethod::Post);
@@ -2762,7 +2864,10 @@ mod serde_proto_tests {
       create_req.content_type(),
       Some("application/x-www-form-urlencoded")
     );
-    assert_eq!(create_req.auth_token(), Some("tok-create"));
+    assert_eq!(
+      create_req.auth_token().map(AuthToken::as_str),
+      Some("tok-create")
+    );
     assert_eq!(
       core::str::from_utf8(create_req.body_bytes()).unwrap(),
       "name=bot-reader&account_index=42&expiry=1800000000&sub_account_access=false"
@@ -2797,7 +2902,7 @@ mod serde_proto_tests {
     let revoke_tok = RevokeApiToken::new(acc, 3, "tok-revoke");
     assert_eq!(revoke_tok.account_index(), acc);
     assert_eq!(revoke_tok.token_id(), 3);
-    assert_eq!(revoke_tok.auth_token(), "tok-revoke");
+    assert_eq!(revoke_tok.auth_token().as_str(), "tok-revoke");
     let revoke_req = revoke_tok.encode_request().unwrap();
     assert_eq!(revoke_req.method(), HttpMethod::Post);
     assert_eq!(revoke_req.path_and_query(), "/api/v1/tokens/revoke");
@@ -2805,7 +2910,10 @@ mod serde_proto_tests {
       revoke_req.content_type(),
       Some("application/x-www-form-urlencoded")
     );
-    assert_eq!(revoke_req.auth_token(), Some("tok-revoke"));
+    assert_eq!(
+      revoke_req.auth_token().map(AuthToken::as_str),
+      Some("tok-revoke")
+    );
     assert_eq!(
       core::str::from_utf8(revoke_req.body_bytes()).unwrap(),
       "token_id=3&account_index=42"
@@ -2828,7 +2936,7 @@ mod serde_proto_tests {
     let fw = FastWithdraw::new(r#"{"FromAccountIndex":42}"#, addr, "tok-fw");
     assert_eq!(fw.tx_info(), r#"{"FromAccountIndex":42}"#);
     assert_eq!(fw.to_address(), addr);
-    assert_eq!(fw.auth_token(), "tok-fw");
+    assert_eq!(fw.auth_token().as_str(), "tok-fw");
     let fw_req = fw.encode_request().unwrap();
     assert_eq!(fw_req.method(), HttpMethod::Post);
     assert_eq!(fw_req.path_and_query(), "/api/v1/fastwithdraw");
@@ -2836,7 +2944,7 @@ mod serde_proto_tests {
       fw_req.content_type(),
       Some("application/x-www-form-urlencoded")
     );
-    assert_eq!(fw_req.auth_token(), Some("tok-fw"));
+    assert_eq!(fw_req.auth_token().map(AuthToken::as_str), Some("tok-fw"));
     assert_eq!(
       core::str::from_utf8(fw_req.body_bytes()).unwrap(),
       "tx_info=%7B%22FromAccountIndex%22%3A42%7D&to_address=0x0000000000000000000000000000000000000001"
@@ -2910,7 +3018,10 @@ mod serde_proto_tests {
       meta_addr_req.path_and_query(),
       "/api/v1/accountMetadata?by=l1_address&value=0x0000000000000000000000000000000000000001&cursor=cur-1"
     );
-    assert_eq!(meta_addr_req.auth_token(), Some("ro:meta-secret"));
+    assert_eq!(
+      meta_addr_req.auth_token().map(AuthToken::as_str),
+      Some("ro:meta-secret")
+    );
     assert!(matches!(
       GetAccountMetadata::by_index(acc)
         .authenticated("")
@@ -2947,7 +3058,10 @@ mod serde_proto_tests {
     assert_eq!(bvq_purchase.quota(), 1_000_000);
     assert!(bvq_purchase.payment().is_tx_info());
     assert_eq!(bvq_purchase.destination_l1_address(), Some(addr));
-    assert_eq!(bvq_purchase.auth(), Some("body-secret-tok"));
+    assert_eq!(
+      bvq_purchase.auth().map(AuthToken::as_str),
+      Some("body-secret-tok")
+    );
     assert!(!std::format!("{bvq_purchase:?}").contains("body-secret-tok"));
     let bvq_req = bvq_purchase.encode_request().unwrap();
     assert_eq!(bvq_req.method(), HttpMethod::Post);
@@ -2963,7 +3077,10 @@ mod serde_proto_tests {
 
     let bvq_claim = BuyVolumeQuota::claim(1_000_000, "0xabc123").authenticated("hdr-secret-tok");
     let bvq_claim_req = bvq_claim.encode_request().unwrap();
-    assert_eq!(bvq_claim_req.auth_token(), Some("hdr-secret-tok"));
+    assert_eq!(
+      bvq_claim_req.auth_token().map(AuthToken::as_str),
+      Some("hdr-secret-tok")
+    );
     assert_eq!(
       core::str::from_utf8(bvq_claim_req.body_bytes()).unwrap(),
       "quota=1000000&tx_hash=0xabc123"
@@ -2990,12 +3107,15 @@ mod serde_proto_tests {
     let cat = ChangeAccountTier::new(acc, "advanced", "tier-secret");
     assert_eq!(cat.account_index(), acc);
     assert_eq!(cat.new_tier(), "advanced");
-    assert_eq!(cat.auth_token(), "tier-secret");
+    assert_eq!(cat.auth_token().as_str(), "tier-secret");
     assert!(!std::format!("{cat:?}").contains("tier-secret"));
     let cat_req = cat.encode_request().unwrap();
     assert_eq!(cat_req.method(), HttpMethod::Post);
     assert_eq!(cat_req.path_and_query(), "/api/v1/changeAccountTier");
-    assert_eq!(cat_req.auth_token(), Some("tier-secret"));
+    assert_eq!(
+      cat_req.auth_token().map(AuthToken::as_str),
+      Some("tier-secret")
+    );
     assert_eq!(
       core::str::from_utf8(cat_req.body_bytes()).unwrap(),
       "account_index=42&new_tier=advanced"
@@ -3015,7 +3135,7 @@ mod serde_proto_tests {
     ));
     let l1m = GetL1Metadata::new(addr, "l1-secret");
     assert_eq!(l1m.l1_address(), addr);
-    assert_eq!(l1m.auth_token(), "l1-secret");
+    assert_eq!(l1m.auth_token().as_str(), "l1-secret");
     assert!(!std::format!("{l1m:?}").contains("l1-secret"));
     let l1m_req = l1m.encode_request().unwrap();
     assert_eq!(l1m_req.method(), HttpMethod::Get);
@@ -3023,7 +3143,10 @@ mod serde_proto_tests {
       l1m_req.path_and_query(),
       "/api/v1/l1Metadata?l1_address=0x0000000000000000000000000000000000000001"
     );
-    assert_eq!(l1m_req.auth_token(), Some("l1-secret"));
+    assert_eq!(
+      l1m_req.auth_token().map(AuthToken::as_str),
+      Some("l1-secret")
+    );
     let l1m_resp = l1m
       .decode_response(
         200,
@@ -3093,14 +3216,17 @@ mod serde_proto_tests {
     ));
     let gmo = GetMakerOnlyApiKeys::new(acc, "mo-secret");
     assert_eq!(gmo.account_index(), acc);
-    assert_eq!(gmo.auth_token(), "mo-secret");
+    assert_eq!(gmo.auth_token().as_str(), "mo-secret");
     assert!(!std::format!("{gmo:?}").contains("mo-secret"));
     let gmo_req = gmo.encode_request().unwrap();
     assert_eq!(
       gmo_req.path_and_query(),
       "/api/v1/getMakerOnlyApiKeys?account_index=42"
     );
-    assert_eq!(gmo_req.auth_token(), Some("mo-secret"));
+    assert_eq!(
+      gmo_req.auth_token().map(AuthToken::as_str),
+      Some("mo-secret")
+    );
     let gmo_resp = gmo
       .decode_response(200, br#"{"code":200,"api_key_indexes":[4,5]}"#)
       .unwrap();
@@ -3128,12 +3254,15 @@ mod serde_proto_tests {
     .unwrap();
     assert_eq!(smo.account_index(), acc);
     assert_eq!(smo.api_key_indexes(), "[4,5]");
-    assert_eq!(smo.auth_token(), "smo-secret");
+    assert_eq!(smo.auth_token().as_str(), "smo-secret");
     assert!(!std::format!("{smo:?}").contains("smo-secret"));
     let smo_req = smo.encode_request().unwrap();
     assert_eq!(smo_req.method(), HttpMethod::Post);
     assert_eq!(smo_req.path_and_query(), "/api/v1/setMakerOnlyApiKeys");
-    assert_eq!(smo_req.auth_token(), Some("smo-secret"));
+    assert_eq!(
+      smo_req.auth_token().map(AuthToken::as_str),
+      Some("smo-secret")
+    );
     assert_eq!(
       core::str::from_utf8(smo_req.body_bytes()).unwrap(),
       "account_index=42&api_key_indexes=%5B4%2C5%5D"
@@ -3312,7 +3441,10 @@ mod serde_proto_tests {
       aof_req.path_and_query(),
       "/api/v1/accountOrderFills?account_index=42&market_id=4096&between_timestamps=1792627200-1792713600&cursor=fc1&limit=50"
     );
-    assert_eq!(aof_req.auth_token(), Some("fills-secret"));
+    assert_eq!(
+      aof_req.auth_token().map(AuthToken::as_str),
+      Some("fills-secret")
+    );
     let aof_resp = aof
       .decode_response(
         200,
@@ -3408,7 +3540,10 @@ mod serde_proto_tests {
       .with_aggregate(true);
     assert!(!std::format!("{exp:?}").contains("exp-secret"));
     let exp_req = exp.encode_request().unwrap();
-    assert_eq!(exp_req.auth_token(), Some("exp-secret"));
+    assert_eq!(
+      exp_req.auth_token().map(AuthToken::as_str),
+      Some("exp-secret")
+    );
     assert_eq!(
       exp_req.path_and_query(),
       "/api/v1/export?account_index=42&market_id=4096&type=trade&start_timestamp=1793805000000&end_timestamp=1793808600000&side=long&role=taker&trade_type=market-settlement&aggregate=true"
@@ -3439,7 +3574,10 @@ mod serde_proto_tests {
     assert_eq!(hexp.date(), "2026-01-15");
     assert!(!std::format!("{hexp:?}").contains("hexp-secret"));
     let hexp_req = hexp.encode_request().unwrap();
-    assert_eq!(hexp_req.auth_token(), Some("hexp-secret"));
+    assert_eq!(
+      hexp_req.auth_token().map(AuthToken::as_str),
+      Some("hexp-secret")
+    );
     assert_eq!(
       hexp_req.path_and_query(),
       "/api/v1/export/historicalTrades?l1_address=0x0000000000000000000000000000000000000001&date=2026-01-15"
@@ -3481,7 +3619,10 @@ mod serde_proto_tests {
     let sam_req = sam.encode_request().unwrap();
     assert_eq!(sam_req.method(), HttpMethod::Post);
     assert_eq!(sam_req.path_and_query(), "/api/v1/setAccountMetadata");
-    assert_eq!(sam_req.auth_token(), Some("sam-secret"));
+    assert_eq!(
+      sam_req.auth_token().map(AuthToken::as_str),
+      Some("sam-secret")
+    );
     assert_eq!(
       core::str::from_utf8(sam_req.body_bytes()).unwrap(),
       "master_account_index=42&target_account_index=281474976710600&api_key_index=4&metadata=%7B%22name%22%3A%22Sub%201%22%2C%22metadata%22%3A%7B%22color%22%3A%22%23112233%22%7D%7D"
@@ -3511,7 +3652,7 @@ mod serde_proto_tests {
       .authenticated("lo-tok")
       .encode_request()
       .unwrap();
-    assert_eq!(lo_auth.auth_token(), Some("lo-tok"));
+    assert_eq!(lo_auth.auth_token().map(AuthToken::as_str), Some("lo-tok"));
     let lo_resp = GetLeaseOptions
       .decode_response(
         200,
@@ -3544,7 +3685,10 @@ mod serde_proto_tests {
       leases_req.path_and_query(),
       "/api/v1/leases?account_index=42&cursor=lc1&limit=25"
     );
-    assert_eq!(leases_req.auth_token(), Some("leases-secret"));
+    assert_eq!(
+      leases_req.auth_token().map(AuthToken::as_str),
+      Some("leases-secret")
+    );
     let leases_resp = leases
       .decode_response(
         200,
@@ -3580,7 +3724,10 @@ mod serde_proto_tests {
       lit_lease_req.content_type(),
       Some("application/x-www-form-urlencoded")
     );
-    assert_eq!(lit_lease_req.auth_token(), Some("lease-secret"));
+    assert_eq!(
+      lit_lease_req.auth_token().map(AuthToken::as_str),
+      Some("lease-secret")
+    );
     assert_eq!(
       core::str::from_utf8(lit_lease_req.body_bytes()).unwrap(),
       "tx_info=%7B%22Nonce%22%3A1%7D&lease_amount=100000000&duration_days=30"
@@ -3791,7 +3938,10 @@ mod serde_proto_tests {
     let ack_one_req = ack_one.encode_request().unwrap();
     assert_eq!(ack_one_req.method(), HttpMethod::Post);
     assert_eq!(ack_one_req.path_and_query(), "/api/v1/notification/ack");
-    assert_eq!(ack_one_req.auth_token(), Some("ack-secret"));
+    assert_eq!(
+      ack_one_req.auth_token().map(AuthToken::as_str),
+      Some("ack-secret")
+    );
     assert_eq!(
       core::str::from_utf8(ack_one_req.body_bytes()).unwrap(),
       "notif_id=n-1&account_index=42"
@@ -3841,7 +3991,10 @@ mod serde_proto_tests {
       nh_req.path_and_query(),
       "/api/v1/notification/history?account_index=42&kind=liquidation%2Cprice_alert&cursor=nc1&limit=50"
     );
-    assert_eq!(nh_req.auth_token(), Some("nh-secret"));
+    assert_eq!(
+      nh_req.auth_token().map(AuthToken::as_str),
+      Some("nh-secret")
+    );
     let nh_resp = nh
       .decode_response(
         200,
@@ -3872,7 +4025,10 @@ mod serde_proto_tests {
     );
     assert_eq!(lb_req.auth_token(), None);
     let lb_auth_req = lb.authenticated("lb-tok").encode_request().unwrap();
-    assert_eq!(lb_auth_req.auth_token(), Some("lb-tok"));
+    assert_eq!(
+      lb_auth_req.auth_token().map(AuthToken::as_str),
+      Some("lb-tok")
+    );
     let lb_resp = GetLeaderboard::new(PointsLeaderboardType::All)
       .decode_response(
         200,
@@ -3894,7 +4050,10 @@ mod serde_proto_tests {
       lpt_req.path_and_query(),
       "/api/v1/livePoints/total?account_index=42"
     );
-    assert_eq!(lpt_req.auth_token(), Some("lpt-secret"));
+    assert_eq!(
+      lpt_req.auth_token().map(AuthToken::as_str),
+      Some("lpt-secret")
+    );
     let lpt_resp = lpt
       .decode_response(200, br#"{"code":200,"total_live_points":42.5}"#)
       .unwrap();
@@ -3910,7 +4069,10 @@ mod serde_proto_tests {
     let crc_req = crc.encode_request().unwrap();
     assert_eq!(crc_req.method(), HttpMethod::Post);
     assert_eq!(crc_req.path_and_query(), "/api/v1/referral/create");
-    assert_eq!(crc_req.auth_token(), Some("crc-secret"));
+    assert_eq!(
+      crc_req.auth_token().map(AuthToken::as_str),
+      Some("crc-secret")
+    );
     assert_eq!(
       core::str::from_utf8(crc_req.body_bytes()).unwrap(),
       "account_index=42"
@@ -3935,7 +4097,10 @@ mod serde_proto_tests {
       grc_req.path_and_query(),
       "/api/v1/referral/get?account_index=42"
     );
-    assert_eq!(grc_req.auth_token(), Some("grc-secret"));
+    assert_eq!(
+      grc_req.auth_token().map(AuthToken::as_str),
+      Some("grc-secret")
+    );
     assert_eq!(
       grc
         .decode_response(200, br#"{"code":200,"referral_code":"LIGHTER42"}"#)
@@ -3964,7 +4129,10 @@ mod serde_proto_tests {
     let urk_req = urk.encode_request().unwrap();
     assert_eq!(urk_req.method(), HttpMethod::Post);
     assert_eq!(urk_req.path_and_query(), "/api/v1/referral/kickback/update");
-    assert_eq!(urk_req.auth_token(), Some("urk-secret"));
+    assert_eq!(
+      urk_req.auth_token().map(AuthToken::as_str),
+      Some("urk-secret")
+    );
     assert_eq!(
       core::str::from_utf8(urk_req.body_bytes()).unwrap(),
       "account_index=42&kickback_percentage=12.5"
@@ -3988,7 +4156,10 @@ mod serde_proto_tests {
       grp_req.path_and_query(),
       "/api/v1/referral/points?account_index=42"
     );
-    assert_eq!(grp_req.auth_token(), Some("grp-secret"));
+    assert_eq!(
+      grp_req.auth_token().map(AuthToken::as_str),
+      Some("grp-secret")
+    );
     let grp_resp = grp
       .decode_response(
         200,
@@ -4018,7 +4189,10 @@ mod serde_proto_tests {
       grs_req.path_and_query(),
       "/api/v1/referral/stats?l1_address=0x0000000000000000000000000000000000000001&is_eligible=true"
     );
-    assert_eq!(grs_req.auth_token(), Some("grs-secret"));
+    assert_eq!(
+      grs_req.auth_token().map(AuthToken::as_str),
+      Some("grs-secret")
+    );
     assert!(
       grs
         .decode_response(200, br#"{"code":200,"stats":[]}"#)
@@ -4042,7 +4216,10 @@ mod serde_proto_tests {
     let urc_req = urc.encode_request().unwrap();
     assert_eq!(urc_req.method(), HttpMethod::Post);
     assert_eq!(urc_req.path_and_query(), "/api/v1/referral/update");
-    assert_eq!(urc_req.auth_token(), Some("urc-secret"));
+    assert_eq!(
+      urc_req.auth_token().map(AuthToken::as_str),
+      Some("urc-secret")
+    );
     assert_eq!(
       core::str::from_utf8(urc_req.body_bytes()).unwrap(),
       "account_index=42&new_referral_code=NEWCODE"
@@ -4082,7 +4259,10 @@ mod serde_proto_tests {
     let use_req = use_rc.encode_request().unwrap();
     assert_eq!(use_req.method(), HttpMethod::Post);
     assert_eq!(use_req.path_and_query(), "/api/v1/referral/use");
-    assert_eq!(use_req.auth_token(), Some("use-secret"));
+    assert_eq!(
+      use_req.auth_token().map(AuthToken::as_str),
+      Some("use-secret")
+    );
     assert_eq!(
       core::str::from_utf8(use_req.body_bytes()).unwrap(),
       "l1_address=0x0000000000000000000000000000000000000001&referral_code=LIGHTER42&discord=alice%230001&telegram=%40alice&x=alice_x&signature=0xsigsecret&source=web"
@@ -4125,7 +4305,10 @@ mod serde_proto_tests {
       gur_req.path_and_query(),
       "/api/v1/referral/userReferrals?l1_address=0x0000000000000000000000000000000000000001&cursor=rc1&stats_start_timestamp=1797552000000&stats_end_timestamp=1798156800000&limit=50&is_eligible=false"
     );
-    assert_eq!(gur_req.auth_token(), Some("gur-secret"));
+    assert_eq!(
+      gur_req.auth_token().map(AuthToken::as_str),
+      Some("gur-secret")
+    );
     let gur_resp = gur
       .decode_response(
         200,
@@ -4197,7 +4380,10 @@ mod serde_proto_tests {
       .authenticated("ev-hdr-secret")
       .encode_request()
       .unwrap();
-    assert_eq!(ce_hdr.auth_token(), Some("ev-hdr-secret"));
+    assert_eq!(
+      ce_hdr.auth_token().map(AuthToken::as_str),
+      Some("ev-hdr-secret")
+    );
     assert_eq!(
       core::str::from_utf8(ce_hdr.body_bytes()).unwrap(),
       "account_index=13&title=BTC%20Up&start_at=100&end_at=200"
@@ -4275,7 +4461,10 @@ mod serde_proto_tests {
     let ue_req = ue_auth.encode_request().unwrap();
     assert_eq!(ue_req.method(), HttpMethod::Post);
     assert_eq!(ue_req.path_and_query(), "/api/v1/event/update");
-    assert_eq!(ue_req.auth_token(), Some("ue-hdr-secret"));
+    assert_eq!(
+      ue_req.auth_token().map(AuthToken::as_str),
+      Some("ue-hdr-secret")
+    );
     assert_eq!(
       core::str::from_utf8(ue_req.body_bytes()).unwrap(),
       "event_id=7&account_index=13&title=Updated&tag=esports-lol&event_kind=recurrent&recurrence_period_seconds=300&start_at=1000&end_at=2000&metadata=%7B%22ActiveDelay%22%3A%22live%22%7D"
@@ -4364,7 +4553,10 @@ mod serde_proto_tests {
       .with_market_ids(std::vec![m, MarketId::new(4117)])
       .authenticated("ev-read-tok");
     let ev_by_mkts_req = ev_by_mkts.encode_request().unwrap();
-    assert_eq!(ev_by_mkts_req.auth_token(), Some("ev-read-tok"));
+    assert_eq!(
+      ev_by_mkts_req.auth_token().map(AuthToken::as_str),
+      Some("ev-read-tok")
+    );
     assert_eq!(
       ev_by_mkts_req.path_and_query(),
       "/api/v1/events?market_ids=4116%2C4117"
@@ -4421,7 +4613,10 @@ mod serde_proto_tests {
       .with_limit(20);
     assert!(!std::format!("{bo_pnl:?}").contains("bopnl-secret"));
     let bo_pnl_req = bo_pnl.encode_request().unwrap();
-    assert_eq!(bo_pnl_req.auth_token(), Some("bopnl-secret"));
+    assert_eq!(
+      bo_pnl_req.auth_token().map(AuthToken::as_str),
+      Some("bopnl-secret")
+    );
     assert_eq!(
       bo_pnl_req.path_and_query(),
       "/api/v1/portfolio/boPnl?account_index=13&event_id=7&cursor=6&limit=20"
@@ -4523,7 +4718,10 @@ mod serde_proto_tests {
     let crfq_base_req = crfq_base.encode_request().unwrap();
     assert_eq!(crfq_base_req.method(), HttpMethod::Post);
     assert_eq!(crfq_base_req.path_and_query(), "/api/v1/rfq/create");
-    assert_eq!(crfq_base_req.auth_token(), Some("crfq-secret"));
+    assert_eq!(
+      crfq_base_req.auth_token().map(AuthToken::as_str),
+      Some("crfq-secret")
+    );
     assert_eq!(crfq_base_req.weight(), 800);
     assert_eq!(
       core::str::from_utf8(crfq_base_req.body_bytes()).unwrap(),
@@ -4559,7 +4757,10 @@ mod serde_proto_tests {
     let grfq = GetRfq::new(5001, "grfq-secret");
     assert!(!std::format!("{grfq:?}").contains("grfq-secret"));
     let grfq_req = grfq.encode_request().unwrap();
-    assert_eq!(grfq_req.auth_token(), Some("grfq-secret"));
+    assert_eq!(
+      grfq_req.auth_token().map(AuthToken::as_str),
+      Some("grfq-secret")
+    );
     assert_eq!(grfq_req.path_and_query(), "/api/v1/rfq/get?rfq_id=5001");
     assert_eq!(
       grfq
@@ -4590,7 +4791,10 @@ mod serde_proto_tests {
       .with_cursor("c-rfq")
       .with_limit(20);
     let lrfq_req = lrfq.encode_request().unwrap();
-    assert_eq!(lrfq_req.auth_token(), Some("lrfq-secret"));
+    assert_eq!(
+      lrfq_req.auth_token().map(AuthToken::as_str),
+      Some("lrfq-secret")
+    );
     assert_eq!(
       lrfq_req.path_and_query(),
       "/api/v1/rfq/list?account_index=13&status=opened&cursor=c-rfq&limit=20"
@@ -4618,7 +4822,10 @@ mod serde_proto_tests {
     let rrfq_req = rrfq.encode_request().unwrap();
     assert_eq!(rrfq_req.method(), HttpMethod::Post);
     assert_eq!(rrfq_req.path_and_query(), "/api/v1/rfq/respond");
-    assert_eq!(rrfq_req.auth_token(), Some("rrfq-secret"));
+    assert_eq!(
+      rrfq_req.auth_token().map(AuthToken::as_str),
+      Some("rrfq-secret")
+    );
     assert_eq!(
       core::str::from_utf8(rrfq_req.body_bytes()).unwrap(),
       "rfq_id=5001&status=liquidity_provided"
@@ -4650,7 +4857,10 @@ mod serde_proto_tests {
     let urfq_req = urfq.encode_request().unwrap();
     assert_eq!(urfq_req.method(), HttpMethod::Post);
     assert_eq!(urfq_req.path_and_query(), "/api/v1/rfq/update");
-    assert_eq!(urfq_req.auth_token(), Some("urfq-secret"));
+    assert_eq!(
+      urfq_req.auth_token().map(AuthToken::as_str),
+      Some("urfq-secret")
+    );
     assert_eq!(
       core::str::from_utf8(urfq_req.body_bytes()).unwrap(),
       "rfq_id=5001&status=order_created"
@@ -4693,7 +4903,10 @@ mod serde_proto_tests {
       .with_include_positions(true)
       .authenticated("guild-read-tok");
     let g_pos_req = g_pos.encode_request().unwrap();
-    assert_eq!(g_pos_req.auth_token(), Some("guild-read-tok"));
+    assert_eq!(
+      g_pos_req.auth_token().map(AuthToken::as_str),
+      Some("guild-read-tok")
+    );
     assert_eq!(
       g_pos_req.path_and_query(),
       "/api/v1/guild?guild_id=34&include_positions=true"
@@ -4840,7 +5053,10 @@ mod serde_proto_tests {
     let gm = GetGuildMembership::new(acc, "gm-secret");
     assert!(!std::format!("{gm:?}").contains("gm-secret"));
     let gm_req = gm.encode_request().unwrap();
-    assert_eq!(gm_req.auth_token(), Some("gm-secret"));
+    assert_eq!(
+      gm_req.auth_token().map(AuthToken::as_str),
+      Some("gm-secret")
+    );
     assert_eq!(
       gm_req.path_and_query(),
       "/api/v1/guild/membership?account_index=42"
@@ -4862,7 +5078,10 @@ mod serde_proto_tests {
     let gmd = GetMyGuildDuel::new(acc, 42, "gmd-secret");
     assert!(!std::format!("{gmd:?}").contains("gmd-secret"));
     let gmd_req = gmd.encode_request().unwrap();
-    assert_eq!(gmd_req.auth_token(), Some("gmd-secret"));
+    assert_eq!(
+      gmd_req.auth_token().map(AuthToken::as_str),
+      Some("gmd-secret")
+    );
     assert_eq!(
       gmd_req.path_and_query(),
       "/api/v1/guild/myDuel?account_index=42&duel_id=42"
@@ -4893,7 +5112,10 @@ mod serde_proto_tests {
       .with_cursor("c2");
     assert!(!std::format!("{gmds:?}").contains("gmds-secret"));
     let gmds_req = gmds.encode_request().unwrap();
-    assert_eq!(gmds_req.auth_token(), Some("gmds-secret"));
+    assert_eq!(
+      gmds_req.auth_token().map(AuthToken::as_str),
+      Some("gmds-secret")
+    );
     assert_eq!(
       gmds_req.path_and_query(),
       "/api/v1/guild/myDuels?account_index=42&status=active&limit=25&cursor=c2"
@@ -4937,7 +5159,10 @@ mod serde_proto_tests {
       agd_req.content_type(),
       Some("application/x-www-form-urlencoded")
     );
-    assert_eq!(agd_req.auth_token(), Some("agd-secret"));
+    assert_eq!(
+      agd_req.auth_token().map(AuthToken::as_str),
+      Some("agd-secret")
+    );
     assert_eq!(
       core::str::from_utf8(agd_req.body_bytes()).unwrap(),
       "account_index=42&duel_id=1&offer_id=2&l1_addresses=0x0101010101010101010101010101010101010101%2C0x0202020202020202020202020202020202020202"
@@ -5054,7 +5279,10 @@ mod serde_proto_tests {
     let cgd_req = cgd.encode_request().unwrap();
     assert_eq!(cgd_req.method(), HttpMethod::Post);
     assert_eq!(cgd_req.path_and_query(), "/api/v1/guild/duel/challenge");
-    assert_eq!(cgd_req.auth_token(), Some("cgd-secret"));
+    assert_eq!(
+      cgd_req.auth_token().map(AuthToken::as_str),
+      Some("cgd-secret")
+    );
     assert_eq!(
       core::str::from_utf8(cgd_req.body_bytes()).unwrap(),
       "account_index=42&target_guild_id=8&metric=pnl_sqrt_capital&stake_amount=2000000000&start_time=1798279200000&duration_secs=259200&min_members=3&message=72h%20battle&l1_addresses=0x0101010101010101010101010101010101010101"
@@ -5081,7 +5309,10 @@ mod serde_proto_tests {
     let dgd_req = dgd.encode_request().unwrap();
     assert_eq!(dgd_req.method(), HttpMethod::Post);
     assert_eq!(dgd_req.path_and_query(), "/api/v1/guild/duel/decline");
-    assert_eq!(dgd_req.auth_token(), Some("dgd-secret"));
+    assert_eq!(
+      dgd_req.auth_token().map(AuthToken::as_str),
+      Some("dgd-secret")
+    );
     assert_eq!(
       core::str::from_utf8(dgd_req.body_bytes()).unwrap(),
       "account_index=42&duel_id=1&offer_id=2"
@@ -5108,7 +5339,10 @@ mod serde_proto_tests {
     let sgd_req = sgd.encode_request().unwrap();
     assert_eq!(sgd_req.method(), HttpMethod::Post);
     assert_eq!(sgd_req.path_and_query(), "/api/v1/guild/duel/stake");
-    assert_eq!(sgd_req.auth_token(), Some("sgd-secret"));
+    assert_eq!(
+      sgd_req.auth_token().map(AuthToken::as_str),
+      Some("sgd-secret")
+    );
     assert_eq!(
       core::str::from_utf8(sgd_req.body_bytes()).unwrap(),
       "account_index=42&duel_id=1&tx_hash=0xdeadbeef"
@@ -5136,7 +5370,10 @@ mod serde_proto_tests {
     let rjg_req = rjg.encode_request().unwrap();
     assert_eq!(rjg_req.method(), HttpMethod::Post);
     assert_eq!(rjg_req.path_and_query(), "/api/v1/guild/join/request");
-    assert_eq!(rjg_req.auth_token(), Some("rjg-secret"));
+    assert_eq!(
+      rjg_req.auth_token().map(AuthToken::as_str),
+      Some("rjg-secret")
+    );
     assert_eq!(
       core::str::from_utf8(rjg_req.body_bytes()).unwrap(),
       "account_index=42&guild_id=7&source=referral_prompt"
@@ -5159,7 +5396,10 @@ mod serde_proto_tests {
     let lg_req = lg.encode_request().unwrap();
     assert_eq!(lg_req.method(), HttpMethod::Post);
     assert_eq!(lg_req.path_and_query(), "/api/v1/guild/leave");
-    assert_eq!(lg_req.auth_token(), Some("lg-secret"));
+    assert_eq!(
+      lg_req.auth_token().map(AuthToken::as_str),
+      Some("lg-secret")
+    );
     assert_eq!(
       core::str::from_utf8(lg_req.body_bytes()).unwrap(),
       "account_index=42"
@@ -5174,6 +5414,908 @@ mod serde_proto_tests {
       lg.decode_response(400, br#"{"code":20001,"message":"not in guild"}"#)
         .unwrap_err()
         .is_api()
+    );
+  }
+
+  #[test]
+  fn all_authenticated_operations_and_ws_requests_redact_token_in_debug() {
+    const SECRET: &str = "do-not-print-me";
+
+    fn check_op<Op: HttpOperation + core::fmt::Debug>(
+      name: &str,
+      op: Op,
+      secret: &str,
+      count: &mut usize,
+    ) {
+      *count += 1;
+      let op_dbg = std::format!("{op:?}");
+      assert!(
+        !op_dbg.contains(secret),
+        "{name} Debug leaked auth token: {op_dbg}"
+      );
+      let encoded = op
+        .encode_request()
+        .unwrap_or_else(|err| panic!("{name} encode_request failed: {err:?}"));
+      let encoded_dbg = std::format!("{encoded:?}");
+      assert!(
+        !encoded_dbg.contains(secret),
+        "{name} EncodedRequest Debug leaked auth token: {encoded_dbg}"
+      );
+    }
+
+    let acc = AccountIndex::new(42);
+    let addr = Address::ZERO;
+    let m = MarketId::new(0);
+    let m_bo = MarketId::new(4116);
+    let key = ApiKeyIndex::new(4);
+    let mut checked = 0usize;
+
+    check_op(
+      "GetTrades",
+      GetTrades::new(TradeSortBy::Timestamp, 10).with_auth_token(SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetApiTokens",
+      GetApiTokens::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "CreateApiToken",
+      CreateApiToken::new(acc, "bot", 1_800_000_000, false, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "RevokeApiToken",
+      RevokeApiToken::new(acc, 1, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetAccountLimits",
+      GetAccountLimits::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetAccountPnL",
+      GetAccountPnL::new(acc, CandleResolution::OneDay, 1, 2, 10, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetPositionFunding",
+      GetPositionFunding::new(acc, 10, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetLiquidations",
+      GetLiquidations::new(acc, 10, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetAccountActiveOrders",
+      GetAccountActiveOrders::new(acc, m, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetAccountInactiveOrders",
+      GetAccountInactiveOrders::new(acc, 10, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetAccountOrders",
+      GetAccountOrders::new(acc, 10, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "BuyVolumeQuota",
+      BuyVolumeQuota::purchase(100, "{}").with_auth(SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "ChangeAccountTier",
+      ChangeAccountTier::new(acc, "plus", SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetL1Metadata",
+      GetL1Metadata::new(addr, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetMakerOnlyApiKeys",
+      GetMakerOnlyApiKeys::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "SetMakerOnlyApiKeys",
+      SetMakerOnlyApiKeys::new(acc, "[]", SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetAccountOrderFills",
+      GetAccountOrderFills::new(acc, m, 100, 200, 10, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetExport",
+      GetExport::new(ExportRecordType::Trade, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetHistoricalTradesExport",
+      GetHistoricalTradesExport::new(addr, "2026-01-15", SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "SetAccountMetadata",
+      SetAccountMetadata::new(acc, acc, key, "{}", SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetAccountTxs",
+      GetAccountTxs::new(acc, 10, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetDepositHistory",
+      GetDepositHistory::new(acc, addr, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetWithdrawHistory",
+      GetWithdrawHistory::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetTransferHistory",
+      GetTransferHistory::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetFastWithdrawalInfo",
+      GetFastWithdrawalInfo::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "FastWithdraw",
+      FastWithdraw::new("{}", addr, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetLeases",
+      GetLeases::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "LitLease",
+      LitLease::new("{}", 100_000_000, 30, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "AckNotification",
+      AckNotification::all(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetNotificationHistory",
+      GetNotificationHistory::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetLivePointsTotal",
+      GetLivePointsTotal::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "CreateReferralCode",
+      CreateReferralCode::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetReferralCode",
+      GetReferralCode::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "UpdateReferralKickback",
+      UpdateReferralKickback::new(acc, Decimal::from(10u8), SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetReferralPoints",
+      GetReferralPoints::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetReferralStats",
+      GetReferralStats::new(addr, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "UpdateReferralCode",
+      UpdateReferralCode::new(acc, "CODE", SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "UseReferralCode",
+      UseReferralCode::new(addr, "CODE", SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetUserReferrals",
+      GetUserReferrals::new(addr, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "CreateEvent",
+      CreateEvent::new(acc, "Title", 1_000, 2_000).with_auth(SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "RegisterEventOrderBook",
+      RegisterEventOrderBook::new(acc, 7, m_bo).with_auth(SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "UpdateEvent",
+      UpdateEvent::new(7, acc, "Title", 1_000, 2_000).with_auth(SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op("GetBoPnL", GetBoPnL::new(acc, SECRET), SECRET, &mut checked);
+    check_op(
+      "CreateRfq",
+      CreateRfq::by_base_amount(m, Decimal::ONE, RfqDirection::Buy, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op("GetRfq", GetRfq::new(1, SECRET), SECRET, &mut checked);
+    check_op("ListRfqs", ListRfqs::new(SECRET), SECRET, &mut checked);
+    check_op(
+      "RespondToRfq",
+      RespondToRfq::new(1, RfqResponseStatus::Acknowledged, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "UpdateRfq",
+      UpdateRfq::new(1, RfqUpdateStatus::Closed, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetGuildMembership",
+      GetGuildMembership::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetMyGuildDuel",
+      GetMyGuildDuel::new(acc, 1, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "GetMyGuildDuels",
+      GetMyGuildDuels::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "AcceptGuildDuel",
+      AcceptGuildDuel::new(acc, 1, 1, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "ChallengeGuildDuel",
+      ChallengeGuildDuel::new(
+        acc,
+        GuildDuelMetric::PnlSqrtCapital,
+        1_000_000_000,
+        1_798_279_200_000,
+        172_800,
+        3,
+        SECRET,
+      ),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "DeclineGuildDuel",
+      DeclineGuildDuel::new(acc, 1, 1, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "StakeGuildDuel",
+      StakeGuildDuel::new(acc, 1, "0xdeadbeef", SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "RequestJoinGuild",
+      RequestJoinGuild::new(acc, 7, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "LeaveGuild",
+      LeaveGuild::new(acc, SECRET),
+      SECRET,
+      &mut checked,
+    );
+    check_op(
+      "Authenticated",
+      GetStatus.authenticated(SECRET),
+      SECRET,
+      &mut checked,
+    );
+    assert_eq!(checked, 58);
+
+    // WebSocket request and session types redact tokens in `Debug`.
+    let ws_sub =
+      SubscribeRequest::from_subscription(&Subscription::AccountAll(acc)).with_auth(SECRET);
+    assert!(!std::format!("{ws_sub:?}").contains(SECRET));
+    assert!(!std::format!("{:?}", WsRequest::Subscribe(ws_sub)).contains(SECRET));
+    let ws_auth = AuthRequest::new(SECRET);
+    assert!(!std::format!("{ws_auth:?}").contains(SECRET));
+    assert!(!std::format!("{:?}", WsRequest::Auth(ws_auth)).contains(SECRET));
+
+    let mut session = WsSession::with_defaults();
+    session.set_connection_auth(SECRET).unwrap();
+    session
+      .subscribe(
+        Subscription::AccountAll(acc),
+        Some(std::string::String::from(SECRET)),
+      )
+      .unwrap();
+    assert!(!std::format!("{session:?}").contains(SECRET));
+
+    // Centralized validation rejects empty (`MissingAuth`) and blank/control chars (`InvalidInput`).
+    let invalid_err = AuthToken::try_new("bad token").unwrap_err();
+    assert_eq!(
+      EncodedRequest::get(EndpointKind::Rest, "/api/v1/accountLimits", 300).with_auth_token(""),
+      Err(EncodeError::MissingAuth)
+    );
+    assert_eq!(
+      EncodedRequest::get(EndpointKind::Rest, "/api/v1/accountLimits", 300)
+        .with_auth_token("bad token"),
+      Err(invalid_err.clone())
+    );
+    assert_eq!(
+      EncodedRequest::get(EndpointKind::Rest, "/api/v1/accountLimits", 300)
+        .with_auth_token("bad\ntoken"),
+      Err(invalid_err.clone())
+    );
+    assert_eq!(
+      GetAccountLimits::new(acc, "bad token").encode_request(),
+      Err(invalid_err.clone())
+    );
+    assert_eq!(
+      GetAccountLimits::new(acc, "bad\rtoken").encode_request(),
+      Err(invalid_err.clone())
+    );
+    assert_eq!(
+      GetTrades::new(TradeSortBy::Timestamp, 10)
+        .with_auth_token("")
+        .encode_request(),
+      Err(EncodeError::MissingAuth)
+    );
+    assert_eq!(
+      GetTrades::new(TradeSortBy::Timestamp, 10)
+        .with_auth_token("bad\ntoken")
+        .encode_request(),
+      Err(invalid_err.clone())
+    );
+    assert_eq!(
+      GetStatus.authenticated("bad token").encode_request(),
+      Err(invalid_err.clone())
+    );
+    assert_eq!(
+      BuyVolumeQuota::purchase(100, "{}")
+        .with_auth("bad token")
+        .encode_request(),
+      Err(invalid_err.clone())
+    );
+    assert_eq!(
+      CreateEvent::new(acc, "Title", 1_000, 2_000)
+        .with_auth("bad\ntoken")
+        .encode_request(),
+      Err(invalid_err.clone())
+    );
+    assert_eq!(
+      RegisterEventOrderBook::new(acc, 7, m_bo)
+        .with_auth("bad token")
+        .encode_request(),
+      Err(invalid_err.clone())
+    );
+    assert_eq!(
+      UpdateEvent::new(7, acc, "Title", 1_000, 2_000)
+        .with_auth("bad\ttoken")
+        .encode_request(),
+      Err(invalid_err.clone())
+    );
+    assert_eq!(
+      GetGuildMembership::new(acc, "bad token").encode_request(),
+      Err(invalid_err.clone())
+    );
+    assert_eq!(
+      LeaveGuild::new(acc, "bad\ntoken").encode_request(),
+      Err(invalid_err)
+    );
+  }
+}
+
+#[cfg(all(feature = "std", not(miri)))]
+mod source_redaction_guard {
+  use std::{
+    fs,
+    path::{Path, PathBuf},
+    string::String,
+    vec::Vec,
+  };
+
+  #[derive(Debug, Clone, PartialEq, Eq)]
+  enum Tok {
+    Ident(String),
+    Punct(char),
+  }
+
+  fn try_skip_raw_string(bytes: &[u8], start: usize) -> Option<usize> {
+    let prefix_end = if bytes[start] == b'r' {
+      start + 1
+    } else if matches!(bytes[start], b'b' | b'c') && bytes.get(start + 1) == Some(&b'r') {
+      start + 2
+    } else {
+      return None;
+    };
+    let mut hashes = 0usize;
+    while bytes.get(prefix_end + hashes) == Some(&b'#') {
+      hashes += 1;
+    }
+    if bytes.get(prefix_end + hashes) != Some(&b'"') {
+      return None;
+    }
+    let mut i = prefix_end + hashes + 1;
+    while i < bytes.len() {
+      if bytes[i] == b'"' {
+        let mut matched = 0usize;
+        while matched < hashes && bytes.get(i + 1 + matched) == Some(&b'#') {
+          matched += 1;
+        }
+        if matched == hashes {
+          return Some(i + 1 + hashes);
+        }
+      }
+      i += 1;
+    }
+    Some(bytes.len())
+  }
+
+  fn skip_quoted(bytes: &[u8], start: usize, quote: u8) -> usize {
+    let mut i = start + 1;
+    while i < bytes.len() {
+      if bytes[i] == b'\\' {
+        i += 2;
+        continue;
+      }
+      if bytes[i] == quote {
+        return i + 1;
+      }
+      i += 1;
+    }
+    bytes.len()
+  }
+
+  fn tokenize(src: &str) -> Vec<Tok> {
+    let bytes = src.as_bytes();
+    let mut tokens = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+      let b = bytes[i];
+      if b.is_ascii_whitespace() {
+        i += 1;
+        continue;
+      }
+      if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+        i += 2;
+        while i < bytes.len() && bytes[i] != b'\n' {
+          i += 1;
+        }
+        continue;
+      }
+      if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+        let mut depth = 1usize;
+        i += 2;
+        while i < bytes.len() && depth > 0 {
+          if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            depth += 1;
+            i += 2;
+          } else if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
+            depth -= 1;
+            i += 2;
+          } else {
+            i += 1;
+          }
+        }
+        continue;
+      }
+      if let Some(next) = try_skip_raw_string(bytes, i) {
+        i = next;
+        continue;
+      }
+      if b == b'"' {
+        i = skip_quoted(bytes, i, b'"');
+        continue;
+      }
+      if matches!(b, b'b' | b'c') && bytes.get(i + 1) == Some(&b'"') {
+        i = skip_quoted(bytes, i + 1, b'"');
+        continue;
+      }
+      if b == b'b' && bytes.get(i + 1) == Some(&b'\'') {
+        i = skip_quoted(bytes, i + 1, b'\'');
+        continue;
+      }
+      if b == b'\'' {
+        if bytes.get(i + 1) == Some(&b'\\') {
+          i = skip_quoted(bytes, i, b'\'');
+          continue;
+        }
+        if let Some(ch) = src[i + 1..].chars().next()
+          && bytes.get(i + 1 + ch.len_utf8()) == Some(&b'\'')
+        {
+          i = i + 1 + ch.len_utf8() + 1;
+          continue;
+        }
+        tokens.push(Tok::Punct('\''));
+        i += 1;
+        continue;
+      }
+      if b == b'r'
+        && bytes.get(i + 1) == Some(&b'#')
+        && bytes
+          .get(i + 2)
+          .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')
+      {
+        i += 2;
+      }
+      if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' {
+        let start = i;
+        i += 1;
+        while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+          i += 1;
+        }
+        tokens.push(Tok::Ident(String::from(&src[start..i])));
+        continue;
+      }
+      if let Some(ch) = src[i..].chars().next() {
+        tokens.push(Tok::Punct(ch));
+        i += ch.len_utf8();
+      } else {
+        break;
+      }
+    }
+    tokens
+  }
+
+  fn find_matching(tokens: &[Tok], open_idx: usize, open: char, close: char) -> usize {
+    let mut depth = 0usize;
+    let mut i = open_idx;
+    while i < tokens.len() {
+      if tokens[i] == Tok::Punct(open) {
+        depth += 1;
+      } else if tokens[i] == Tok::Punct(close) {
+        depth -= 1;
+        if depth == 0 {
+          return i;
+        }
+      }
+      i += 1;
+    }
+    tokens.len().saturating_sub(1)
+  }
+
+  fn attr_derives_debug(attr: &[Tok]) -> bool {
+    let mut i = 0usize;
+    while i < attr.len() {
+      if matches!(&attr[i], Tok::Ident(id) if id == "derive")
+        && attr.get(i + 1) == Some(&Tok::Punct('('))
+      {
+        let end = find_matching(attr, i + 1, '(', ')');
+        if end > i + 1
+          && attr[i + 2..end]
+            .iter()
+            .any(|tok| matches!(tok, Tok::Ident(id) if id == "Debug"))
+        {
+          return true;
+        }
+        i = end + 1;
+      } else {
+        i += 1;
+      }
+    }
+    false
+  }
+
+  fn skip_visibility(tokens: &[Tok], mut i: usize) -> usize {
+    if matches!(tokens.get(i), Some(Tok::Ident(id)) if id == "pub") {
+      i += 1;
+      if tokens.get(i) == Some(&Tok::Punct('(')) {
+        i = find_matching(tokens, i, '(', ')') + 1;
+      }
+    }
+    i
+  }
+
+  fn is_plain_string_type(ty: &[Tok]) -> bool {
+    let mut i = 0usize;
+    while i < ty.len() {
+      if ty[i] == Tok::Punct('\'') {
+        i += 2;
+        continue;
+      }
+      if matches!(&ty[i], Tok::Ident(name) if matches!(name.as_str(), "String" | "Utf8Bytes" | "str"))
+      {
+        return true;
+      }
+      i += 1;
+    }
+    false
+  }
+
+  fn format_type(ty: &[Tok]) -> String {
+    let mut out = String::new();
+    for tok in ty {
+      match tok {
+        Tok::Ident(id) => out.push_str(id),
+        Tok::Punct(ch) => out.push(*ch),
+      }
+    }
+    out
+  }
+
+  fn check_struct_fields(struct_name: &str, body: &[Tok], violations: &mut Vec<String>) {
+    let mut i = 0usize;
+    while i < body.len() {
+      while body.get(i) == Some(&Tok::Punct('#')) && body.get(i + 1) == Some(&Tok::Punct('[')) {
+        i = find_matching(body, i + 1, '[', ']') + 1;
+      }
+      i = skip_visibility(body, i);
+      let Some(Tok::Ident(field_name)) = body.get(i) else {
+        break;
+      };
+      if body.get(i + 1) != Some(&Tok::Punct(':')) {
+        break;
+      }
+      let ty_start = i + 2;
+      let mut j = ty_start;
+      let mut paren = 0usize;
+      let mut bracket = 0usize;
+      let mut brace = 0usize;
+      let mut angle = 0usize;
+      while j < body.len() {
+        match body[j] {
+          Tok::Punct('(') => paren += 1,
+          Tok::Punct(')') => paren = paren.saturating_sub(1),
+          Tok::Punct('[') => bracket += 1,
+          Tok::Punct(']') => bracket = bracket.saturating_sub(1),
+          Tok::Punct('{') => brace += 1,
+          Tok::Punct('}') => brace = brace.saturating_sub(1),
+          Tok::Punct('<') => angle += 1,
+          Tok::Punct('>') if j == 0 || body[j - 1] != Tok::Punct('-') => {
+            angle = angle.saturating_sub(1);
+          }
+          Tok::Punct(',') if paren == 0 && bracket == 0 && brace == 0 && angle == 0 => break,
+          _ => {}
+        }
+        j += 1;
+      }
+      let ty = &body[ty_start..j];
+      if matches!(field_name.as_str(), "auth_token" | "api_token" | "auth")
+        && is_plain_string_type(ty)
+      {
+        violations.push(std::format!(
+          "struct {struct_name} derives Debug with plain-string field `{field_name}: {}`",
+          format_type(ty)
+        ));
+      }
+      i = j + 1;
+    }
+  }
+
+  fn scan_source(src: &str) -> (usize, Vec<String>) {
+    let tokens = tokenize(src);
+    let mut violations = Vec::new();
+    let mut structs_checked = 0usize;
+    let mut pending_derive_debug = false;
+    let mut i = 0usize;
+    while i < tokens.len() {
+      if tokens[i] == Tok::Punct('#') && tokens.get(i + 1) == Some(&Tok::Punct('[')) {
+        let end = find_matching(&tokens, i + 1, '[', ']');
+        if end > i + 1 && attr_derives_debug(&tokens[i + 2..end]) {
+          pending_derive_debug = true;
+        }
+        i = end + 1;
+        continue;
+      }
+      let after_vis = skip_visibility(&tokens, i);
+      if after_vis != i {
+        i = after_vis;
+        continue;
+      }
+      if matches!(&tokens[i], Tok::Ident(id) if id == "struct") {
+        let derives_debug = pending_derive_debug;
+        pending_derive_debug = false;
+        let Some(Tok::Ident(struct_name)) = tokens.get(i + 1) else {
+          i += 1;
+          continue;
+        };
+        structs_checked += 1;
+        let mut j = i + 2;
+        if tokens.get(j) == Some(&Tok::Punct('<')) {
+          let mut angle = 1usize;
+          j += 1;
+          while j < tokens.len() && angle > 0 {
+            if tokens[j] == Tok::Punct('<') {
+              angle += 1;
+            } else if tokens[j] == Tok::Punct('>') && tokens[j - 1] != Tok::Punct('-') {
+              angle -= 1;
+            }
+            j += 1;
+          }
+        }
+        while j < tokens.len()
+          && !matches!(
+            tokens[j],
+            Tok::Punct('{') | Tok::Punct('(') | Tok::Punct(';')
+          )
+        {
+          j += 1;
+        }
+        if tokens.get(j) == Some(&Tok::Punct('{')) {
+          let body_end = find_matching(&tokens, j, '{', '}');
+          if body_end > j && derives_debug {
+            check_struct_fields(struct_name, &tokens[j + 1..body_end], &mut violations);
+          }
+          i = body_end + 1;
+        } else {
+          i = j + 1;
+        }
+        continue;
+      }
+      pending_derive_debug = false;
+      i += 1;
+    }
+    (structs_checked, violations)
+  }
+
+  fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let entries =
+      fs::read_dir(dir).unwrap_or_else(|err| panic!("failed to read {}: {err}", dir.display()));
+    for entry in entries {
+      let path = entry
+        .unwrap_or_else(|err| panic!("failed to read entry in {}: {err}", dir.display()))
+        .path();
+      if path.is_dir() {
+        collect_rs_files(&path, out);
+      } else if path.extension().is_some_and(|ext| ext == "rs") {
+        out.push(path);
+      }
+    }
+  }
+
+  #[test]
+  fn no_struct_deriving_debug_stores_plain_string_auth_token() {
+    // Self-check: the source scanner must catch plain-string token fields and allow safe ones.
+    for bad in [
+      "#[derive(Debug)] pub struct A { auth_token: String }",
+      "#[derive(Clone, Debug)] struct B { auth_token: Utf8Bytes }",
+      "#[derive(Debug)] pub struct C { api_token: Option<Utf8Bytes> }",
+      "#[derive(Debug)] pub struct D<'a> { auth: Option<&'a str> }",
+      "#[cfg_attr(feature = \"x\", derive(Debug))] struct E { auth: std::string::String }",
+      "#[derive(Debug)] struct F { #[view(new(into))] auth_token: Option<String> }",
+    ] {
+      let (_, hits) = scan_source(bad);
+      assert_eq!(
+        hits.len(),
+        1,
+        "expected violation for `{bad}`, got {hits:?}"
+      );
+    }
+    for good in [
+      "#[derive(Debug)] pub struct Ok1 { auth_token: AuthToken }",
+      "#[derive(Debug)] pub struct Ok2 { auth: Option<AuthToken> }",
+      "#[derive(Clone)] pub struct Ok3 { api_token: Option<Utf8Bytes>, auth: String }",
+    ] {
+      let (_, hits) = scan_source(good);
+      assert!(
+        hits.is_empty(),
+        "unexpected violation for `{good}`: {hits:?}"
+      );
+    }
+
+    let proto_manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let workspace_root = proto_manifest_dir
+      .parent()
+      .expect("lightercurl-proto lives under workspace root");
+    let roots = [
+      workspace_root.join("lightercurl-types").join("src"),
+      proto_manifest_dir.join("src"),
+    ];
+
+    let mut files = Vec::new();
+    for root in &roots {
+      assert!(
+        root.is_dir(),
+        "expected crate source directory at {}",
+        root.display()
+      );
+      collect_rs_files(root, &mut files);
+    }
+    files.sort();
+    assert!(!files.is_empty(), "no .rs source files found");
+
+    let mut total_structs = 0usize;
+    let mut violations = Vec::new();
+    for path in &files {
+      let src = fs::read_to_string(path)
+        .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
+      let (count, hits) = scan_source(&src);
+      total_structs += count;
+      for hit in hits {
+        violations.push(std::format!("{}: {hit}", path.display()));
+      }
+    }
+
+    assert!(
+      total_structs >= 100,
+      "expected to scan >= 100 structs across both crates, scanned {total_structs}"
+    );
+    assert!(
+      violations.is_empty(),
+      "found structs deriving Debug with plain-string auth/token fields:\n{}",
+      violations.join("\n")
     );
   }
 }

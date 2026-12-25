@@ -8,12 +8,13 @@ use lightercurl_types::rest::rfq::{
   RespCreateRfq, RespGetRfq, RespListRfqs, RespRespondToRfq, RespUpdateRfq, RfqMetadata,
 };
 use lightercurl_types::{
-  Decimal, Utf8Bytes,
+  Decimal,
   enums::{RfqDirection, RfqResponseStatus, RfqStatus, RfqUpdateStatus},
   ids::{AccountIndex, MarketId},
 };
 use vitrina::View;
 
+use crate::auth::AuthToken;
 #[cfg(feature = "serde")]
 use crate::{
   error::{DecodeError, EncodeError},
@@ -41,7 +42,7 @@ pub enum RfqAmount {
 ///
 /// Weighs `800` on Lighter and `300` on Lighter on Robinhood Chain. Redacts
 /// [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct CreateRfq {
   /// Target market ID (`market_index`).
@@ -51,8 +52,8 @@ pub struct CreateRfq {
   /// RFQ side (`RfqDirection::Sell` = `0` or `RfqDirection::Buy` = `1`; `Hidden` is rejected).
   direction: RfqDirection,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional JSON-encoded `RfqMetadata` string carrying pricing hints.
   #[view(
     new(init(value = None)),
@@ -71,7 +72,7 @@ impl CreateRfq {
     market_index: MarketId,
     base_amount: Decimal,
     direction: RfqDirection,
-    auth_token: impl Into<Utf8Bytes>,
+    auth_token: impl Into<AuthToken>,
   ) -> Self {
     Self::new(
       market_index,
@@ -87,7 +88,7 @@ impl CreateRfq {
     market_index: MarketId,
     quote_amount: Decimal,
     direction: RfqDirection,
-    auth_token: impl Into<Utf8Bytes>,
+    auth_token: impl Into<AuthToken>,
   ) -> Self {
     Self::new(
       market_index,
@@ -103,18 +104,6 @@ impl CreateRfq {
   pub fn with_metadata_struct(self, metadata: &RfqMetadata) -> Result<Self, EncodeError> {
     let json = serde_json::to_string(metadata)?;
     Ok(self.with_metadata(json))
-  }
-}
-
-impl core::fmt::Debug for CreateRfq {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("CreateRfq")
-      .field("market_index", &self.market_index)
-      .field("amount", &self.amount)
-      .field("direction", &self.direction)
-      .field("auth_token", &"[REDACTED]")
-      .field("metadata", &self.metadata)
-      .finish()
   }
 }
 
@@ -135,9 +124,6 @@ impl HttpOperation for CreateRfq {
   }
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.market_index.is_nil() {
       return Err(EncodeError::InvalidInput("market_index must not be nil"));
     }
@@ -177,16 +163,14 @@ impl HttpOperation for CreateRfq {
     if let Some(metadata) = self.metadata.as_deref() {
       form.push_str("metadata", metadata);
     }
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/rfq/create",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/rfq/create",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -203,23 +187,14 @@ impl HttpOperation for CreateRfq {
 /// `GET /api/v1/rfq/get` — Fetches a single RFQ by ID (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetRfq {
   /// Identifier returned when the RFQ was created.
   rfq_id: i64,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for GetRfq {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetRfq")
-      .field("rfq_id", &self.rfq_id)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -231,9 +206,6 @@ impl HttpOperation for GetRfq {
   type Output = RespGetRfq;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.rfq_id <= 0 {
       return Err(EncodeError::InvalidInput(
         "rfq_id must be greater than zero",
@@ -241,10 +213,8 @@ impl HttpOperation for GetRfq {
     }
     let mut qb = QueryBuilder::new("/api/v1/rfq/get");
     qb.push_display("rfq_id", self.rfq_id);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -257,12 +227,12 @@ impl HttpOperation for GetRfq {
 /// (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct ListRfqs {
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional requesting account index filter.
   #[view(
     new(init(value = None)),
@@ -298,18 +268,6 @@ pub struct ListRfqs {
   limit: Option<u32>,
 }
 
-impl core::fmt::Debug for ListRfqs {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("ListRfqs")
-      .field("auth_token", &"[REDACTED]")
-      .field("account_index", &self.account_index)
-      .field("status", &self.status)
-      .field("cursor", &self.cursor)
-      .field("limit", &self.limit)
-      .finish()
-  }
-}
-
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 impl HttpOperation for ListRfqs {
@@ -319,9 +277,6 @@ impl HttpOperation for ListRfqs {
   type Output = RespListRfqs;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.limit == Some(0) {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
@@ -330,10 +285,8 @@ impl HttpOperation for ListRfqs {
     qb.push_opt_str("status", self.status.as_ref().map(RfqStatus::as_str));
     qb.push_opt_str("cursor", self.cursor.as_deref());
     qb.push_opt_display("limit", self.limit);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -345,7 +298,7 @@ impl HttpOperation for ListRfqs {
 /// `POST /api/v1/rfq/respond` — Records a market maker's response to an RFQ (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct RespondToRfq {
   /// Target RFQ identifier.
@@ -353,18 +306,8 @@ pub struct RespondToRfq {
   /// Market-maker response status (`acknowledged`, `liquidity_provided`, or `not_interested`).
   status: RfqResponseStatus,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for RespondToRfq {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("RespondToRfq")
-      .field("rfq_id", &self.rfq_id)
-      .field("status", &self.status)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -376,9 +319,6 @@ impl HttpOperation for RespondToRfq {
   type Output = RespRespondToRfq;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.rfq_id <= 0 {
       return Err(EncodeError::InvalidInput(
         "rfq_id must be greater than zero",
@@ -387,16 +327,14 @@ impl HttpOperation for RespondToRfq {
     let mut form = FormBuilder::new();
     form.push_display("rfq_id", self.rfq_id);
     form.push_str("status", self.status.as_str());
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/rfq/respond",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/rfq/respond",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -414,7 +352,7 @@ impl HttpOperation for RespondToRfq {
 /// authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct UpdateRfq {
   /// Target RFQ identifier.
@@ -422,18 +360,8 @@ pub struct UpdateRfq {
   /// New RFQ lifecycle status (`order_created` or `closed`).
   status: RfqUpdateStatus,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for UpdateRfq {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("UpdateRfq")
-      .field("rfq_id", &self.rfq_id)
-      .field("status", &self.status)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -445,9 +373,6 @@ impl HttpOperation for UpdateRfq {
   type Output = RespUpdateRfq;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.rfq_id <= 0 {
       return Err(EncodeError::InvalidInput(
         "rfq_id must be greater than zero",
@@ -456,16 +381,14 @@ impl HttpOperation for UpdateRfq {
     let mut form = FormBuilder::new();
     form.push_display("rfq_id", self.rfq_id);
     form.push_str("status", self.status.as_str());
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/rfq/update",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/rfq/update",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]

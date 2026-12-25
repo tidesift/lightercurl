@@ -687,6 +687,32 @@ mod tests {
     assert_eq!(err.message(), "invalid parameter");
   }
 
+  #[cfg(any(feature = "std", feature = "alloc"))]
+  #[test]
+  fn ws_requests_redact_auth_in_debug() {
+    let secret = "do-not-print-me";
+    let sub = crate::ws::SubscribeRequest::from_subscription(&crate::ws::Subscription::AccountAll(
+      AccountIndex::new(42),
+    ))
+    .with_auth(secret);
+    let sub_dbg = std::format!("{sub:?}");
+    assert!(!sub_dbg.contains(secret));
+    assert!(sub_dbg.contains("[REDACTED]"));
+
+    let pub_sub = crate::ws::SubscribeRequest::from_subscription(&crate::ws::Subscription::Height);
+    assert!(std::format!("{pub_sub:?}").contains("auth: None"));
+
+    let auth = crate::ws::AuthRequest::new(secret);
+    let auth_dbg = std::format!("{auth:?}");
+    assert!(!auth_dbg.contains(secret));
+    assert!(auth_dbg.contains("[REDACTED]"));
+
+    let ws_sub = crate::ws::WsRequest::Subscribe(sub);
+    assert!(!std::format!("{ws_sub:?}").contains(secret));
+    let ws_auth = crate::ws::WsRequest::Auth(auth);
+    assert!(!std::format!("{ws_auth:?}").contains(secret));
+  }
+
   #[cfg(feature = "serde")]
   #[test]
   fn utf8_bytes_serde_round_trip() {

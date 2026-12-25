@@ -9,6 +9,7 @@ use lightercurl_types::rest::points::{Leaderboard, LivePointsTotal};
 use lightercurl_types::{Utf8Bytes, enums::PointsLeaderboardType, ids::AccountIndex};
 use vitrina::View;
 
+use crate::auth::AuthToken;
 #[cfg(feature = "serde")]
 use crate::{
   error::{DecodeError, EncodeError},
@@ -89,23 +90,14 @@ impl HttpOperation for GetLeaderboard {
 /// Robinhood Chain, authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetLivePointsTotal {
   /// Target account index.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for GetLivePointsTotal {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetLivePointsTotal")
-      .field("account_index", &self.account_index)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -117,15 +109,10 @@ impl HttpOperation for GetLivePointsTotal {
   type Output = LivePointsTotal;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut qb = QueryBuilder::new("/api/v1/livePoints/total");
     qb.push_display("account_index", self.account_index);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]

@@ -17,6 +17,7 @@ use lightercurl_types::rest::{
 use lightercurl_types::{Decimal, Utf8Bytes, ids::AccountIndex};
 use vitrina::View;
 
+use crate::auth::AuthToken;
 #[cfg(feature = "serde")]
 use crate::{
   error::{DecodeError, EncodeError},
@@ -27,23 +28,14 @@ use crate::{
 /// `POST /api/v1/referral/create` — Creates a referral code for an account (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct CreateReferralCode {
   /// Target account index.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for CreateReferralCode {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("CreateReferralCode")
-      .field("account_index", &self.account_index)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -55,21 +47,16 @@ impl HttpOperation for CreateReferralCode {
   type Output = ReferralCode;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut form = FormBuilder::new();
     form.push_display("account_index", self.account_index);
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/referral/create",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/referral/create",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -81,23 +68,14 @@ impl HttpOperation for CreateReferralCode {
 /// `GET /api/v1/referral/get` — Fetches the referral code for an account (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetReferralCode {
   /// Target account index.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for GetReferralCode {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetReferralCode")
-      .field("account_index", &self.account_index)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -109,15 +87,10 @@ impl HttpOperation for GetReferralCode {
   type Output = ReferralCode;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut qb = QueryBuilder::new("/api/v1/referral/get");
     qb.push_display("account_index", self.account_index);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -130,7 +103,7 @@ impl HttpOperation for GetReferralCode {
 /// an account (allowed once per day, authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct UpdateReferralKickback {
   /// Target account index.
@@ -138,18 +111,8 @@ pub struct UpdateReferralKickback {
   /// Kickback percentage in `0..=100` (exact base-10 decimal).
   kickback_percentage: Decimal,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for UpdateReferralKickback {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("UpdateReferralKickback")
-      .field("account_index", &self.account_index)
-      .field("kickback_percentage", &self.kickback_percentage)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -161,9 +124,6 @@ impl HttpOperation for UpdateReferralKickback {
   type Output = RespUpdateKickback;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.kickback_percentage.is_negative() || self.kickback_percentage > Decimal::from(100u8) {
       return Err(EncodeError::InvalidInput(
         "kickback_percentage must be between 0 and 100",
@@ -172,16 +132,14 @@ impl HttpOperation for UpdateReferralKickback {
     let mut form = FormBuilder::new();
     form.push_display("account_index", self.account_index);
     form.push_display("kickback_percentage", self.kickback_percentage);
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/referral/kickback/update",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/referral/kickback/update",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -199,23 +157,14 @@ impl HttpOperation for UpdateReferralKickback {
 /// Chain, authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetReferralPoints {
   /// Target account index.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for GetReferralPoints {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetReferralPoints")
-      .field("account_index", &self.account_index)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -227,15 +176,10 @@ impl HttpOperation for GetReferralPoints {
   type Output = ReferralPoints;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut qb = QueryBuilder::new("/api/v1/referral/points");
     qb.push_display("account_index", self.account_index);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -248,15 +192,15 @@ impl HttpOperation for GetReferralPoints {
 /// (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetReferralStats {
   /// Referrer Ethereum L1 wallet address.
   #[view(get(by = copy))]
   l1_address: Address,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional flag restricting statistics to users eligible for the referral program.
   #[view(
     new(init(value = None)),
@@ -265,16 +209,6 @@ pub struct GetReferralStats {
     with(const, attrs(inline))
   )]
   is_eligible: Option<bool>,
-}
-
-impl core::fmt::Debug for GetReferralStats {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetReferralStats")
-      .field("l1_address", &self.l1_address)
-      .field("auth_token", &"[REDACTED]")
-      .field("is_eligible", &self.is_eligible)
-      .finish()
-  }
 }
 
 #[cfg(feature = "serde")]
@@ -286,19 +220,14 @@ impl HttpOperation for GetReferralStats {
   type Output = ReferralStats;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut qb = QueryBuilder::new("/api/v1/referral/stats");
     let hex = format!("{:#x}", self.l1_address);
     qb.push_str("l1_address", hex.as_str());
     if let Some(is_eligible) = self.is_eligible {
       qb.push_bool("is_eligible", is_eligible);
     }
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -316,7 +245,7 @@ impl HttpOperation for GetReferralStats {
 /// authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct UpdateReferralCode {
   /// Target account index.
@@ -325,18 +254,8 @@ pub struct UpdateReferralCode {
   #[view(new(into), get(const = false))]
   new_referral_code: Utf8Bytes,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for UpdateReferralCode {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("UpdateReferralCode")
-      .field("account_index", &self.account_index)
-      .field("new_referral_code", &self.new_referral_code)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -348,9 +267,6 @@ impl HttpOperation for UpdateReferralCode {
   type Output = RespUpdateReferralCode;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.new_referral_code.is_empty() {
       return Err(EncodeError::InvalidInput(
         "new_referral_code must not be empty",
@@ -359,16 +275,14 @@ impl HttpOperation for UpdateReferralCode {
     let mut form = FormBuilder::new();
     form.push_display("account_index", self.account_index);
     form.push_str("new_referral_code", self.new_referral_code.as_str());
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/referral/update",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/referral/update",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -396,8 +310,8 @@ pub struct UseReferralCode {
   #[view(new(into), get(const = false))]
   referral_code: Utf8Bytes,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional Discord handle associated with the referral.
   #[view(
     new(init(value = None)),
@@ -450,7 +364,7 @@ impl core::fmt::Debug for UseReferralCode {
     f.debug_struct("UseReferralCode")
       .field("l1_address", &self.l1_address)
       .field("referral_code", &self.referral_code)
-      .field("auth_token", &"[REDACTED]")
+      .field("auth_token", &self.auth_token)
       .field("discord", &self.discord)
       .field("telegram", &self.telegram)
       .field("x", &self.x)
@@ -469,9 +383,6 @@ impl HttpOperation for UseReferralCode {
   type Output = ResultCode;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.referral_code.is_empty() {
       return Err(EncodeError::InvalidInput("referral_code must not be empty"));
     }
@@ -501,16 +412,14 @@ impl HttpOperation for UseReferralCode {
     if let Some(source) = self.source.as_ref() {
       form.push_str("source", source.as_str());
     }
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/referral/use",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/referral/use",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -523,15 +432,15 @@ impl HttpOperation for UseReferralCode {
 /// totals for an L1 wallet address (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetUserReferrals {
   /// Referrer Ethereum L1 wallet address.
   #[view(get(by = copy))]
   l1_address: Address,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional pagination cursor from the previous response.
   #[view(
     new(init(value = None)),
@@ -575,20 +484,6 @@ pub struct GetUserReferrals {
   is_eligible: Option<bool>,
 }
 
-impl core::fmt::Debug for GetUserReferrals {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetUserReferrals")
-      .field("l1_address", &self.l1_address)
-      .field("auth_token", &"[REDACTED]")
-      .field("cursor", &self.cursor)
-      .field("stats_start_timestamp_ms", &self.stats_start_timestamp_ms)
-      .field("stats_end_timestamp_ms", &self.stats_end_timestamp_ms)
-      .field("limit", &self.limit)
-      .field("is_eligible", &self.is_eligible)
-      .finish()
-  }
-}
-
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 impl HttpOperation for GetUserReferrals {
@@ -598,9 +493,6 @@ impl HttpOperation for GetUserReferrals {
   type Output = UserReferrals;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.limit == Some(0) {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
@@ -621,10 +513,8 @@ impl HttpOperation for GetUserReferrals {
     if let Some(is_eligible) = self.is_eligible {
       qb.push_bool("is_eligible", is_eligible);
     }
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
