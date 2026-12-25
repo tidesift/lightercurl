@@ -205,25 +205,29 @@ fn tier0_public_rest_strict_serde() {
 
   let meta = client
     .execute(&GetAccountMetadata::by_index(AccountIndex::LLP))
-    .expect("GET /api/v1/accountMetadata failed");
+    .expect("GET /api/v1/accountMetadata failed")
+    .into_body();
   assert!(meta.code().is_ok());
   pace();
 
   let charts = client
     .execute(&GetMarketPriceCharts::all().with_market_ids(vec![market_id]))
-    .expect("GET /api/v1/marketPriceCharts failed");
+    .expect("GET /api/v1/marketPriceCharts failed")
+    .into_body();
   assert!(charts.code().is_ok());
   pace();
 
   let agg = client
     .execute(&GetAggregatedTrades::new(AccountIndex::LLP).with_limit(3))
-    .expect("GET /api/v1/aggregatedTrades failed");
+    .expect("GET /api/v1/aggregatedTrades failed")
+    .into_body();
   assert!(agg.code().is_ok());
   pace();
 
   let lease_opts = client
     .execute(&GetLeaseOptions)
-    .expect("GET /api/v1/leaseOptions failed");
+    .expect("GET /api/v1/leaseOptions failed")
+    .into_body();
   assert!(lease_opts.code().is_ok());
   pace();
 
@@ -232,19 +236,22 @@ fn tier0_public_rest_strict_serde() {
       ExchangeMetricPeriod::Week,
       ExchangeMetricKind::Volume,
     ))
-    .expect("GET /api/v1/exchangeMetrics failed");
+    .expect("GET /api/v1/exchangeMetrics failed")
+    .into_body();
   assert!(metrics.code().is_ok());
   pace();
 
   let exec_stats = client
     .execute(&GetExecuteStats::new(ExecuteStatsPeriod::Day))
-    .expect("GET /api/v1/executeStats failed");
+    .expect("GET /api/v1/executeStats failed")
+    .into_body();
   assert_eq!(exec_stats.period(), ExecuteStatsPeriod::Day);
   pace();
 
   let pstats = client
     .execute(&GetPartnerStats::new(AccountIndex::new(0)).with_period("7d"))
-    .expect("GET /api/v1/partnerStats failed");
+    .expect("GET /api/v1/partnerStats failed")
+    .into_body();
   assert!(pstats.code().is_ok());
   pace();
 
@@ -253,20 +260,23 @@ fn tier0_public_rest_strict_serde() {
       &GetPartnerStatsV2::new(vec![AccountIndex::new(0), AccountIndex::LLP])
         .with_period(PartnerStatsPeriod::SevenDays),
     )
-    .expect("GET /api/v2/partnerStats failed");
+    .expect("GET /api/v2/partnerStats failed")
+    .into_body();
   assert!(pstats_v2.code().is_ok());
   assert_eq!(pstats_v2.accounts().len(), 2);
   pace();
 
   let oracle = client
     .execute(&GetPriceOracleInfo::all())
-    .expect("GET /api/v1/priceOracleInfo failed");
+    .expect("GET /api/v1/priceOracleInfo failed")
+    .into_body();
   assert!(oracle.code().is_ok());
   pace();
 
   let events = client
     .execute(&GetEvents::new().with_limit(2))
-    .expect("GET /api/v1/events failed");
+    .expect("GET /api/v1/events failed")
+    .into_body();
   assert!(events.code().is_ok());
   if let Some(op_idx) = events
     .events()
@@ -278,7 +288,8 @@ fn tier0_public_rest_strict_serde() {
     pace();
     let op_mkts = client
       .execute(&GetOperatorMarkets::new(op_idx).with_limit(5))
-      .expect("GET /api/v1/operatorMarkets failed");
+      .expect("GET /api/v1/operatorMarkets failed")
+      .into_body();
     assert!(op_mkts.code().is_ok());
   }
   pace();
@@ -296,32 +307,37 @@ fn tier0_public_rest_strict_serde() {
         .with_resolution(UpDownCandleResolution::ThirtySeconds)
         .with_limit(5),
     )
-    .expect("GET /api/v1/upDownCandles failed");
+    .expect("GET /api/v1/upDownCandles failed")
+    .into_body();
   assert!(ud_candles.code().is_ok());
   pace();
 
   let duel_metrics = client
     .execute(&GetGuildDuelMetrics)
-    .expect("GET /api/v1/guild/duel/metrics failed");
+    .expect("GET /api/v1/guild/duel/metrics failed")
+    .into_body();
   assert!(duel_metrics.code().is_ok());
   pace();
 
   let guild_list = client
     .execute(&GetGuildList::new().with_limit(3))
-    .expect("GET /api/v1/guild/list failed");
+    .expect("GET /api/v1/guild/list failed")
+    .into_body();
   assert!(guild_list.code().is_ok());
   if let Some(first_guild) = guild_list.guilds().first() {
     pace();
     let guild = client
       .execute(&GetGuild::new(first_guild.guild_id()).with_include_positions(true))
-      .expect("GET /api/v1/guild failed");
+      .expect("GET /api/v1/guild failed")
+      .into_body();
     assert!(guild.code().is_ok());
   }
   pace();
 
   let guild_by_ref = client
     .execute(&GetGuildByReferralCode::new("NONEXISTENT_TEST_CODE"))
-    .expect("GET /api/v1/guild/byReferralCode failed");
+    .expect("GET /api/v1/guild/byReferralCode failed")
+    .into_body();
   assert!(guild_by_ref.code().is_ok());
   pace();
 
@@ -331,13 +347,15 @@ fn tier0_public_rest_strict_serde() {
         .with_status(GuildDuelListStatus::Open)
         .with_limit(3),
     )
-    .expect("GET /api/v1/guild/duel/list failed");
+    .expect("GET /api/v1/guild/duel/list failed")
+    .into_body();
   assert!(open_duels.code().is_ok());
   if let Some(first_duel) = open_duels.duels().first() {
     pace();
     let duel = client
       .execute(&GetGuildDuel::new(first_duel.duel_id()))
-      .expect("GET /api/v1/guild/duel failed");
+      .expect("GET /api/v1/guild/duel failed")
+      .into_body();
     assert!(duel.code().is_ok());
   }
 
@@ -345,14 +363,16 @@ fn tier0_public_rest_strict_serde() {
     pace();
     let token_list = client
       .execute(&GetTokenList)
-      .expect("GET /api/v1/tokenlist failed");
+      .expect("GET /api/v1/tokenlist failed")
+      .into_body();
     assert!(token_list.code().is_ok());
     assert!(!token_list.tokens().is_empty());
     pace();
 
     let guild_lb = client
       .execute(&GetGuildLeaderboard::new().with_limit(3))
-      .expect("GET /api/v1/guild/leaderboard failed");
+      .expect("GET /api/v1/guild/leaderboard failed")
+      .into_body();
     assert!(guild_lb.code().is_ok());
   }
 }
