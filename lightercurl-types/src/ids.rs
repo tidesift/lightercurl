@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use vitrina::View;
 
 use crate::error::{
-  InvalidAccountIndexError, InvalidApiKeyIndexError, InvalidMarketIdError, InvalidNonceError,
+  InvalidAccountIndexError, InvalidApiKeyIndexError, InvalidAssetIdError, InvalidMarketIdError,
+  InvalidNonceError, InvalidTimestampError, InvalidTransferAmountError,
+  InvalidWithdrawalAmountError,
 };
 
 /// Maximum valid account index (`2^48 - 2`). Also the index of the Lighter Liquidity Pool (LLP).
@@ -30,11 +32,23 @@ pub const MAX_MARKET_INDEX: i64 = (1_i64 << 48) - 1;
 /// Sentinel market index (`255`), reserved for legacy cancel-all compatibility and never assignable.
 pub const NIL_MARKET_INDEX: i64 = 255;
 
+/// Sentinel nil asset index (`0`), used on perpetual markets where margin is USDC-denominated.
+pub const NIL_ASSET_INDEX: u16 = 0;
+
+/// Minimum valid L2 asset index (`1`).
+pub const MIN_ASSET_INDEX: u16 = 1;
+
+/// Maximum valid L2 asset index (`62`).
+pub const MAX_ASSET_INDEX: u16 = 62;
+
 /// Maximum valid transaction nonce (`2^48 - 1`).
 pub const MAX_NONCE: i64 = (1_i64 << 48) - 1;
 
 /// Maximum valid skip-nonce jump (`2^47 - 1`).
 pub const MAX_SKIP_NONCE_JUMP: i64 = (1_i64 << 47) - 1;
+
+/// Maximum valid L2 transaction timestamp in Unix milliseconds (`2^48 - 1`).
+pub const MAX_TIMESTAMP: i64 = (1_i64 << 48) - 1;
 
 /// Maximum valid scaled order base amount (`2^48 - 1`).
 pub const MAX_ORDER_BASE_AMOUNT: i64 = (1_i64 << 48) - 1;
@@ -44,6 +58,15 @@ pub const MAX_CLIENT_ORDER_INDEX: i64 = (1_i64 << 48) - 1;
 
 /// Maximum valid exchange order index (`2^60 - 1`).
 pub const MAX_ORDER_INDEX: i64 = (1_i64 << 60) - 1;
+
+/// Minimum valid scaled L2 transfer amount (`1`).
+pub const MIN_TRANSFER_AMOUNT: i64 = 1;
+
+/// Maximum valid scaled L2 transfer amount (`2^60 - 1`).
+pub const MAX_TRANSFER_AMOUNT: i64 = (1_i64 << 60) - 1;
+
+/// Maximum valid scaled L2 withdrawal amount (`2^60 - 1`).
+pub const MAX_WITHDRAWAL_AMOUNT: u64 = (1_u64 << 60) - 1;
 
 /// Maximum number of transactions accepted in a single `sendTxBatch` call.
 pub const MAX_BATCH_TX_COUNT: usize = 50;
@@ -214,7 +237,7 @@ pub struct AssetId(
 
 impl AssetId {
   /// Nil asset sentinel (`0`), used on perpetual markets where margin is USDC-denominated.
-  pub const NIL: Self = Self(0);
+  pub const NIL: Self = Self(NIL_ASSET_INDEX);
 
   /// Native ETH asset index (`1`).
   pub const ETH: Self = Self(1);
@@ -224,6 +247,55 @@ impl AssetId {
 
   /// USDC collateral asset index (`3`).
   pub const USDC: Self = Self(3);
+
+  /// Validates and constructs an L2 `AssetId` in [`MIN_ASSET_INDEX`]..=[`MAX_ASSET_INDEX`] (`1..=62`).
+  #[inline]
+  pub const fn try_new(value: u16) -> Result<Self, InvalidAssetIdError> {
+    if value < MIN_ASSET_INDEX || value > MAX_ASSET_INDEX {
+      Err(InvalidAssetIdError(value))
+    } else {
+      Ok(Self(value))
+    }
+  }
+
+  /// Returns `true` if this equals the sentinel [`NIL_ASSET_INDEX`] (`0`).
+  #[inline]
+  pub const fn is_nil(self) -> bool {
+    self.0 == NIL_ASSET_INDEX
+  }
+}
+
+/// Validates a scaled L2 transfer amount against [`MIN_TRANSFER_AMOUNT`]..=[`MAX_TRANSFER_AMOUNT`]
+/// (`1..=(2^60 - 1)`).
+#[inline]
+pub const fn validate_transfer_amount(amount: i64) -> Result<i64, InvalidTransferAmountError> {
+  if amount < MIN_TRANSFER_AMOUNT || amount > MAX_TRANSFER_AMOUNT {
+    Err(InvalidTransferAmountError(amount))
+  } else {
+    Ok(amount)
+  }
+}
+
+/// Validates a scaled L2 withdrawal amount against `0..=`[`MAX_WITHDRAWAL_AMOUNT`]
+/// (`0..=(2^60 - 1)`).
+#[inline]
+pub const fn validate_withdrawal_amount(amount: u64) -> Result<u64, InvalidWithdrawalAmountError> {
+  if amount > MAX_WITHDRAWAL_AMOUNT {
+    Err(InvalidWithdrawalAmountError(amount))
+  } else {
+    Ok(amount)
+  }
+}
+
+/// Validates an L2 transaction timestamp in Unix milliseconds against `0..=`[`MAX_TIMESTAMP`]
+/// (`0..=(2^48 - 1)`).
+#[inline]
+pub const fn validate_timestamp(timestamp: i64) -> Result<i64, InvalidTimestampError> {
+  if timestamp < 0 || timestamp > MAX_TIMESTAMP {
+    Err(InvalidTimestampError(timestamp))
+  } else {
+    Ok(timestamp)
+  }
 }
 
 /// Exchange-assigned order index (`order_index`).
