@@ -509,7 +509,7 @@ pub struct ExplorerTxStatsChart {
   /// Time-series rows matching the columns in `types`.
   #[cfg_attr(
     feature = "serde",
-    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec_of_vecs")
   )]
   data: Vec<Vec<i64>>,
 }

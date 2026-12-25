@@ -86,6 +86,22 @@ pub(crate) mod serde_helpers {
     Ok(Option::<std::vec::Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
   }
 
+  /// Deserializes a `Vec<Vec<T>>`, accepting JSON `null` (from Go `nil` slices) for both the
+  /// outer slice and any inner slice as empty vectors.
+  pub(crate) fn null_as_empty_vec_of_vecs<'de, D, T>(
+    deserializer: D,
+  ) -> Result<std::vec::Vec<std::vec::Vec<T>>, D::Error>
+  where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+  {
+    let Some(raw) = Option::<std::vec::Vec<Option<std::vec::Vec<T>>>>::deserialize(deserializer)?
+    else {
+      return Ok(std::vec::Vec::new());
+    };
+    Ok(raw.into_iter().map(Option::unwrap_or_default).collect())
+  }
+
   /// Deserializes a `BTreeMap<K, V>`, accepting JSON `null` (from Go `nil` maps) as an empty map.
   pub(crate) fn null_as_empty_btree_map<'de, D, K, V>(
     deserializer: D,
