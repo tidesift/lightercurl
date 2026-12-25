@@ -515,10 +515,12 @@ mod serde_proto_tests {
   use lightercurl_types::{
     Decimal,
     enums::{
-      BridgeDepositStatus, BridgeDepositStep, CandleResolution, ErrorCode, ExportRecordType,
-      ExportSideFilter, ExportTradeTypeFilter, LeaderboardTimeWindow, MarketFilterKind, MarketKind,
-      OrderFillType, PnlLeaderboardSortBy, TradeRole, TradeRoleFilter, TradeType, TxType,
-      VolumeQuotaPurchaseStatus,
+      BridgeDepositStatus, BridgeDepositStep, CandleResolution, ErrorCode, ExchangeMetricFilter,
+      ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod, ExportRecordType,
+      ExportSideFilter, ExportTradeTypeFilter, LeaderboardTimeWindow, LeaseStatus,
+      MarketFilterKind, MarketKind, NotificationKind, OrderFillType, PartnerStatsPeriod,
+      PnlLeaderboardSortBy, PointsLeaderboardType, TokenAssetType, TokenLogoExtension,
+      TokenMarketKind, TradeRole, TradeRoleFilter, TradeType, TxType, VolumeQuotaPurchaseStatus,
     },
     ids::{AccountIndex, ApiKeyIndex, AssetId, BatchNumber, BlockHeight, MarketId, Nonce},
     rest::tx::ReqSendTx,
@@ -547,10 +549,21 @@ mod serde_proto_tests {
         GetExplorerAccountLogs, GetExplorerBatch, GetExplorerBatches, GetExplorerBlock,
         GetExplorerBlocks, GetExplorerLog, GetExplorerMarkets, GetExplorerTotal,
       },
+      fee_credits::{GetLeaseOptions, GetLeases, LitLease},
+      info::{
+        GetExchangeMetrics, GetExecuteStats, GetPartnerStats, GetPartnerStatsV2,
+        GetPriceOracleInfo, GetSyntheticSpotInfo, GetTokenList,
+      },
       market::{
         GetAggregatedTrades, GetAssetDetails, GetCandles, GetExchangeStats, GetFundingRates,
         GetFundings, GetMarkPriceCandles, GetMarketPriceCharts, GetOrderBookDetails,
         GetOrderBookOrders, GetOrderBooks, GetRecentTrades, GetTrades, SortDirection, TradeSortBy,
+      },
+      notifications::{AckNotification, GetNotificationHistory},
+      points::{GetLeaderboard, GetLivePointsTotal},
+      referral::{
+        CreateReferralCode, GetReferralCode, GetReferralPoints, GetReferralStats, GetUserReferrals,
+        UpdateReferralCode, UpdateReferralKickback, UseReferralCode,
       },
       system::{
         GetAnnouncements, GetContractAddress, GetCurrentHeight, GetFaucet, GetFeeTiers,
@@ -2354,6 +2367,46 @@ mod serde_proto_tests {
       6,
     );
 
+    // Fee credits operations (3)
+    assert_weights(&GetLeaseOptions, 300, 300);
+    assert_weights(&GetLeases::new(acc, "tok"), 300, 300);
+    assert_weights(&LitLease::new("{}", 100_000_000, 30, "tok"), 300, 300);
+
+    // Info, stats, oracle, and token list operations (7)
+    assert_weights(
+      &GetExchangeMetrics::new(ExchangeMetricPeriod::Week, ExchangeMetricKind::Volume),
+      120,
+      120,
+    );
+    assert_weights(&GetExecuteStats::new(ExecuteStatsPeriod::Day), 120, 120);
+    assert_weights(&GetPartnerStats::new(acc), 300, 300);
+    assert_weights(&GetPartnerStatsV2::new(std::vec![acc]), 300, 300);
+    assert_weights(&GetPriceOracleInfo::all(), 300, 300);
+    assert_weights(&GetSyntheticSpotInfo::new("US500"), 300, 300);
+    assert_weights(&GetTokenList, 300, 300);
+
+    // Notification operations (2)
+    assert_weights(&AckNotification::all(acc, "tok"), 3_000, 3_000);
+    assert_weights(&GetNotificationHistory::new(acc, "tok"), 300, 300);
+
+    // Points operations (2)
+    assert_weights(&GetLeaderboard::new(PointsLeaderboardType::All), 300, 300);
+    assert_weights(&GetLivePointsTotal::new(acc, "tok"), 300, 300);
+
+    // Referral operations (8)
+    assert_weights(&CreateReferralCode::new(acc, "tok"), 3_000, 3_000);
+    assert_weights(&GetReferralCode::new(acc, "tok"), 300, 300);
+    assert_weights(
+      &UpdateReferralKickback::new(acc, Decimal::from(10u8), "tok"),
+      3_000,
+      3_000,
+    );
+    assert_weights(&GetReferralPoints::new(acc, "tok"), 300, 300);
+    assert_weights(&GetReferralStats::new(addr, "tok"), 300, 300);
+    assert_weights(&UpdateReferralCode::new(acc, "CODE", "tok"), 3_000, 3_000);
+    assert_weights(&UseReferralCode::new(addr, "CODE", "tok"), 3_000, 3_000);
+    assert_weights(&GetUserReferrals::new(addr, "tok"), 300, 300);
+
     // Explorer operations (8)
     assert_weights(&GetExplorerBlocks::default(), 1, 1);
     assert_weights(&GetExplorerBlock::new(BlockHeight::new(1)), 5, 1);
@@ -3297,5 +3350,645 @@ mod serde_proto_tests {
         .code()
         .is_ok()
     );
+  }
+
+  #[test]
+  fn info_fee_credits_notifications_points_and_referral_operations() {
+    let acc = AccountIndex::new(42);
+    let addr = Address::from_str("0x0000000000000000000000000000000000000001").unwrap();
+
+    // 1. GET /api/v1/leaseOptions (public read + Authenticated<Op>)
+    let lo_req = GetLeaseOptions.encode_request().unwrap();
+    assert_eq!(lo_req.method(), HttpMethod::Get);
+    assert_eq!(lo_req.endpoint(), EndpointKind::Rest);
+    assert_eq!(lo_req.path_and_query(), "/api/v1/leaseOptions");
+    assert_eq!(lo_req.auth_token(), None);
+    assert_eq!(lo_req.weight(), 300);
+    let lo_auth = GetLeaseOptions
+      .authenticated("lo-tok")
+      .encode_request()
+      .unwrap();
+    assert_eq!(lo_auth.auth_token(), Some("lo-tok"));
+    let lo_resp = GetLeaseOptions
+      .decode_response(
+        200,
+        br#"{"code":200,"options":[{"duration_days":30,"annual_rate":18.0}],"lit_incentives_account_index":4}"#,
+      )
+      .unwrap();
+    assert_eq!(lo_resp.options().len(), 1);
+    assert_eq!(lo_resp.lit_incentives_account_index(), AccountIndex::new(4));
+
+    // 2. GET /api/v1/leases (required auth)
+    assert!(matches!(
+      GetLeases::new(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      GetLeases::new(acc, "tok")
+        .with_limit(0)
+        .encode_request()
+        .is_err()
+    );
+    let leases = GetLeases::new(acc, "leases-secret")
+      .with_cursor("lc1")
+      .with_limit(25);
+    assert_eq!(leases.account_index(), acc);
+    assert_eq!(leases.cursor(), Some("lc1"));
+    assert_eq!(leases.limit(), Some(25));
+    assert!(!std::format!("{leases:?}").contains("leases-secret"));
+    let leases_req = leases.encode_request().unwrap();
+    assert_eq!(
+      leases_req.path_and_query(),
+      "/api/v1/leases?account_index=42&cursor=lc1&limit=25"
+    );
+    assert_eq!(leases_req.auth_token(), Some("leases-secret"));
+    let leases_resp = leases
+      .decode_response(
+        200,
+        br#"{"code":200,"leases":[{"id":1,"master_account_index":42,"lease_amount":100000000,"fee_amount":1000,"start":10,"end":20,"status":"leased"}]}"#,
+      )
+      .unwrap();
+    assert_eq!(leases_resp.leases()[0].status(), LeaseStatus::Leased);
+
+    // 3. POST /api/v1/litLease (required auth)
+    assert!(matches!(
+      LitLease::new("{}", 100_000_000, 30, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      LitLease::new("", 100_000_000, 30, "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(LitLease::new("{}", 0, 30, "tok").encode_request().is_err());
+    assert!(
+      LitLease::new("{}", 100_000_000, 0, "tok")
+        .encode_request()
+        .is_err()
+    );
+    let lit_lease = LitLease::new("{\"Nonce\":1}", 100_000_000, 30, "lease-secret");
+    assert_eq!(lit_lease.lease_amount(), 100_000_000);
+    assert_eq!(lit_lease.duration_days(), 30);
+    assert!(!std::format!("{lit_lease:?}").contains("lease-secret"));
+    let lit_lease_req = lit_lease.encode_request().unwrap();
+    assert_eq!(lit_lease_req.method(), HttpMethod::Post);
+    assert_eq!(lit_lease_req.path_and_query(), "/api/v1/litLease");
+    assert_eq!(
+      lit_lease_req.content_type(),
+      Some("application/x-www-form-urlencoded")
+    );
+    assert_eq!(lit_lease_req.auth_token(), Some("lease-secret"));
+    assert_eq!(
+      core::str::from_utf8(lit_lease_req.body_bytes()).unwrap(),
+      "tx_info=%7B%22Nonce%22%3A1%7D&lease_amount=100000000&duration_days=30"
+    );
+    let lit_lease_resp = lit_lease
+      .decode_response(200, br#"{"code":200,"tx_hash":"0xaa"}"#)
+      .unwrap();
+    assert_eq!(lit_lease_resp.tx_hash(), "0xaa");
+
+    // 4. GET /api/v1/exchangeMetrics (weight 120)
+    assert!(
+      GetExchangeMetrics::new(ExchangeMetricPeriod::Week, ExchangeMetricKind::Volume)
+        .with_filter(ExchangeMetricFilter::ByMarket)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetExchangeMetrics::new(ExchangeMetricPeriod::Week, ExchangeMetricKind::Volume)
+        .with_value("ETH")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetExchangeMetrics::by_market(ExchangeMetricPeriod::Week, ExchangeMetricKind::Volume, "")
+        .encode_request()
+        .is_err()
+    );
+    let em = GetExchangeMetrics::by_market(
+      ExchangeMetricPeriod::Week,
+      ExchangeMetricKind::Volume,
+      "ETH",
+    );
+    assert_eq!(em.period(), ExchangeMetricPeriod::Week);
+    assert_eq!(em.kind(), ExchangeMetricKind::Volume);
+    assert_eq!(em.filter(), Some(ExchangeMetricFilter::ByMarket));
+    assert_eq!(em.value(), Some("ETH"));
+    let em_req = em.encode_request().unwrap();
+    assert_eq!(
+      em_req.path_and_query(),
+      "/api/v1/exchangeMetrics?period=w&kind=volume&filter=byMarket&value=ETH"
+    );
+    assert_eq!(em_req.weight(), 120);
+    let em_resp = em
+      .decode_response(
+        200,
+        br#"{"code":200,"metrics":[{"timestamp":1798070400,"data":135633.25}]}"#,
+      )
+      .unwrap();
+    assert_eq!(em_resp.metrics().len(), 1);
+
+    // 5. GET /api/v1/executeStats (weight 120, bare response)
+    let es = GetExecuteStats::new(ExecuteStatsPeriod::Day);
+    let es_req = es.encode_request().unwrap();
+    assert_eq!(es_req.path_and_query(), "/api/v1/executeStats?period=d");
+    assert_eq!(es_req.weight(), 120);
+    let es_resp = es
+      .decode_response(
+        200,
+        br#"{"period":"d","result":[{"timestamp":1798156800,"slippage":[{"exchange":"lighter","market":"BTC","size_usd":10000,"avg_slippage":0.1,"data_count":60}]}]}"#,
+      )
+      .unwrap();
+    assert_eq!(es_resp.period(), ExecuteStatsPeriod::Day);
+    assert_eq!(es_resp.result()[0].slippage()[0].exchange(), "lighter");
+    assert!(
+      es.decode_response(400, br#"{"code":20001,"message":"bad period"}"#)
+        .unwrap_err()
+        .is_api()
+    );
+
+    // 6. GET /api/v1/partnerStats
+    assert!(
+      GetPartnerStats::new(acc)
+        .with_start_timestamp_ms(200)
+        .with_end_timestamp_ms(200)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetPartnerStats::new(acc)
+        .with_period("")
+        .encode_request()
+        .is_err()
+    );
+    let ps = GetPartnerStats::new(acc)
+      .with_start_timestamp_ms(1_797_552_000_000)
+      .with_end_timestamp_ms(1_798_156_800_000)
+      .with_period("7d");
+    assert_eq!(
+      ps.encode_request().unwrap().path_and_query(),
+      "/api/v1/partnerStats?account_index=42&start_timestamp=1797552000000&end_timestamp=1798156800000&period=7d"
+    );
+    let ps_resp = ps
+      .decode_response(
+        200,
+        br#"{"code":200,"total_fees_earned":"0","total_taker_fees_earned":"0","total_maker_fees_earned":"0","total_volume":"100.5","total_taker_volume":"50.5","total_maker_volume":"50.0","total_trades":2,"total_taker_trades":1,"total_maker_trades":1,"unique_clients":1}"#,
+      )
+      .unwrap();
+    assert_eq!(ps_resp.total_trades(), 2);
+    assert_eq!(ps_resp.daily_stats(), None);
+
+    // 7. GET /api/v2/partnerStats (note `/api/v2`!)
+    assert!(
+      GetPartnerStatsV2::new(std::vec![])
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetPartnerStatsV2::new((0..101).map(AccountIndex::new).collect())
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetPartnerStatsV2::new(std::vec![acc])
+        .with_period(PartnerStatsPeriod::SevenDays)
+        .with_start_timestamp_ms(100)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetPartnerStatsV2::new(std::vec![acc])
+        .with_start_timestamp_ms(200)
+        .with_end_timestamp_ms(100)
+        .encode_request()
+        .is_err()
+    );
+    let ps2 = GetPartnerStatsV2::new(std::vec![AccountIndex::new(0), acc])
+      .with_period(PartnerStatsPeriod::ThirtyDays);
+    let ps2_req = ps2.encode_request().unwrap();
+    assert_eq!(
+      ps2_req.path_and_query(),
+      "/api/v2/partnerStats?account_indexes=0%2C42&period=30d"
+    );
+    let ps2_resp = ps2
+      .decode_response(
+        200,
+        br#"{"code":200,"total_fees_earned":"0","total_taker_fees_earned":"0","total_maker_fees_earned":"0","total_volume":"0","total_taker_volume":"0","total_maker_volume":"0","total_trades":0,"total_taker_trades":0,"total_maker_trades":0,"unique_clients":0,"accounts":[{"account_index":0,"total_fees_earned":"0","total_taker_fees_earned":"0","total_maker_fees_earned":"0","total_volume":"0","total_taker_volume":"0","total_maker_volume":"0","total_trades":0,"total_taker_trades":0,"total_maker_trades":0,"unique_clients":0,"daily_stats":[]}]}"#,
+      )
+      .unwrap();
+    assert_eq!(ps2_resp.accounts().len(), 1);
+
+    // 8. GET /api/v1/priceOracleInfo
+    assert!(GetPriceOracleInfo::for_symbol("").encode_request().is_err());
+    assert_eq!(
+      GetPriceOracleInfo::all()
+        .encode_request()
+        .unwrap()
+        .path_and_query(),
+      "/api/v1/priceOracleInfo"
+    );
+    let poi = GetPriceOracleInfo::for_symbol("ETH");
+    assert_eq!(
+      poi.encode_request().unwrap().path_and_query(),
+      "/api/v1/priceOracleInfo?symbol=ETH"
+    );
+    let poi_resp = poi
+      .decode_response(
+        200,
+        br#"{"code":200,"computed_at_ms":1798176230773,"markets":[]}"#,
+      )
+      .unwrap();
+    assert_eq!(poi_resp.computed_at_ms(), 1_798_176_230_773);
+
+    // 9. GET /api/v1/syntheticSpotInfo
+    assert!(GetSyntheticSpotInfo::new("").encode_request().is_err());
+    let ssi = GetSyntheticSpotInfo::new("US500");
+    assert_eq!(
+      ssi.encode_request().unwrap().path_and_query(),
+      "/api/v1/syntheticSpotInfo?symbol=US500"
+    );
+    let ssi_resp = ssi
+      .decode_response(
+        200,
+        br#"{"code":200,"bps_per_day":1.5,"expiry_time_ms":100,"spot_close_ms":90,"source":"pythlazer","symbol":"EMU6"}"#,
+      )
+      .unwrap();
+    assert_eq!(ssi_resp.symbol(), "EMU6");
+
+    // 10. GET /api/v1/tokenlist
+    assert_eq!(
+      GetTokenList.encode_request().unwrap().path_and_query(),
+      "/api/v1/tokenlist"
+    );
+    let tl_resp = GetTokenList
+      .decode_response(
+        200,
+        br#"{"code":200,"tokens":[{"symbol":"ETH","name":"Ethereum","logo":"eth","logo_extension":"svg","description_key":"d","gecko_id":"ethereum","paprika_id":"eth","market":"PERPS","asset_type":"CRYPTO","categories":["MAJOR"],"is_allowed_mainnet":true,"is_asset_allowed_mainnet":true,"default_order_book_group_by":10}]}"#,
+      )
+      .unwrap();
+    assert_eq!(
+      tl_resp.tokens()[0].logo_extension(),
+      Some(TokenLogoExtension::Svg)
+    );
+    assert_eq!(tl_resp.tokens()[0].market(), TokenMarketKind::Perps);
+    assert_eq!(tl_resp.tokens()[0].asset_type(), TokenAssetType::Crypto);
+
+    // 11. POST /api/v1/notification/ack (required auth, weight 3000)
+    assert!(matches!(
+      AckNotification::all(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      AckNotification::notification(acc, "", "tok")
+        .encode_request()
+        .is_err()
+    );
+    let ack_one = AckNotification::notification(acc, "n-1", "ack-secret");
+    assert!(!std::format!("{ack_one:?}").contains("ack-secret"));
+    let ack_one_req = ack_one.encode_request().unwrap();
+    assert_eq!(ack_one_req.method(), HttpMethod::Post);
+    assert_eq!(ack_one_req.path_and_query(), "/api/v1/notification/ack");
+    assert_eq!(ack_one_req.auth_token(), Some("ack-secret"));
+    assert_eq!(
+      core::str::from_utf8(ack_one_req.body_bytes()).unwrap(),
+      "notif_id=n-1&account_index=42"
+    );
+    let ack_all_req = AckNotification::all(acc, "ack-secret")
+      .encode_request()
+      .unwrap();
+    assert_eq!(
+      core::str::from_utf8(ack_all_req.body_bytes()).unwrap(),
+      "account_index=42&ack_all=true"
+    );
+    assert!(
+      ack_one
+        .decode_response(200, br#"{"code":200}"#)
+        .unwrap()
+        .code()
+        .is_ok()
+    );
+
+    // 12. GET /api/v1/notification/history (required auth)
+    assert!(matches!(
+      GetNotificationHistory::new(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      GetNotificationHistory::new(acc, "tok")
+        .with_limit(0)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetNotificationHistory::new(acc, "tok")
+        .with_kinds(std::vec![])
+        .encode_request()
+        .is_err()
+    );
+    let nh = GetNotificationHistory::new(acc, "nh-secret")
+      .with_kinds(std::vec![
+        NotificationKind::Liquidation,
+        NotificationKind::PriceAlert,
+      ])
+      .with_cursor("nc1")
+      .with_limit(50);
+    assert!(!std::format!("{nh:?}").contains("nh-secret"));
+    let nh_req = nh.encode_request().unwrap();
+    assert_eq!(
+      nh_req.path_and_query(),
+      "/api/v1/notification/history?account_index=42&kind=liquidation%2Cprice_alert&cursor=nc1&limit=50"
+    );
+    assert_eq!(nh_req.auth_token(), Some("nh-secret"));
+    let nh_resp = nh
+      .decode_response(
+        200,
+        br#"{"code":200,"notifications":[{"id":"n-1","created_at":1,"updated_at":2,"kind":"price_alert","account_index":42,"content":{"symbol":"ETH"},"ack":false}],"next_cursor":"nc2"}"#,
+      )
+      .unwrap();
+    assert_eq!(nh_resp.next_cursor(), Some("nc2"));
+    assert_eq!(
+      nh_resp.notifications()[0].kind(),
+      NotificationKind::PriceAlert
+    );
+    assert_eq!(nh_resp.notifications()[0].content()["symbol"], "ETH");
+
+    // 13. GET /api/v1/leaderboard (public read + Authenticated<Op>, bare response)
+    assert!(
+      GetLeaderboard::new(PointsLeaderboardType::Competition)
+        .with_competition_id("")
+        .encode_request()
+        .is_err()
+    );
+    let lb = GetLeaderboard::new(PointsLeaderboardType::Competition)
+      .with_l1_address(addr)
+      .with_competition_id("comp-1");
+    let lb_req = lb.encode_request().unwrap();
+    assert_eq!(
+      lb_req.path_and_query(),
+      "/api/v1/leaderboard?type=competition&l1_address=0x0000000000000000000000000000000000000001&competition_id=comp-1"
+    );
+    assert_eq!(lb_req.auth_token(), None);
+    let lb_auth_req = lb.authenticated("lb-tok").encode_request().unwrap();
+    assert_eq!(lb_auth_req.auth_token(), Some("lb-tok"));
+    let lb_resp = GetLeaderboard::new(PointsLeaderboardType::All)
+      .decode_response(
+        200,
+        br#"{"entries":[{"l1_address":"0xa4**************************************","points":100.5,"entry":1,"entryId":1}]}"#,
+      )
+      .unwrap();
+    assert_eq!(lb_resp.entries().len(), 1);
+    assert_eq!(lb_resp.entries()[0].entry_id(), 1);
+
+    // 14. GET /api/v1/livePoints/total (required auth)
+    assert!(matches!(
+      GetLivePointsTotal::new(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let lpt = GetLivePointsTotal::new(acc, "lpt-secret");
+    assert!(!std::format!("{lpt:?}").contains("lpt-secret"));
+    let lpt_req = lpt.encode_request().unwrap();
+    assert_eq!(
+      lpt_req.path_and_query(),
+      "/api/v1/livePoints/total?account_index=42"
+    );
+    assert_eq!(lpt_req.auth_token(), Some("lpt-secret"));
+    let lpt_resp = lpt
+      .decode_response(200, br#"{"code":200,"total_live_points":42.5}"#)
+      .unwrap();
+    assert!((lpt_resp.total_live_points() - 42.5).abs() < 1e-9);
+
+    // 15. POST /api/v1/referral/create (required auth, weight 3000)
+    assert!(matches!(
+      CreateReferralCode::new(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let crc = CreateReferralCode::new(acc, "crc-secret");
+    assert!(!std::format!("{crc:?}").contains("crc-secret"));
+    let crc_req = crc.encode_request().unwrap();
+    assert_eq!(crc_req.method(), HttpMethod::Post);
+    assert_eq!(crc_req.path_and_query(), "/api/v1/referral/create");
+    assert_eq!(crc_req.auth_token(), Some("crc-secret"));
+    assert_eq!(
+      core::str::from_utf8(crc_req.body_bytes()).unwrap(),
+      "account_index=42"
+    );
+    assert_eq!(
+      crc
+        .decode_response(200, br#"{"code":200,"referral_code":"LIGHTER42"}"#)
+        .unwrap()
+        .referral_code(),
+      "LIGHTER42"
+    );
+
+    // 16. GET /api/v1/referral/get (required auth)
+    assert!(matches!(
+      GetReferralCode::new(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let grc = GetReferralCode::new(acc, "grc-secret");
+    assert!(!std::format!("{grc:?}").contains("grc-secret"));
+    let grc_req = grc.encode_request().unwrap();
+    assert_eq!(
+      grc_req.path_and_query(),
+      "/api/v1/referral/get?account_index=42"
+    );
+    assert_eq!(grc_req.auth_token(), Some("grc-secret"));
+    assert_eq!(
+      grc
+        .decode_response(200, br#"{"code":200,"referral_code":"LIGHTER42"}"#)
+        .unwrap()
+        .referral_code(),
+      "LIGHTER42"
+    );
+
+    // 17. POST /api/v1/referral/kickback/update (required auth, weight 3000)
+    assert!(matches!(
+      UpdateReferralKickback::new(acc, Decimal::from(10u8), "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      UpdateReferralKickback::new(acc, -Decimal::ONE, "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      UpdateReferralKickback::new(acc, Decimal::from(101u8), "tok")
+        .encode_request()
+        .is_err()
+    );
+    let urk = UpdateReferralKickback::new(acc, Decimal::from_str("12.5").unwrap(), "urk-secret");
+    assert!(!std::format!("{urk:?}").contains("urk-secret"));
+    let urk_req = urk.encode_request().unwrap();
+    assert_eq!(urk_req.method(), HttpMethod::Post);
+    assert_eq!(urk_req.path_and_query(), "/api/v1/referral/kickback/update");
+    assert_eq!(urk_req.auth_token(), Some("urk-secret"));
+    assert_eq!(
+      core::str::from_utf8(urk_req.body_bytes()).unwrap(),
+      "account_index=42&kickback_percentage=12.5"
+    );
+    assert!(
+      urk
+        .decode_response(200, br#"{"code":200,"success":true}"#)
+        .unwrap()
+        .success()
+    );
+
+    // 18. GET /api/v1/referral/points (required auth, bare response)
+    assert!(matches!(
+      GetReferralPoints::new(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let grp = GetReferralPoints::new(acc, "grp-secret");
+    assert!(!std::format!("{grp:?}").contains("grp-secret"));
+    let grp_req = grp.encode_request().unwrap();
+    assert_eq!(
+      grp_req.path_and_query(),
+      "/api/v1/referral/points?account_index=42"
+    );
+    assert_eq!(grp_req.auth_token(), Some("grp-secret"));
+    let grp_resp = grp
+      .decode_response(
+        200,
+        br#"{"referrals":[],"user_total_points":10.0,"user_last_week_points":2.0,"user_total_referral_reward_points":1.0,"user_last_week_referral_reward_points":0.2,"reward_point_multiplier":"0.10"}"#,
+      )
+      .unwrap();
+    assert_eq!(
+      grp_resp.reward_point_multiplier(),
+      Some(Decimal::from_str("0.10").unwrap())
+    );
+    assert!(
+      grp
+        .decode_response(400, br#"{"code":20001,"message":"unauthorized"}"#)
+        .unwrap_err()
+        .is_api()
+    );
+
+    // 19. GET /api/v1/referral/stats (required auth)
+    assert!(matches!(
+      GetReferralStats::new(addr, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let grs = GetReferralStats::new(addr, "grs-secret").with_is_eligible(true);
+    assert!(!std::format!("{grs:?}").contains("grs-secret"));
+    let grs_req = grs.encode_request().unwrap();
+    assert_eq!(
+      grs_req.path_and_query(),
+      "/api/v1/referral/stats?l1_address=0x0000000000000000000000000000000000000001&is_eligible=true"
+    );
+    assert_eq!(grs_req.auth_token(), Some("grs-secret"));
+    assert!(
+      grs
+        .decode_response(200, br#"{"code":200,"stats":[]}"#)
+        .unwrap()
+        .stats()
+        .is_empty()
+    );
+
+    // 20. POST /api/v1/referral/update (required auth, weight 3000)
+    assert!(matches!(
+      UpdateReferralCode::new(acc, "NEWCODE", "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      UpdateReferralCode::new(acc, "", "tok")
+        .encode_request()
+        .is_err()
+    );
+    let urc = UpdateReferralCode::new(acc, "NEWCODE", "urc-secret");
+    assert!(!std::format!("{urc:?}").contains("urc-secret"));
+    let urc_req = urc.encode_request().unwrap();
+    assert_eq!(urc_req.method(), HttpMethod::Post);
+    assert_eq!(urc_req.path_and_query(), "/api/v1/referral/update");
+    assert_eq!(urc_req.auth_token(), Some("urc-secret"));
+    assert_eq!(
+      core::str::from_utf8(urc_req.body_bytes()).unwrap(),
+      "account_index=42&new_referral_code=NEWCODE"
+    );
+    assert!(
+      urc
+        .decode_response(200, br#"{"code":200,"success":true}"#)
+        .unwrap()
+        .success()
+    );
+
+    // 21. POST /api/v1/referral/use (required auth, redacts auth_token and signature, weight 3000)
+    assert!(matches!(
+      UseReferralCode::new(addr, "CODE", "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      UseReferralCode::new(addr, "", "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      UseReferralCode::new(addr, "CODE", "tok")
+        .with_signature("")
+        .encode_request()
+        .is_err()
+    );
+    let use_rc = UseReferralCode::new(addr, "LIGHTER42", "use-secret")
+      .with_discord("alice#0001")
+      .with_telegram("@alice")
+      .with_x("alice_x")
+      .with_signature("0xsigsecret")
+      .with_source("web");
+    let use_dbg = std::format!("{use_rc:?}");
+    assert!(!use_dbg.contains("use-secret"));
+    assert!(!use_dbg.contains("0xsigsecret"));
+    let use_req = use_rc.encode_request().unwrap();
+    assert_eq!(use_req.method(), HttpMethod::Post);
+    assert_eq!(use_req.path_and_query(), "/api/v1/referral/use");
+    assert_eq!(use_req.auth_token(), Some("use-secret"));
+    assert_eq!(
+      core::str::from_utf8(use_req.body_bytes()).unwrap(),
+      "l1_address=0x0000000000000000000000000000000000000001&referral_code=LIGHTER42&discord=alice%230001&telegram=%40alice&x=alice_x&signature=0xsigsecret&source=web"
+    );
+    assert!(
+      use_rc
+        .decode_response(200, br#"{"code":200,"message":"ok"}"#)
+        .unwrap()
+        .code()
+        .is_ok()
+    );
+
+    // 22. GET /api/v1/referral/userReferrals (required auth)
+    assert!(matches!(
+      GetUserReferrals::new(addr, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      GetUserReferrals::new(addr, "tok")
+        .with_limit(0)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetUserReferrals::new(addr, "tok")
+        .with_stats_start_timestamp_ms(200)
+        .with_stats_end_timestamp_ms(200)
+        .encode_request()
+        .is_err()
+    );
+    let gur = GetUserReferrals::new(addr, "gur-secret")
+      .with_cursor("rc1")
+      .with_stats_start_timestamp_ms(1_797_552_000_000)
+      .with_stats_end_timestamp_ms(1_798_156_800_000)
+      .with_limit(50)
+      .with_is_eligible(false);
+    assert!(!std::format!("{gur:?}").contains("gur-secret"));
+    let gur_req = gur.encode_request().unwrap();
+    assert_eq!(
+      gur_req.path_and_query(),
+      "/api/v1/referral/userReferrals?l1_address=0x0000000000000000000000000000000000000001&cursor=rc1&stats_start_timestamp=1797552000000&stats_end_timestamp=1798156800000&limit=50&is_eligible=false"
+    );
+    assert_eq!(gur_req.auth_token(), Some("gur-secret"));
+    let gur_resp = gur
+      .decode_response(
+        200,
+        br#"{"code":200,"cursor":"","referrals":[],"used_code":"","totals":{"count":0,"volume":"0","free_maker_volume":"0","free_taker_volume":"0","non_free_maker_volume":"0","non_free_taker_volume":"0","maker_fees_paid":"0","taker_fees_paid":"0","total_referrals":0,"total_premium_referrals":0},"used_code_eligible":false,"l1_eligible":true}"#,
+      )
+      .unwrap();
+    assert!(gur_resp.l1_eligible());
   }
 }

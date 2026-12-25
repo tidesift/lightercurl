@@ -27,6 +27,11 @@ use lightercurl::{
         GetAccount, GetAccountActiveOrders, GetAccountInactiveOrders, GetAccountLimits,
         GetAccountMetadata, GetApiKeys, GetNextNonce,
       },
+      fee_credits::GetLeaseOptions,
+      info::{
+        GetExchangeMetrics, GetExecuteStats, GetPartnerStats, GetPartnerStatsV2,
+        GetPriceOracleInfo, GetTokenList,
+      },
       market::{
         GetAggregatedTrades, GetAssetDetails, GetExchangeStats, GetFundingRates,
         GetMarketPriceCharts, GetOrderBookDetails, GetOrderBookOrders, GetOrderBooks,
@@ -42,7 +47,10 @@ use lightercurl::{
   },
   transport::HttpClientOptions,
   types::{
-    enums::{MarketStatus, MarketType, TxType},
+    enums::{
+      ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod, MarketStatus, MarketType,
+      PartnerStatsPeriod, TxType,
+    },
     ids::{AccountIndex, ApiKeyIndex, MarketId},
     ws::Subscription,
   },
@@ -188,6 +196,58 @@ fn tier0_public_rest_strict_serde() {
     .execute(&GetAggregatedTrades::new(AccountIndex::LLP).with_limit(3))
     .expect("GET /api/v1/aggregatedTrades failed");
   assert!(agg.code().is_ok());
+  pace();
+
+  let lease_opts = client
+    .execute(&GetLeaseOptions)
+    .expect("GET /api/v1/leaseOptions failed");
+  assert!(lease_opts.code().is_ok());
+  pace();
+
+  let metrics = client
+    .execute(&GetExchangeMetrics::new(
+      ExchangeMetricPeriod::Week,
+      ExchangeMetricKind::Volume,
+    ))
+    .expect("GET /api/v1/exchangeMetrics failed");
+  assert!(metrics.code().is_ok());
+  pace();
+
+  let exec_stats = client
+    .execute(&GetExecuteStats::new(ExecuteStatsPeriod::Day))
+    .expect("GET /api/v1/executeStats failed");
+  assert_eq!(exec_stats.period(), ExecuteStatsPeriod::Day);
+  pace();
+
+  let pstats = client
+    .execute(&GetPartnerStats::new(AccountIndex::new(0)).with_period("7d"))
+    .expect("GET /api/v1/partnerStats failed");
+  assert!(pstats.code().is_ok());
+  pace();
+
+  let pstats_v2 = client
+    .execute(
+      &GetPartnerStatsV2::new(vec![AccountIndex::new(0), AccountIndex::LLP])
+        .with_period(PartnerStatsPeriod::SevenDays),
+    )
+    .expect("GET /api/v2/partnerStats failed");
+  assert!(pstats_v2.code().is_ok());
+  assert_eq!(pstats_v2.accounts().len(), 2);
+  pace();
+
+  let oracle = client
+    .execute(&GetPriceOracleInfo::all())
+    .expect("GET /api/v1/priceOracleInfo failed");
+  assert!(oracle.code().is_ok());
+
+  if env == Environment::LIGHTER_MAINNET {
+    pace();
+    let token_list = client
+      .execute(&GetTokenList)
+      .expect("GET /api/v1/tokenlist failed");
+    assert!(token_list.code().is_ok());
+    assert!(!token_list.tokens().is_empty());
+  }
 }
 
 #[test]
