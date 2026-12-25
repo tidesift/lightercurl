@@ -7,8 +7,9 @@ use vitrina::View;
 use crate::{
   Decimal, Utf8Bytes,
   enums::{
-    CancelAllTimeInForce, DepositStatus, ErrorCode, GroupingType, L2TxAttributeType, MarginMode,
-    MarginUpdateDirection, TransferRoute, TxStatus, TxType, WithdrawStatus, WithdrawType,
+    AccountTradingMode, AssetRouteType, CancelAllTimeInForce, DepositStatus, ErrorCode,
+    GroupingType, L2TxAttributeType, MarginMode, MarginUpdateDirection, SettlementType,
+    TransferRoute, TxStatus, TxType, WithdrawStatus, WithdrawType,
   },
   ids::{
     AccountIndex, ApiKeyIndex, AssetId, BlockHeight, ClientOrderIndex, MarketId, Nonce, OrderIndex,
@@ -609,6 +610,861 @@ pub struct UpdateMarginTxInfo {
   /// The transaction nonce.
   nonce: Nonce,
   /// The base64-encoded signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+/// Signed `L2ChangePubKey` (`tx_type = 8`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct ChangePubKeyTxInfo {
+  /// The account index.
+  account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The 40-byte ECgFp5 Schnorr public key (`[40]byte`, serialized as a JSON array of 40 `u8`s).
+  #[cfg_attr(
+    feature = "serde",
+    serde(with = "crate::utils::serde_helpers::byte_array")
+  )]
+  pub_key: [u8; 40],
+  /// The Ethereum L1 wallet authorization signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L1Sig",
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  l1_sig: Utf8Bytes,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded L2 signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+/// Signed `L2CreateSubAccount` (`tx_type = 9`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct CreateSubAccountTxInfo {
+  /// The master account index.
+  account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+/// Signed `L2CreatePublicPool` (`tx_type = 10`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct CreatePublicPoolTxInfo {
+  /// The operator account index.
+  account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The operator fee rate in ticks.
+  operator_fee: i64,
+  /// The initial total pool shares minted.
+  initial_total_shares: i64,
+  /// The minimum operator share ownership rate in ticks.
+  min_operator_share_rate: u16,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+/// Signed `L2UpdatePublicPool` (`tx_type = 11`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct UpdatePublicPoolTxInfo {
+  /// The operator account index.
+  account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The target public pool account index.
+  public_pool_index: AccountIndex,
+  /// The updated pool status flag.
+  status: u8,
+  /// The updated operator fee rate in ticks.
+  operator_fee: i64,
+  /// The updated minimum operator share ownership rate in ticks.
+  min_operator_share_rate: u16,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+/// Signed `L2Transfer` (`tx_type = 12`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct TransferTxInfo {
+  /// The sender account index.
+  from_account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The recipient account index.
+  to_account_index: AccountIndex,
+  /// The transferred asset index (`1..=62`).
+  asset_index: AssetId,
+  /// The source balance route (`Perps` or `Spot`).
+  from_route_type: AssetRouteType,
+  /// The destination balance route (`Perps` or `Spot`).
+  to_route_type: AssetRouteType,
+  /// The scaled transfer amount (`1..=(2^60 - 1)`).
+  amount: i64,
+  /// The scaled USDC transfer fee (`USDCFee`).
+  #[cfg_attr(feature = "serde", serde(rename = "USDCFee"))]
+  usdc_fee: i64,
+  /// The 32-byte transfer memo (`[32]byte`, serialized as a JSON array of 32 `u8`s).
+  memo: [u8; 32],
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded L2 signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// The Ethereum L1 wallet authorization signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L1Sig",
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  l1_sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+/// Signed `L2Withdraw` (`tx_type = 13`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct WithdrawTxInfo {
+  /// The withdrawing account index.
+  from_account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The withdrawn asset index (`1..=62`).
+  asset_index: AssetId,
+  /// The source balance route (`Perps` or `Spot`).
+  route_type: AssetRouteType,
+  /// The scaled withdrawal amount (`0..=(2^60 - 1)`).
+  amount: u64,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+/// Signed `L2MintShares` (`tx_type = 18`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct MintSharesTxInfo {
+  /// The investor account index.
+  account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The target public pool account index.
+  public_pool_index: AccountIndex,
+  /// The number of pool shares to mint.
+  share_amount: i64,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+/// Signed `L2BurnShares` (`tx_type = 19`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct BurnSharesTxInfo {
+  /// The investor account index.
+  account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The target public pool account index.
+  public_pool_index: AccountIndex,
+  /// The number of pool shares to burn.
+  share_amount: i64,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+/// Signed `L2StakeAssets` (`tx_type = 35`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct StakeAssetsTxInfo {
+  /// The staker account index.
+  account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The target staking pool account index.
+  staking_pool_index: AccountIndex,
+  /// The number of staking shares to mint.
+  share_amount: i64,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+/// Signed `L2UnstakeAssets` (`tx_type = 36`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct UnstakeAssetsTxInfo {
+  /// The staker account index.
+  account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The target staking pool account index.
+  staking_pool_index: AccountIndex,
+  /// The number of staking shares to unstake.
+  share_amount: i64,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+/// Signed `L2UpdateAccountConfig` (`tx_type = 41`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct UpdateAccountConfigTxInfo {
+  /// The account index.
+  account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The target account trading mode (`Classic` or `Unified`).
+  account_trading_mode: AccountTradingMode,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+/// Signed `L2UpdateAccountAssetConfig` (`tx_type = 42`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct UpdateAccountAssetConfigTxInfo {
+  /// The account index.
+  account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The target asset index (`1..=62`).
+  asset_index: AssetId,
+  /// The numeric asset margin mode code.
+  asset_margin_mode: u8,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+/// Signed `L2ApproveIntegrator` (`tx_type = 45`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct ApproveIntegratorTxInfo {
+  /// The approving user account index.
+  account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The approved integrator account index.
+  integrator_account_index: AccountIndex,
+  /// Maximum perpetual taker fee in millionths.
+  max_perps_taker_fee: u32,
+  /// Maximum perpetual maker fee in millionths.
+  max_perps_maker_fee: u32,
+  /// Maximum spot taker fee in millionths.
+  max_spot_taker_fee: u32,
+  /// Maximum spot maker fee in millionths.
+  max_spot_maker_fee: u32,
+  /// The approval expiration timestamp in Unix milliseconds.
+  approval_expiry: i64,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded L2 signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// The Ethereum L1 wallet authorization signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L1Sig",
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  l1_sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+/// Signed `BinaryOptionsOperatorCreateMarket` (`tx_type = 49`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct BinaryOptionsOperatorCreateMarketTxInfo {
+  /// The operator account index.
+  account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The operator market slot (`MarketIndex` on the JSON wire).
+  #[cfg_attr(feature = "serde", serde(rename = "MarketIndex"))]
+  market_slot: i16,
+  /// The numeric market type code.
+  market_type: u8,
+  /// The base asset ID (`0` when unused).
+  base_asset_id: AssetId,
+  /// The quote asset ID.
+  quote_asset_id: AssetId,
+  /// The market trading start timestamp in Unix milliseconds (`StartTimestamp` on the JSON wire).
+  start_timestamp: i64,
+  /// The market trading end timestamp in Unix milliseconds (`EndTimestamp` on the JSON wire).
+  end_timestamp: i64,
+  /// The size extension multiplier.
+  size_extension_multiplier: i64,
+  /// The quote extension multiplier.
+  quote_extension_multiplier: i64,
+  /// The settlement payout cap.
+  settlement_cap: u32,
+  /// The binary-options settlement curve type (`Discrete` or `Continuous`).
+  settlement_type: SettlementType,
+  /// The default market price.
+  default_price: u32,
+  /// The taker fee in ticks.
+  taker_fee: u32,
+  /// The maker fee in ticks.
+  maker_fee: u32,
+  /// The scaled minimum base order amount.
+  min_base_amount: i64,
+  /// The scaled minimum quote order notional.
+  min_quote_amount: i64,
+  /// The scaled maximum single-order quote notional.
+  order_quote_limit: i64,
+  /// The scaled open-interest cap.
+  open_interest_limit: i64,
+  #[view(skip)]
+  is_frozen: u8,
+  /// The 32-byte UTF-8 / zero-padded market symbol (`[32]byte`, serialized as a JSON array of 32 `u8`s).
+  symbol: [u8; 32],
+  /// The decimal precision for order sizes.
+  size_decimals: u8,
+  /// The decimal precision for order prices.
+  price_decimals: u8,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+impl BinaryOptionsOperatorCreateMarketTxInfo {
+  /// Returns `true` if `is_frozen` is non-zero.
+  #[inline]
+  pub const fn is_frozen(&self) -> bool {
+    self.is_frozen != 0
+  }
+}
+
+/// Signed `BinaryOptionsOperatorSettleMarket` (`tx_type = 50`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct BinaryOptionsOperatorSettleMarketTxInfo {
+  /// The operator account index.
+  account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The operator market slot (`MarketIndex` on the JSON wire).
+  #[cfg_attr(feature = "serde", serde(rename = "MarketIndex"))]
+  market_slot: i16,
+  /// The public market identifier (`PublicMarketIndex` on the JSON wire).
+  public_market_index: MarketId,
+  /// The scaled settlement price.
+  settlement_price: u32,
+  #[view(skip)]
+  is_refund: u8,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+impl BinaryOptionsOperatorSettleMarketTxInfo {
+  /// Returns `true` if `is_refund` is non-zero.
+  #[inline]
+  pub const fn is_refund(&self) -> bool {
+    self.is_refund != 0
+  }
+}
+
+/// Signed `BinaryOptionsOperatorUpdateMarket` (`tx_type = 52`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct BinaryOptionsOperatorUpdateMarketTxInfo {
+  /// The operator account index.
+  account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The operator market slot (`MarketIndex` on the JSON wire).
+  #[cfg_attr(feature = "serde", serde(rename = "MarketIndex"))]
+  market_slot: i16,
+  /// The public market identifier (`PublicMarketIndex` on the JSON wire).
+  public_market_index: MarketId,
+  /// The updated trading start timestamp in Unix milliseconds (`StartTimestamp` on the JSON wire).
+  start_timestamp: i64,
+  /// The updated trading end timestamp in Unix milliseconds (`EndTimestamp` on the JSON wire).
+  end_timestamp: i64,
+  /// The updated taker fee in ticks.
+  taker_fee: u32,
+  /// The updated maker fee in ticks.
+  maker_fee: u32,
+  /// The updated liquidation fee in ticks.
+  liquidation_fee: u32,
+  /// The updated scaled minimum base order amount.
+  min_base_amount: i64,
+  /// The updated scaled minimum quote order notional.
+  min_quote_amount: i64,
+  /// The updated scaled maximum single-order quote notional.
+  order_quote_limit: i64,
+  /// The updated scaled open-interest cap.
+  open_interest_limit: i64,
+  #[view(skip)]
+  is_frozen: u8,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  sig: Utf8Bytes,
+  /// Optional L2 transaction attributes.
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L2TxAttributes",
+      default,
+      skip_serializing_if = "L2TxAttributes::is_empty"
+    )
+  )]
+  attributes: L2TxAttributes,
+}
+
+impl BinaryOptionsOperatorUpdateMarketTxInfo {
+  /// Returns `true` if `is_frozen` is non-zero.
+  #[inline]
+  pub const fn is_frozen(&self) -> bool {
+    self.is_frozen != 0
+  }
+}
+
+/// Signed `L2ChangeECDSAPubKey` (`tx_type = 54`) JSON wire payload (`tx_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
+#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+pub struct ChangeEcdsaPubKeyTxInfo {
+  /// The account index.
+  account_index: AccountIndex,
+  /// The API key index.
+  api_key_index: ApiKeyIndex,
+  /// The 33-byte compressed SEC1 secp256k1 public key (`[33]byte`, serialized as a JSON array of 33 `u8`s).
+  #[cfg_attr(
+    feature = "serde",
+    serde(with = "crate::utils::serde_helpers::byte_array")
+  )]
+  pub_key: [u8; 33],
+  /// The Ethereum L1 wallet authorization signature string.
+  #[view(get(const = false))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "L1Sig",
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_utf8_bytes"
+    )
+  )]
+  l1_sig: Utf8Bytes,
+  /// The transaction expiration timestamp in Unix milliseconds.
+  expired_at: i64,
+  /// The transaction nonce.
+  nonce: Nonce,
+  /// The base64-encoded L2 signature string.
   #[view(get(const = false))]
   #[cfg_attr(
     feature = "serde",
