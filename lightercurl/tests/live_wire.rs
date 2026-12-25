@@ -29,6 +29,10 @@ use lightercurl::{
       },
       binary_options::{GetEvents, GetOperatorMarkets, GetUpDownCandles},
       fee_credits::GetLeaseOptions,
+      guilds::{
+        GetGuild, GetGuildByReferralCode, GetGuildDuel, GetGuildDuelList, GetGuildDuelMetrics,
+        GetGuildLeaderboard, GetGuildList,
+      },
       info::{
         GetExchangeMetrics, GetExecuteStats, GetPartnerStats, GetPartnerStatsV2,
         GetPriceOracleInfo, GetTokenList,
@@ -49,8 +53,8 @@ use lightercurl::{
   transport::HttpClientOptions,
   types::{
     enums::{
-      ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod, MarketStatus, MarketType,
-      PartnerStatsPeriod, TxType, UpDownCandleResolution,
+      ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod, GuildDuelListStatus,
+      MarketStatus, MarketType, PartnerStatsPeriod, TxType, UpDownCandleResolution,
     },
     ids::{AccountIndex, ApiKeyIndex, MarketId},
     ws::Subscription,
@@ -276,6 +280,48 @@ fn tier0_public_rest_strict_serde() {
     )
     .expect("GET /api/v1/upDownCandles failed");
   assert!(ud_candles.code().is_ok());
+  pace();
+
+  let duel_metrics = client
+    .execute(&GetGuildDuelMetrics)
+    .expect("GET /api/v1/guild/duel/metrics failed");
+  assert!(duel_metrics.code().is_ok());
+  pace();
+
+  let guild_list = client
+    .execute(&GetGuildList::new().with_limit(3))
+    .expect("GET /api/v1/guild/list failed");
+  assert!(guild_list.code().is_ok());
+  if let Some(first_guild) = guild_list.guilds().first() {
+    pace();
+    let guild = client
+      .execute(&GetGuild::new(first_guild.guild_id()).with_include_positions(true))
+      .expect("GET /api/v1/guild failed");
+    assert!(guild.code().is_ok());
+  }
+  pace();
+
+  let guild_by_ref = client
+    .execute(&GetGuildByReferralCode::new("NONEXISTENT_TEST_CODE"))
+    .expect("GET /api/v1/guild/byReferralCode failed");
+  assert!(guild_by_ref.code().is_ok());
+  pace();
+
+  let open_duels = client
+    .execute(
+      &GetGuildDuelList::new()
+        .with_status(GuildDuelListStatus::Open)
+        .with_limit(3),
+    )
+    .expect("GET /api/v1/guild/duel/list failed");
+  assert!(open_duels.code().is_ok());
+  if let Some(first_duel) = open_duels.duels().first() {
+    pace();
+    let duel = client
+      .execute(&GetGuildDuel::new(first_duel.duel_id()))
+      .expect("GET /api/v1/guild/duel failed");
+    assert!(duel.code().is_ok());
+  }
 
   if env == Environment::LIGHTER_MAINNET {
     pace();
@@ -284,6 +330,12 @@ fn tier0_public_rest_strict_serde() {
       .expect("GET /api/v1/tokenlist failed");
     assert!(token_list.code().is_ok());
     assert!(!token_list.tokens().is_empty());
+    pace();
+
+    let guild_lb = client
+      .execute(&GetGuildLeaderboard::new().with_limit(3))
+      .expect("GET /api/v1/guild/leaderboard failed");
+    assert!(guild_lb.code().is_ok());
   }
 }
 

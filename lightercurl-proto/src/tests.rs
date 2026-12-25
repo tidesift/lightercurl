@@ -542,6 +542,40 @@ mod heap_tests {
       "rfq-sec",
     );
     assert!(!std::format!("{upd_rfq:?}").contains("rfq-sec"));
+
+    let _ = crate::http::guilds::GetGuild::new(1).with_include_positions(true);
+    let _ = crate::http::guilds::GetGuildByReferralCode::new("CODE");
+    let _ = crate::http::guilds::GetGuildList::new().with_limit(5);
+    let _ = crate::http::guilds::GetGuildLeaderboard::new().with_limit(5);
+    let _ = crate::http::guilds::GetGuildDuel::new(1);
+    let _ = crate::http::guilds::GetGuildDuelList::new().with_limit(5);
+    let _ = crate::http::guilds::GetGuildDuelMetrics;
+    let g_mem = crate::http::guilds::GetGuildMembership::new(acc, "gm-sec");
+    assert!(!std::format!("{g_mem:?}").contains("gm-sec"));
+    let g_my = crate::http::guilds::GetMyGuildDuel::new(acc, 1, "gmy-sec");
+    assert!(!std::format!("{g_my:?}").contains("gmy-sec"));
+    let g_mys = crate::http::guilds::GetMyGuildDuels::new(acc, "gmys-sec");
+    assert!(!std::format!("{g_mys:?}").contains("gmys-sec"));
+    let g_acc = crate::http::guilds::AcceptGuildDuel::new(acc, 1, 1, "gacc-sec");
+    assert!(!std::format!("{g_acc:?}").contains("gacc-sec"));
+    let g_chal = crate::http::guilds::ChallengeGuildDuel::new(
+      acc,
+      lightercurl_types::enums::GuildDuelMetric::PnlSqrtCapital,
+      1_000_000_000,
+      1_798_279_200_000,
+      172_800,
+      3,
+      "gchal-sec",
+    );
+    assert!(!std::format!("{g_chal:?}").contains("gchal-sec"));
+    let g_dec = crate::http::guilds::DeclineGuildDuel::new(acc, 1, 1, "gdec-sec");
+    assert!(!std::format!("{g_dec:?}").contains("gdec-sec"));
+    let g_stk = crate::http::guilds::StakeGuildDuel::new(acc, 1, "0x01", "gstk-sec");
+    assert!(!std::format!("{g_stk:?}").contains("gstk-sec"));
+    let g_join = crate::http::guilds::RequestJoinGuild::new(acc, 1, "gjoin-sec");
+    assert!(!std::format!("{g_join:?}").contains("gjoin-sec"));
+    let g_lv = crate::http::guilds::LeaveGuild::new(acc, "glv-sec");
+    assert!(!std::format!("{g_lv:?}").contains("glv-sec"));
   }
 }
 
@@ -555,12 +589,12 @@ mod serde_proto_tests {
     enums::{
       BridgeDepositStatus, BridgeDepositStep, CandleResolution, ErrorCode, EventKind, EventSortBy,
       ExchangeMetricFilter, ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod,
-      ExportRecordType, ExportSideFilter, ExportTradeTypeFilter, LeaderboardTimeWindow,
-      LeaseStatus, MarketFilterKind, MarketKind, NotificationKind, OrderFillType,
-      PartnerStatsPeriod, PnlLeaderboardSortBy, PointsLeaderboardType, RfqDirection,
-      RfqResponseStatus, RfqStatus, RfqUpdateStatus, TokenAssetType, TokenLogoExtension,
-      TokenMarketKind, TradeRole, TradeRoleFilter, TradeType, TxType, UpDownCandleResolution,
-      VolumeQuotaPurchaseStatus,
+      ExportRecordType, ExportSideFilter, ExportTradeTypeFilter, GuildDuelListStatus,
+      GuildDuelMetric, GuildDuelStatus, LeaderboardTimeWindow, LeaseStatus, MarketFilterKind,
+      MarketKind, MyGuildDuelsStatus, NotificationKind, OrderFillType, PartnerStatsPeriod,
+      PnlLeaderboardSortBy, PointsLeaderboardType, RfqDirection, RfqResponseStatus, RfqStatus,
+      RfqUpdateStatus, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole,
+      TradeRoleFilter, TradeType, TxType, UpDownCandleResolution, VolumeQuotaPurchaseStatus,
     },
     ids::{AccountIndex, ApiKeyIndex, AssetId, BatchNumber, BlockHeight, MarketId, Nonce},
     rest::{rfq::RfqMetadata, tx::ReqSendTx},
@@ -594,6 +628,12 @@ mod serde_proto_tests {
         GetExplorerBlocks, GetExplorerLog, GetExplorerMarkets, GetExplorerTotal,
       },
       fee_credits::{GetLeaseOptions, GetLeases, LitLease},
+      guilds::{
+        AcceptGuildDuel, ChallengeGuildDuel, DeclineGuildDuel, GetGuild, GetGuildByReferralCode,
+        GetGuildDuel, GetGuildDuelList, GetGuildDuelMetrics, GetGuildLeaderboard, GetGuildList,
+        GetGuildMembership, GetMyGuildDuel, GetMyGuildDuels, LeaveGuild, RequestJoinGuild,
+        StakeGuildDuel,
+      },
       info::{
         GetExchangeMetrics, GetExecuteStats, GetPartnerStats, GetPartnerStatsV2,
         GetPriceOracleInfo, GetSyntheticSpotInfo, GetTokenList,
@@ -2479,6 +2519,36 @@ mod serde_proto_tests {
       300,
       300,
     );
+
+    // Guild operations (16)
+    assert_weights(&GetGuild::new(1), 300, 300);
+    assert_weights(&GetGuildByReferralCode::new("CODE"), 300, 300);
+    assert_weights(&GetGuildList::new(), 300, 300);
+    assert_weights(&GetGuildLeaderboard::new(), 300, 300);
+    assert_weights(&GetGuildDuel::new(1), 300, 300);
+    assert_weights(&GetGuildDuelList::new(), 300, 300);
+    assert_weights(&GetGuildDuelMetrics, 300, 300);
+    assert_weights(&GetGuildMembership::new(acc, "tok"), 300, 300);
+    assert_weights(&GetMyGuildDuel::new(acc, 1, "tok"), 300, 300);
+    assert_weights(&GetMyGuildDuels::new(acc, "tok"), 300, 300);
+    assert_weights(&AcceptGuildDuel::new(acc, 1, 1, "tok"), 300, 300);
+    assert_weights(
+      &ChallengeGuildDuel::new(
+        acc,
+        GuildDuelMetric::PnlSqrtCapital,
+        1_000_000_000,
+        1_798_279_200_000,
+        172_800,
+        3,
+        "tok",
+      ),
+      300,
+      300,
+    );
+    assert_weights(&DeclineGuildDuel::new(acc, 1, 1, "tok"), 300, 300);
+    assert_weights(&StakeGuildDuel::new(acc, 1, "0x01", "tok"), 300, 300);
+    assert_weights(&RequestJoinGuild::new(acc, 1, "tok"), 300, 300);
+    assert_weights(&LeaveGuild::new(acc, "tok"), 300, 300);
 
     // Explorer operations (8)
     assert_weights(&GetExplorerBlocks::default(), 1, 1);
@@ -4598,6 +4668,510 @@ mod serde_proto_tests {
     assert!(
       urfq
         .decode_response(400, br#"{"code":20001,"message":"invalid rfq"}"#)
+        .unwrap_err()
+        .is_api()
+    );
+  }
+
+  #[test]
+  fn guild_and_duel_operations() {
+    let acc = AccountIndex::new(42);
+    let addr1 = Address::from([1u8; 20]);
+    let addr2 = Address::from([2u8; 20]);
+    let sample_duel_json = br#"{"code":200,"duel":{"duel_id":1,"status":"proposed","challenger":{"guild_id":7,"name":"Alpha","leader_l1":"0x0101010101010101010101010101010101010101","roster_size":0,"stake_status":"","staked_amount":0,"stake_tx_hash":""},"challenged":{"guild_id":0,"name":"","leader_l1":"","roster_size":0,"stake_status":"","staked_amount":0,"stake_tx_hash":""},"created_at":1798019505896},"offers":[],"roster":[],"stakes":[],"payouts":[],"scores":[]}"#;
+
+    // 1. GET /api/v1/guild (public read + Authenticated<Op>)
+    assert!(GetGuild::new(0).encode_request().is_err());
+    let g_min = GetGuild::new(34);
+    assert_eq!(g_min.guild_id(), 34);
+    assert_eq!(g_min.include_positions(), None);
+    assert_eq!(
+      g_min.encode_request().unwrap().path_and_query(),
+      "/api/v1/guild?guild_id=34"
+    );
+    let g_pos = GetGuild::new(34)
+      .with_include_positions(true)
+      .authenticated("guild-read-tok");
+    let g_pos_req = g_pos.encode_request().unwrap();
+    assert_eq!(g_pos_req.auth_token(), Some("guild-read-tok"));
+    assert_eq!(
+      g_pos_req.path_and_query(),
+      "/api/v1/guild?guild_id=34&include_positions=true"
+    );
+    let g_resp = g_min
+      .decode_response(
+        200,
+        br#"{"code":200,"guild_id":34,"name":"Indonesia","description":"","accepts_join_requests":true,"max_members":100,"leader_l1":"0x0101010101010101010101010101010101010101","member_count":3,"created_at":1,"members":[],"competitions":[],"in_duel":false}"#,
+      )
+      .unwrap();
+    assert_eq!(g_resp.guild_id(), 34);
+    assert_eq!(g_resp.name(), "Indonesia");
+
+    // 2. GET /api/v1/guild/byReferralCode (public read)
+    assert!(GetGuildByReferralCode::new("").encode_request().is_err());
+    let by_ref = GetGuildByReferralCode::new("ALPHA+1");
+    assert_eq!(by_ref.code(), "ALPHA+1");
+    assert_eq!(
+      by_ref.encode_request().unwrap().path_and_query(),
+      "/api/v1/guild/byReferralCode?code=ALPHA%2B1"
+    );
+    let by_ref_resp = by_ref.decode_response(200, br#"{"code":200}"#).unwrap();
+    assert!(by_ref_resp.guild().is_none());
+
+    // 3. GET /api/v1/guild/list (public read)
+    assert!(GetGuildList::new().with_limit(0).encode_request().is_err());
+    assert_eq!(
+      GetGuildList::new()
+        .encode_request()
+        .unwrap()
+        .path_and_query(),
+      "/api/v1/guild/list"
+    );
+    let glist = GetGuildList::new()
+      .with_limit(20)
+      .with_offset(40)
+      .with_search("alpha desk");
+    assert_eq!(
+      glist.encode_request().unwrap().path_and_query(),
+      "/api/v1/guild/list?limit=20&offset=40&search=alpha%20desk"
+    );
+    let glist_resp = glist
+      .decode_response(200, br#"{"code":200,"total":0,"guilds":[]}"#)
+      .unwrap();
+    assert_eq!(glist_resp.total(), 0);
+
+    // 4. GET /api/v1/guild/leaderboard (public read)
+    assert!(
+      GetGuildLeaderboard::new()
+        .with_guild_id(-1)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetGuildLeaderboard::new()
+        .with_limit(0)
+        .encode_request()
+        .is_err()
+    );
+    assert_eq!(
+      GetGuildLeaderboard::new()
+        .encode_request()
+        .unwrap()
+        .path_and_query(),
+      "/api/v1/guild/leaderboard"
+    );
+    let glb = GetGuildLeaderboard::new()
+      .with_time_window(LeaderboardTimeWindow::SevenDays)
+      .with_guild_id(34)
+      .with_search("Indo")
+      .with_limit(10)
+      .with_offset(5);
+    assert_eq!(
+      glb.encode_request().unwrap().path_and_query(),
+      "/api/v1/guild/leaderboard?time_window=7d&guild_id=34&search=Indo&limit=10&offset=5"
+    );
+    let glb_resp = glb
+      .decode_response(
+        200,
+        br#"{"code":200,"ranked_guild_count":0,"total_guild_count":0,"updated_at":1,"entries":[]}"#,
+      )
+      .unwrap();
+    assert!(glb_resp.entries().is_empty());
+
+    // 5. GET /api/v1/guild/duel (public read)
+    assert!(GetGuildDuel::new(0).encode_request().is_err());
+    let gd = GetGuildDuel::new(1);
+    assert_eq!(gd.duel_id(), 1);
+    assert_eq!(
+      gd.encode_request().unwrap().path_and_query(),
+      "/api/v1/guild/duel?duel_id=1"
+    );
+    let gd_resp = gd.decode_response(200, sample_duel_json).unwrap();
+    assert_eq!(gd_resp.duel().status(), GuildDuelStatus::Proposed);
+    assert_eq!(gd_resp.duel().challenged().leader_l1(), None);
+
+    // 6. GET /api/v1/guild/duel/list (public read)
+    assert!(
+      GetGuildDuelList::new()
+        .with_guild_id(-1)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetGuildDuelList::new()
+        .with_limit(0)
+        .encode_request()
+        .is_err()
+    );
+    assert_eq!(
+      GetGuildDuelList::new()
+        .encode_request()
+        .unwrap()
+        .path_and_query(),
+      "/api/v1/guild/duel/list"
+    );
+    let gdl = GetGuildDuelList::new()
+      .with_guild_id(7)
+      .with_status(GuildDuelListStatus::Open)
+      .with_limit(15)
+      .with_cursor("c+1");
+    assert_eq!(
+      gdl.encode_request().unwrap().path_and_query(),
+      "/api/v1/guild/duel/list?guild_id=7&status=open&limit=15&cursor=c%2B1"
+    );
+    let gdl_resp = gdl
+      .decode_response(200, br#"{"code":200,"duels":[]}"#)
+      .unwrap();
+    assert!(gdl_resp.duels().is_empty());
+
+    // 7. GET /api/v1/guild/duel/metrics (public read)
+    let gdm_req = GetGuildDuelMetrics.encode_request().unwrap();
+    assert_eq!(gdm_req.path_and_query(), "/api/v1/guild/duel/metrics");
+    let gdm_resp = GetGuildDuelMetrics
+      .decode_response(200, br#"{"code":200,"metrics":["pnl_sqrt_capital"]}"#)
+      .unwrap();
+    assert_eq!(gdm_resp.metrics()[0].as_str(), "pnl_sqrt_capital");
+
+    // 8. GET /api/v1/guild/membership (required auth)
+    assert!(matches!(
+      GetGuildMembership::new(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let gm = GetGuildMembership::new(acc, "gm-secret");
+    assert!(!std::format!("{gm:?}").contains("gm-secret"));
+    let gm_req = gm.encode_request().unwrap();
+    assert_eq!(gm_req.auth_token(), Some("gm-secret"));
+    assert_eq!(
+      gm_req.path_and_query(),
+      "/api/v1/guild/membership?account_index=42"
+    );
+    let gm_resp = gm
+      .decode_response(
+        200,
+        br#"{"code":200,"status":"none","pending_requests":[],"pending_invites":[]}"#,
+      )
+      .unwrap();
+    assert_eq!(gm_resp.status(), "none");
+
+    // 9. GET /api/v1/guild/myDuel (required auth)
+    assert!(matches!(
+      GetMyGuildDuel::new(acc, 1, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(GetMyGuildDuel::new(acc, 0, "tok").encode_request().is_err());
+    let gmd = GetMyGuildDuel::new(acc, 42, "gmd-secret");
+    assert!(!std::format!("{gmd:?}").contains("gmd-secret"));
+    let gmd_req = gmd.encode_request().unwrap();
+    assert_eq!(gmd_req.auth_token(), Some("gmd-secret"));
+    assert_eq!(
+      gmd_req.path_and_query(),
+      "/api/v1/guild/myDuel?account_index=42&duel_id=42"
+    );
+    assert_eq!(
+      gmd
+        .decode_response(200, sample_duel_json)
+        .unwrap()
+        .duel()
+        .duel_id(),
+      1
+    );
+
+    // 10. GET /api/v1/guild/myDuels (required auth)
+    assert!(matches!(
+      GetMyGuildDuels::new(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      GetMyGuildDuels::new(acc, "tok")
+        .with_limit(0)
+        .encode_request()
+        .is_err()
+    );
+    let gmds = GetMyGuildDuels::new(acc, "gmds-secret")
+      .with_status(MyGuildDuelsStatus::Active)
+      .with_limit(25)
+      .with_cursor("c2");
+    assert!(!std::format!("{gmds:?}").contains("gmds-secret"));
+    let gmds_req = gmds.encode_request().unwrap();
+    assert_eq!(gmds_req.auth_token(), Some("gmds-secret"));
+    assert_eq!(
+      gmds_req.path_and_query(),
+      "/api/v1/guild/myDuels?account_index=42&status=active&limit=25&cursor=c2"
+    );
+    assert_eq!(
+      gmds
+        .decode_response(200, br#"{"code":200,"next_cursor":"c3","duels":[]}"#)
+        .unwrap()
+        .next_cursor(),
+      Some("c3")
+    );
+
+    // 11. POST /api/v1/guild/duel/accept (required auth)
+    assert!(matches!(
+      AcceptGuildDuel::new(acc, 1, 2, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      AcceptGuildDuel::new(acc, 0, 2, "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      AcceptGuildDuel::new(acc, 1, 0, "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      AcceptGuildDuel::new(acc, 1, 2, "tok")
+        .with_l1_addresses(std::vec![])
+        .encode_request()
+        .is_err()
+    );
+    let agd =
+      AcceptGuildDuel::new(acc, 1, 2, "agd-secret").with_l1_addresses(std::vec![addr1, addr2]);
+    assert!(!std::format!("{agd:?}").contains("agd-secret"));
+    let agd_req = agd.encode_request().unwrap();
+    assert_eq!(agd_req.method(), HttpMethod::Post);
+    assert_eq!(agd_req.path_and_query(), "/api/v1/guild/duel/accept");
+    assert_eq!(
+      agd_req.content_type(),
+      Some("application/x-www-form-urlencoded")
+    );
+    assert_eq!(agd_req.auth_token(), Some("agd-secret"));
+    assert_eq!(
+      core::str::from_utf8(agd_req.body_bytes()).unwrap(),
+      "account_index=42&duel_id=1&offer_id=2&l1_addresses=0x0101010101010101010101010101010101010101%2C0x0202020202020202020202020202020202020202"
+    );
+    assert!(agd.decode_response(200, sample_duel_json).is_ok());
+
+    // 12. POST /api/v1/guild/duel/challenge (required auth)
+    assert!(matches!(
+      ChallengeGuildDuel::new(
+        acc,
+        GuildDuelMetric::PnlSqrtCapital,
+        1_000_000_000,
+        1_798_279_200_000,
+        172_800,
+        3,
+        "",
+      )
+      .encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      ChallengeGuildDuel::new(
+        acc,
+        GuildDuelMetric::PnlSqrtCapital,
+        0,
+        1_798_279_200_000,
+        172_800,
+        3,
+        "tok",
+      )
+      .encode_request()
+      .is_err()
+    );
+    assert!(
+      ChallengeGuildDuel::new(
+        acc,
+        GuildDuelMetric::PnlSqrtCapital,
+        1_000_000_000,
+        0,
+        172_800,
+        3,
+        "tok",
+      )
+      .encode_request()
+      .is_err()
+    );
+    assert!(
+      ChallengeGuildDuel::new(
+        acc,
+        GuildDuelMetric::PnlSqrtCapital,
+        1_000_000_000,
+        1_798_279_200_000,
+        0,
+        3,
+        "tok",
+      )
+      .encode_request()
+      .is_err()
+    );
+    assert!(
+      ChallengeGuildDuel::new(
+        acc,
+        GuildDuelMetric::PnlSqrtCapital,
+        1_000_000_000,
+        1_798_279_200_000,
+        172_800,
+        0,
+        "tok",
+      )
+      .encode_request()
+      .is_err()
+    );
+    assert!(
+      ChallengeGuildDuel::new(
+        acc,
+        GuildDuelMetric::PnlSqrtCapital,
+        1_000_000_000,
+        1_798_279_200_000,
+        172_800,
+        3,
+        "tok",
+      )
+      .with_target_guild_id(-1)
+      .encode_request()
+      .is_err()
+    );
+    assert!(
+      ChallengeGuildDuel::new(
+        acc,
+        GuildDuelMetric::PnlSqrtCapital,
+        1_000_000_000,
+        1_798_279_200_000,
+        172_800,
+        3,
+        "tok",
+      )
+      .with_l1_addresses(std::vec![])
+      .encode_request()
+      .is_err()
+    );
+    let cgd = ChallengeGuildDuel::new(
+      acc,
+      GuildDuelMetric::PnlSqrtCapital,
+      2_000_000_000,
+      1_798_279_200_000,
+      259_200,
+      3,
+      "cgd-secret",
+    )
+    .with_target_guild_id(8)
+    .with_message("72h battle")
+    .with_l1_addresses(std::vec![addr1]);
+    assert!(!std::format!("{cgd:?}").contains("cgd-secret"));
+    let cgd_req = cgd.encode_request().unwrap();
+    assert_eq!(cgd_req.method(), HttpMethod::Post);
+    assert_eq!(cgd_req.path_and_query(), "/api/v1/guild/duel/challenge");
+    assert_eq!(cgd_req.auth_token(), Some("cgd-secret"));
+    assert_eq!(
+      core::str::from_utf8(cgd_req.body_bytes()).unwrap(),
+      "account_index=42&target_guild_id=8&metric=pnl_sqrt_capital&stake_amount=2000000000&start_time=1798279200000&duration_secs=259200&min_members=3&message=72h%20battle&l1_addresses=0x0101010101010101010101010101010101010101"
+    );
+    assert!(cgd.decode_response(200, sample_duel_json).is_ok());
+
+    // 13. POST /api/v1/guild/duel/decline (required auth)
+    assert!(matches!(
+      DeclineGuildDuel::new(acc, 1, 2, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      DeclineGuildDuel::new(acc, 0, 2, "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      DeclineGuildDuel::new(acc, 1, 0, "tok")
+        .encode_request()
+        .is_err()
+    );
+    let dgd = DeclineGuildDuel::new(acc, 1, 2, "dgd-secret");
+    assert!(!std::format!("{dgd:?}").contains("dgd-secret"));
+    let dgd_req = dgd.encode_request().unwrap();
+    assert_eq!(dgd_req.method(), HttpMethod::Post);
+    assert_eq!(dgd_req.path_and_query(), "/api/v1/guild/duel/decline");
+    assert_eq!(dgd_req.auth_token(), Some("dgd-secret"));
+    assert_eq!(
+      core::str::from_utf8(dgd_req.body_bytes()).unwrap(),
+      "account_index=42&duel_id=1&offer_id=2"
+    );
+    assert!(dgd.decode_response(200, sample_duel_json).is_ok());
+
+    // 14. POST /api/v1/guild/duel/stake (required auth)
+    assert!(matches!(
+      StakeGuildDuel::new(acc, 1, "0xdeadbeef", "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      StakeGuildDuel::new(acc, 0, "0xdeadbeef", "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      StakeGuildDuel::new(acc, 1, "", "tok")
+        .encode_request()
+        .is_err()
+    );
+    let sgd = StakeGuildDuel::new(acc, 1, "0xdeadbeef", "sgd-secret");
+    assert!(!std::format!("{sgd:?}").contains("sgd-secret"));
+    let sgd_req = sgd.encode_request().unwrap();
+    assert_eq!(sgd_req.method(), HttpMethod::Post);
+    assert_eq!(sgd_req.path_and_query(), "/api/v1/guild/duel/stake");
+    assert_eq!(sgd_req.auth_token(), Some("sgd-secret"));
+    assert_eq!(
+      core::str::from_utf8(sgd_req.body_bytes()).unwrap(),
+      "account_index=42&duel_id=1&tx_hash=0xdeadbeef"
+    );
+    assert!(sgd.decode_response(200, sample_duel_json).is_ok());
+
+    // 15. POST /api/v1/guild/join/request (required auth)
+    assert!(matches!(
+      RequestJoinGuild::new(acc, 7, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      RequestJoinGuild::new(acc, 0, "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      RequestJoinGuild::new(acc, 7, "tok")
+        .with_source("")
+        .encode_request()
+        .is_err()
+    );
+    let rjg = RequestJoinGuild::new(acc, 7, "rjg-secret").with_source("referral_prompt");
+    assert!(!std::format!("{rjg:?}").contains("rjg-secret"));
+    let rjg_req = rjg.encode_request().unwrap();
+    assert_eq!(rjg_req.method(), HttpMethod::Post);
+    assert_eq!(rjg_req.path_and_query(), "/api/v1/guild/join/request");
+    assert_eq!(rjg_req.auth_token(), Some("rjg-secret"));
+    assert_eq!(
+      core::str::from_utf8(rjg_req.body_bytes()).unwrap(),
+      "account_index=42&guild_id=7&source=referral_prompt"
+    );
+    let rjg_resp = rjg
+      .decode_response(
+        200,
+        br#"{"code":200,"request":{"request_id":301,"guild_id":7,"guild_name":"Alpha","l1_address":"0x0101010101010101010101010101010101010101","status":"pending","source":"referral_prompt","created_at":1,"expires_at":2}}"#,
+      )
+      .unwrap();
+    assert_eq!(rjg_resp.request().request_id(), 301);
+
+    // 16. POST /api/v1/guild/leave (required auth)
+    assert!(matches!(
+      LeaveGuild::new(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let lg = LeaveGuild::new(acc, "lg-secret");
+    assert!(!std::format!("{lg:?}").contains("lg-secret"));
+    let lg_req = lg.encode_request().unwrap();
+    assert_eq!(lg_req.method(), HttpMethod::Post);
+    assert_eq!(lg_req.path_and_query(), "/api/v1/guild/leave");
+    assert_eq!(lg_req.auth_token(), Some("lg-secret"));
+    assert_eq!(
+      core::str::from_utf8(lg_req.body_bytes()).unwrap(),
+      "account_index=42"
+    );
+    assert!(
+      lg.decode_response(200, br#"{"code":200,"message":"ok"}"#)
+        .unwrap()
+        .code()
+        .is_ok()
+    );
+    assert!(
+      lg.decode_response(400, br#"{"code":20001,"message":"not in guild"}"#)
         .unwrap_err()
         .is_api()
     );
