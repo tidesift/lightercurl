@@ -49,7 +49,8 @@ pub struct EncodedRequest {
     into(attrs(inline))
   )]
   body: EncodedBody,
-  /// Effective REST rate-limit weight of this request.
+  /// Rate-limit weight of this request on Lighter; use [`HttpOperation::weight_on`] for Robinhood
+  /// Chain.
   weight: u32,
 }
 
