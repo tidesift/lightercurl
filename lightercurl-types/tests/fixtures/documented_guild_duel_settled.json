@@ -1,0 +1,145 @@
+{
+  "code": 200,
+  "duel": {
+    "duel_id": 42,
+    "status": "settled",
+    "challenger": {
+      "guild_id": 7,
+      "name": "Alpha Guild",
+      "leader_l1": "0x0000000000000000000000000000000000000001",
+      "roster_size": 3,
+      "roster_locked_at": 1798100000000,
+      "stake_status": "funded",
+      "staked_amount": 2000000000,
+      "stake_tx_hash": "00000000000000000000000000000000000000000000000000000000000000000000000000000011",
+      "leader_profile": {
+        "l1_address": "0x0000000000000000000000000000000000000001",
+        "username": "alpha_lead",
+        "display_name_source": "username",
+        "x_user_id": "10001",
+        "x_handle": "alpha_lead",
+        "x_verified": true,
+        "x_hidden": false,
+        "guild_id": 7,
+        "guild_name": "Alpha Guild"
+      }
+    },
+    "challenged": {
+      "guild_id": 8,
+      "name": "Beta Guild",
+      "leader_l1": "0x0000000000000000000000000000000000000002",
+      "roster_size": 3,
+      "roster_locked_at": 1798100000000,
+      "stake_status": "funded",
+      "staked_amount": 2000000000,
+      "stake_tx_hash": "00000000000000000000000000000000000000000000000000000000000000000000000000000012"
+    },
+    "terms": {
+      "metric": "pnl_sqrt_capital",
+      "stake_amount": 2000000000,
+      "start_time": 1798150000000,
+      "duration_secs": 172800,
+      "min_members": 3,
+      "end_time": 1798322800000
+    },
+    "funding_deadline": 1798140000000,
+    "winner_guild_id": 7,
+    "score": {
+      "challenger_score": 142.75,
+      "challenged_score": 88.125,
+      "scored_at": 1798322900000
+    },
+    "created_at": 1798090000000,
+    "accepted_at": 1798100000000,
+    "live_at": 1798150000000,
+    "finished_at": 1798322800000,
+    "settled_at": 1798323100000
+  },
+  "offers": [
+    {
+      "offer_id": 101,
+      "seq": 1,
+      "from_guild_id": 7,
+      "created_by_l1": "0x0000000000000000000000000000000000000001",
+      "metric": "pnl_sqrt_capital",
+      "stake_amount": 2000000000,
+      "start_time": 1798150000000,
+      "duration_secs": 172800,
+      "min_members": 3,
+      "end_time": 1798322800000,
+      "message": "48h showdown",
+      "status": "accepted",
+      "created_at": 1798090000000,
+      "expires_at": 1798130000000,
+      "resolved_at": 1798100000000
+    }
+  ],
+  "roster": [
+    {
+      "l1_address": "0x0000000000000000000000000000000000000001",
+      "guild_id": 7,
+      "selected_by_l1": "0x0000000000000000000000000000000000000001",
+      "profile": {
+        "l1_address": "0x0000000000000000000000000000000000000001",
+        "username": "alpha_lead",
+        "display_name_source": "username"
+      }
+    }
+  ],
+  "stake_info": {
+    "escrow_account_index": 281474976710650,
+    "amount": 2000000000,
+    "memo": "duel-42-guild-7",
+    "funding_deadline": 1798140000000
+  },
+  "stakes": [
+    {
+      "guild_id": 7,
+      "l1_address": "0x0000000000000000000000000000000000000001",
+      "account_index": 42,
+      "amount": 2000000000,
+      "created_at": 1798110000000,
+      "profile": {
+        "l1_address": "0x0000000000000000000000000000000000000001",
+        "display_name_source": "ens"
+      }
+    }
+  ],
+  "payouts": [
+    {
+      "guild_id": 7,
+      "to_account_index": 42,
+      "amount": 4000000000,
+      "kind": "payout",
+      "status": "confirmed",
+      "tx_hash": "00000000000000000000000000000000000000000000000000000000000000000000000000000099",
+      "created_at": 1798323000000,
+      "confirmed_at": 1798323100000
+    },
+    {
+      "guild_id": 8,
+      "to_account_index": 84,
+      "amount": 1000000,
+      "kind": "refund",
+      "status": "pending",
+      "tx_hash": "",
+      "created_at": 1798323050000,
+      "confirmed_at": 0
+    }
+  ],
+  "scores": [
+    {
+      "guild_id": 7,
+      "l1_address": "0x0000000000000000000000000000000000000001",
+      "pnl": 5500000000,
+      "capital": 15000000000,
+      "roi": 0.3666666667,
+      "volume": 90000000000,
+      "profile": {
+        "l1_address": "0x0000000000000000000000000000000000000001",
+        "display_name_source": "x",
+        "x_handle": "alpha_lead"
+      }
+    }
+  ]
+}

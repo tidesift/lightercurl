@@ -1,0 +1,18 @@
+{
+  "code": 200,
+  "request": {
+    "request_id": 301,
+    "guild_id": 7,
+    "guild_name": "Alpha Guild",
+    "l1_address": "0x0000000000000000000000000000000000000003",
+    "status": "pending",
+    "source": "referral_prompt",
+    "created_at": 1798170000000,
+    "expires_at": 1798774800000,
+    "profile": {
+      "l1_address": "0x0000000000000000000000000000000000000003",
+      "username": "trader_three",
+      "display_name_source": "address"
+    }
+  }
+}

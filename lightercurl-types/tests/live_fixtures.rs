@@ -8,13 +8,14 @@ use lightercurl_types::{
   Decimal, Utf8Bytes,
   enums::{
     AccountTradingMode, AssetRouteType, BatchStatus, BridgeDepositStatus, BridgeDepositStep,
-    CancelAllTimeInForce, CandleResolution, ErrorCode, EventKind, ExecuteStatsPeriod,
-    FundingDirection, GroupingType, KeyType, L2TxAttributeType, LeaseStatus, MarginMode,
-    MarginUpdateDirection, MarketKind, MarketOutcome, MarketStatus, MarketType, NotificationKind,
-    OrderFillType, OrderStatus, OrderType, PositionSign, RfqDirection, RfqResponseStatus,
-    RfqStatus, SelfTradeBehavior, SelfTradeEquality, SettlementType, TimeInForce, TokenAssetType,
-    TokenLogoExtension, TokenMarketKind, TradeRole, TradeType, TxStatus, TxType,
-    UpDownCandleResolution, VolumeQuotaPurchaseStatus,
+    CancelAllTimeInForce, CandleResolution, DisplayNameSource, ErrorCode, EventKind,
+    ExecuteStatsPeriod, FundingDirection, GroupingType, GuildDuelMetric, GuildDuelOfferStatus,
+    GuildDuelPayoutKind, GuildDuelPayoutStatus, GuildDuelStatus, KeyType, L2TxAttributeType,
+    LeaseStatus, MarginMode, MarginUpdateDirection, MarketKind, MarketOutcome, MarketStatus,
+    MarketType, NotificationKind, OrderFillType, OrderStatus, OrderType, PositionSign,
+    RfqDirection, RfqResponseStatus, RfqStatus, SelfTradeBehavior, SelfTradeEquality,
+    SettlementType, TimeInForce, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole,
+    TradeType, TxStatus, TxType, UpDownCandleResolution, VolumeQuotaPurchaseStatus,
   },
   error::ApiError,
   ids::{AccountIndex, ApiKeyIndex, AssetId, BlockHeight, MarketId, Nonce, TradeId},
@@ -35,6 +36,11 @@ use lightercurl_types::{
       ExplorerTradePubDataEnvelope,
     },
     fee_credits::{RespGetLeaseOptions, RespGetLeases},
+    guilds::{
+      GuildDuelSide, GuildInviteCode, PublicProfile, RespGetGuild, RespGetGuildDuel,
+      RespGetGuildDuelList, RespGetGuildList, RespGuildByReferralCode, RespGuildDuelMetrics,
+      RespGuildJoinRequest, RespGuildLeaderboard, RespGuildMembership,
+    },
     info::{
       PartnerStats, PartnerStatsV2, RespGetExchangeMetrics, RespGetExecuteStats,
       RespPriceOracleInfo, RespSyntheticSpotInfo, TokenList,
@@ -3059,5 +3065,367 @@ fn binary_options_and_rfq_models() {
       .is_err()
     );
     assert!(serde_json::from_str::<RespListRfqs>(r#"{"code":200,"rfqs":[],"extra":1}"#).is_err());
+  }
+}
+
+#[test]
+fn guilds_and_duels_models() {
+  // 1. Live testnet capture: `GET /api/v1/guild/duel/metrics`
+  let metrics: RespGuildDuelMetrics = decode(include_str!("fixtures/guild_duel_metrics.json"));
+  assert_eq!(metrics.code(), ErrorCode::OK);
+  assert_eq!(metrics.message(), None);
+  assert_eq!(metrics.metrics().len(), 1);
+  assert_eq!(metrics.metrics()[0].as_str(), "pnl_sqrt_capital");
+  assert_eq!(
+    decode::<RespGuildDuelMetrics>(&serde_json::to_string(&metrics).unwrap()),
+    metrics
+  );
+
+  // 2. Live mainnet capture: `GET /api/v1/guild/list`
+  let guild_list: RespGetGuildList = decode(include_str!("fixtures/guild_list.json"));
+  assert_eq!(guild_list.code(), ErrorCode::OK);
+  assert_eq!(guild_list.total(), 18);
+  assert_eq!(guild_list.guilds().len(), 3);
+  assert_eq!(guild_list.guilds()[0].guild_id(), 1);
+  assert_eq!(guild_list.guilds()[0].name(), "FUEGO");
+  assert!(guild_list.guilds()[0].accepts_join_requests());
+  assert_eq!(guild_list.guilds()[0].max_members(), 200);
+  assert_eq!(guild_list.guilds()[0].member_count(), 108);
+  assert!(!guild_list.guilds()[0].in_duel());
+  assert_eq!(guild_list.guilds()[0].duel_record().unwrap().wins(), 0);
+  assert_eq!(guild_list.guilds()[2].name(), "中国人能飞");
+  assert_eq!(
+    decode::<RespGetGuildList>(&serde_json::to_string(&guild_list).unwrap()),
+    guild_list
+  );
+
+  // 3. Live mainnet capture: `GET /api/v1/guild?guild_id=34&include_positions=true`
+  let guild: RespGetGuild<serde_json::Value> = decode(include_str!("fixtures/guild.json"));
+  assert_eq!(guild.code(), ErrorCode::OK);
+  assert_eq!(guild.guild_id(), 34);
+  assert_eq!(guild.name(), "Indonesia");
+  assert!(guild.description().contains("Indonesian trading community"));
+  assert!(guild.accepts_join_requests());
+  assert_eq!(guild.max_members(), 100);
+  assert_eq!(guild.member_count(), 3);
+  assert_eq!(guild.created_at(), 1_794_267_206_899);
+  assert!(!guild.in_duel());
+  assert_eq!(guild.members().len(), 3);
+  assert_eq!(guild.members()[0].role(), "leader");
+  assert!(guild.members()[0].duel_opt_in());
+  assert_eq!(
+    guild.members()[0].profile().unwrap().x_handle(),
+    Some("cperkkk")
+  );
+  assert_eq!(
+    guild.members()[0].profile().unwrap().x_verified(),
+    Some(true)
+  );
+  assert_eq!(
+    guild.members()[1].profile().unwrap().display_name_source(),
+    Some(DisplayNameSource::Username)
+  );
+  assert!(guild.members()[2].profile().is_none());
+  let stats = guild.stats().expect("stats present");
+  assert_eq!(stats.time_window(), "30d");
+  assert_eq!(stats.rank(), 2);
+  assert_eq!(stats.ranked_member_count(), 3);
+  assert_eq!(stats.long_percentage(), Some(0.0));
+  let positions = guild.positions().expect("positions present");
+  assert_eq!(positions.len(), 1);
+  assert_eq!(positions[0].market_id(), MarketId::new(1));
+  assert_eq!(positions[0].symbol(), "BTC");
+  assert_eq!(positions[0].sign(), PositionSign::Long);
+  assert_eq!(
+    positions[0].position(),
+    Decimal::from_str("0.00025").unwrap()
+  );
+  assert_eq!(
+    positions[0].unrealized_pnl(),
+    Decimal::from_str("-0.001250").unwrap()
+  );
+  assert_eq!(guild.positions_updated_at(), Some(1_798_179_187_566));
+  assert!(guild.competitions().is_empty());
+  assert_eq!(
+    decode::<RespGetGuild<serde_json::Value>>(&serde_json::to_string(&guild).unwrap()),
+    guild
+  );
+
+  // Also verify `RespGetGuild` without positions and with a `Competition` entry.
+  let guild_with_comp: RespGetGuild<serde_json::Value> = decode(
+    r#"{"code":200,"guild_id":7,"name":"Alpha","description":"","accepts_join_requests":false,"max_members":50,"leader_l1":"0x0000000000000000000000000000000000000001","member_count":1,"created_at":1,"members":[],"competitions":[{"competition_id":99,"guild_id":7,"leaderboard_key":"s1","start_time":10,"end_time":20,"metadata":{"prize_pool":50000},"created_at":5,"updated_at":6}],"in_duel":false}"#,
+  );
+  assert_eq!(guild_with_comp.positions(), None);
+  assert_eq!(guild_with_comp.positions_updated_at(), None);
+  assert_eq!(guild_with_comp.competitions().len(), 1);
+  assert_eq!(guild_with_comp.competitions()[0].competition_id(), 99);
+  assert_eq!(guild_with_comp.competitions()[0].guild_id(), Some(7));
+  assert_eq!(
+    guild_with_comp.competitions()[0].metadata()["prize_pool"],
+    50000
+  );
+
+  // 4. Live mainnet capture: `GET /api/v1/guild/leaderboard`
+  let lb: RespGuildLeaderboard = decode(include_str!("fixtures/guild_leaderboard.json"));
+  assert_eq!(lb.code(), ErrorCode::OK);
+  assert_eq!(lb.ranked_guild_count(), 17);
+  assert_eq!(lb.total_guild_count(), 18);
+  assert_eq!(lb.entries().len(), 3);
+  assert_eq!(lb.entries()[0].rank(), 1);
+  assert_eq!(lb.entries()[0].guild_id(), 529);
+  assert!(lb.entries()[0].long_percentage().is_some());
+  assert_eq!(lb.entries()[2].rank(), 3);
+  assert_eq!(lb.entries()[2].long_percentage(), None);
+  assert_eq!(
+    decode::<RespGuildLeaderboard>(&serde_json::to_string(&lb).unwrap()),
+    lb
+  );
+
+  // 5. Live testnet & documented captures: `GET /api/v1/guild/byReferralCode`
+  let by_ref_empty: RespGuildByReferralCode =
+    decode(include_str!("fixtures/guild_by_referral_code.json"));
+  assert_eq!(by_ref_empty.code(), ErrorCode::OK);
+  assert!(by_ref_empty.guild().is_none());
+  assert_eq!(
+    decode::<RespGuildByReferralCode>(&serde_json::to_string(&by_ref_empty).unwrap()),
+    by_ref_empty
+  );
+
+  let by_ref_found: RespGuildByReferralCode = decode(include_str!(
+    "fixtures/documented_guild_by_referral_code.json"
+  ));
+  assert_eq!(by_ref_found.code(), ErrorCode::OK);
+  let found_guild = by_ref_found.guild().expect("guild present");
+  assert_eq!(found_guild.guild_id(), 7);
+  assert_eq!(found_guild.name(), "Alpha Guild");
+  assert!(found_guild.in_duel());
+  assert_eq!(found_guild.duel_record().unwrap().wins(), 3);
+  assert_eq!(found_guild.duel_record().unwrap().last5().len(), 4);
+  assert_eq!(found_guild.duel_record().unwrap().last5()[2].as_str(), "L");
+  assert_eq!(
+    decode::<RespGuildByReferralCode>(&serde_json::to_string(&by_ref_found).unwrap()),
+    by_ref_found
+  );
+
+  // 6. Live mainnet captures: `GET /api/v1/guild/duel` & `GET /api/v1/guild/duel/list`
+  let open_duel: RespGetGuildDuel = decode(include_str!("fixtures/guild_duel.json"));
+  assert_eq!(open_duel.code(), ErrorCode::OK);
+  assert_eq!(open_duel.duel().duel_id(), 1);
+  assert_eq!(open_duel.duel().status(), GuildDuelStatus::Proposed);
+  assert_eq!(open_duel.duel().challenger().guild_id(), 496);
+  assert!(open_duel.duel().challenger().leader_l1().is_some());
+  assert_eq!(open_duel.duel().challenged().guild_id(), 0);
+  assert_eq!(open_duel.duel().challenged().name(), "");
+  assert_eq!(open_duel.duel().challenged().leader_l1(), None);
+  let pending = open_duel
+    .duel()
+    .pending_offer()
+    .expect("pending_offer present");
+  assert_eq!(pending.offer_id(), 1);
+  assert_eq!(pending.metric(), GuildDuelMetric::PnlSqrtCapital);
+  assert_eq!(pending.status(), GuildDuelOfferStatus::Pending);
+  assert_eq!(open_duel.offers().len(), 1);
+  assert!(open_duel.roster().is_empty());
+  assert!(open_duel.stake_info().is_none());
+  assert_eq!(
+    decode::<RespGetGuildDuel>(&serde_json::to_string(&open_duel).unwrap()),
+    open_duel
+  );
+
+  let open_duels: RespGetGuildDuelList = decode(include_str!("fixtures/guild_duel_list.json"));
+  assert_eq!(open_duels.code(), ErrorCode::OK);
+  assert_eq!(open_duels.next_cursor(), None);
+  assert_eq!(open_duels.duels().len(), 1);
+  assert_eq!(open_duels.duels()[0].duel_id(), 1);
+  assert_eq!(open_duels.duels()[0].challenged().leader_l1(), None);
+  assert_eq!(
+    decode::<RespGetGuildDuelList>(&serde_json::to_string(&open_duels).unwrap()),
+    open_duels
+  );
+
+  // 7. Documented settled duel (`terms`, `score`, `roster`, `stake_info`, `stakes`, `payouts`,
+  //    `scores`)
+  let settled: RespGetGuildDuel =
+    decode(include_str!("fixtures/documented_guild_duel_settled.json"));
+  assert_eq!(settled.code(), ErrorCode::OK);
+  assert_eq!(settled.duel().duel_id(), 42);
+  assert_eq!(settled.duel().status(), GuildDuelStatus::Settled);
+  assert_eq!(settled.duel().winner_guild_id(), Some(7));
+  assert_eq!(
+    settled.duel().terms().unwrap().metric(),
+    GuildDuelMetric::PnlSqrtCapital
+  );
+  assert_eq!(
+    settled.duel().terms().unwrap().stake_amount(),
+    2_000_000_000
+  );
+  assert!((settled.duel().score().unwrap().challenger_score() - 142.75).abs() < 1e-9);
+  assert_eq!(settled.offers()[0].message(), Some("48h showdown"));
+  assert_eq!(settled.offers()[0].status(), GuildDuelOfferStatus::Accepted);
+  assert_eq!(settled.offers()[0].resolved_at(), Some(1_798_100_000_000));
+  assert_eq!(settled.roster().len(), 1);
+  assert_eq!(settled.roster()[0].guild_id(), 7);
+  let stake_info = settled.stake_info().expect("stake_info present");
+  assert_eq!(
+    stake_info.escrow_account_index(),
+    AccountIndex::new(281_474_976_710_650)
+  );
+  assert_eq!(stake_info.memo(), "duel-42-guild-7");
+  assert_eq!(settled.stakes().len(), 1);
+  assert_eq!(settled.stakes()[0].account_index(), AccountIndex::new(42));
+  assert_eq!(
+    settled.stakes()[0].profile().unwrap().display_name_source(),
+    Some(DisplayNameSource::Ens)
+  );
+  assert_eq!(settled.payouts().len(), 2);
+  assert_eq!(settled.payouts()[0].kind(), GuildDuelPayoutKind::Payout);
+  assert_eq!(
+    settled.payouts()[0].status(),
+    GuildDuelPayoutStatus::Confirmed
+  );
+  assert_eq!(settled.payouts()[1].kind(), GuildDuelPayoutKind::Refund);
+  assert_eq!(
+    settled.payouts()[1].status(),
+    GuildDuelPayoutStatus::Pending
+  );
+  assert_eq!(settled.scores().len(), 1);
+  assert_eq!(settled.scores()[0].pnl(), 5_500_000_000);
+  assert_eq!(
+    settled.scores()[0].profile().unwrap().display_name_source(),
+    Some(DisplayNameSource::X)
+  );
+  assert_eq!(
+    decode::<RespGetGuildDuel>(&serde_json::to_string(&settled).unwrap()),
+    settled
+  );
+
+  // 8. Documented `POST /api/v1/guild/join/request`, `POST /api/v1/guild/leave`,
+  //    `GET /api/v1/guild/membership`, and `GET /api/v1/guild/myDuels`
+  let join_req: RespGuildJoinRequest =
+    decode(include_str!("fixtures/documented_guild_join_request.json"));
+  assert_eq!(join_req.code(), ErrorCode::OK);
+  assert_eq!(join_req.request().request_id(), 301);
+  assert_eq!(join_req.request().guild_id(), 7);
+  assert_eq!(join_req.request().source(), "referral_prompt");
+  assert_eq!(
+    join_req.request().profile().unwrap().display_name_source(),
+    Some(DisplayNameSource::Address)
+  );
+  assert_eq!(
+    decode::<RespGuildJoinRequest>(&serde_json::to_string(&join_req).unwrap()),
+    join_req
+  );
+
+  let leave_resp: ResultCode = decode(include_str!("fixtures/documented_guild_leave.json"));
+  assert_eq!(leave_resp.code(), ErrorCode::OK);
+  assert_eq!(leave_resp.message(), Some("left guild"));
+
+  let membership: RespGuildMembership =
+    decode(include_str!("fixtures/documented_guild_membership.json"));
+  assert_eq!(membership.code(), ErrorCode::OK);
+  assert_eq!(membership.status(), "member");
+  assert_eq!(membership.role(), Some("member"));
+  assert_eq!(membership.guild().unwrap().guild_id(), 7);
+  assert_eq!(membership.guild().unwrap().code(), ErrorCode::ZERO);
+  assert_eq!(membership.pending_requests().len(), 1);
+  assert_eq!(membership.pending_invites().len(), 1);
+  let invite: &GuildInviteCode = &membership.pending_invites()[0];
+  let secret_code = "INVITE-SECRET-42";
+  assert_eq!(invite.code(), secret_code);
+  assert_eq!(invite.guild_id(), 9);
+  assert!(invite.bound_l1().is_some());
+  assert_eq!(invite.redeemed_by_l1(), None);
+  let invite_dbg = format!("{invite:?}");
+  let invite_pretty = format!("{invite:#?}");
+  let membership_dbg = format!("{membership:?}");
+  assert!(!invite_dbg.contains(secret_code));
+  assert!(!invite_pretty.contains(secret_code));
+  assert!(!membership_dbg.contains(secret_code));
+  assert!(invite_dbg.contains("[REDACTED]"));
+  assert_eq!(
+    decode::<RespGuildMembership>(&serde_json::to_string(&membership).unwrap()),
+    membership
+  );
+
+  let my_duels: RespGetGuildDuelList =
+    decode(include_str!("fixtures/documented_guild_my_duels.json"));
+  assert_eq!(my_duels.code(), ErrorCode::OK);
+  assert_eq!(my_duels.next_cursor(), Some("cursor-duel-2"));
+  assert_eq!(my_duels.duels().len(), 1);
+  assert_eq!(my_duels.duels()[0].status(), GuildDuelStatus::Live);
+  assert_eq!(
+    decode::<RespGetGuildDuelList>(&serde_json::to_string(&my_duels).unwrap()),
+    my_duels
+  );
+
+  // `empty_str_address` helper edge cases (empty string, null, valid address, errors)
+  let side_null: GuildDuelSide = decode(
+    r#"{"guild_id":0,"name":"","leader_l1":null,"roster_size":0,"stake_status":"","staked_amount":0,"stake_tx_hash":""}"#,
+  );
+  assert_eq!(side_null.leader_l1(), None);
+  assert!(
+    serde_json::to_string(&side_null)
+      .unwrap()
+      .contains(r#""leader_l1":"""#)
+  );
+  let prof_empty: PublicProfile = decode(r#"{"l1_address":""}"#);
+  assert_eq!(prof_empty.l1_address(), None);
+  assert!(
+    !serde_json::to_string(&prof_empty)
+      .unwrap()
+      .contains("l1_address")
+  );
+  assert!(serde_json::from_str::<PublicProfile>(r#"{"l1_address":"not-an-address"}"#).is_err());
+  assert!(serde_json::from_str::<PublicProfile>(r#"{"l1_address":123}"#).is_err());
+
+  // Null-slice fallback checks
+  let null_guilds: RespGetGuildList = decode(r#"{"code":200,"total":0,"guilds":null}"#);
+  assert!(null_guilds.guilds().is_empty());
+  let null_lb: RespGuildLeaderboard = decode(
+    r#"{"code":200,"ranked_guild_count":0,"total_guild_count":0,"updated_at":0,"entries":null}"#,
+  );
+  assert!(null_lb.entries().is_empty());
+  let null_metrics: RespGuildDuelMetrics = decode(r#"{"code":200,"metrics":null}"#);
+  assert!(null_metrics.metrics().is_empty());
+  let null_duels: RespGetGuildDuelList = decode(r#"{"code":200,"duels":null}"#);
+  assert!(null_duels.duels().is_empty());
+  let null_membership: RespGuildMembership =
+    decode(r#"{"code":200,"status":"none","pending_requests":null,"pending_invites":null}"#);
+  assert!(null_membership.pending_requests().is_empty());
+  assert!(null_membership.pending_invites().is_empty());
+
+  #[cfg(feature = "strict-serde")]
+  {
+    assert!(
+      serde_json::from_str::<RespGuildDuelMetrics>(r#"{"code":200,"metrics":[],"extra":1}"#)
+        .is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespGetGuildList>(r#"{"code":200,"total":0,"guilds":[],"extra":1}"#)
+        .is_err()
+    );
+    assert!(serde_json::from_str::<RespGuildByReferralCode>(r#"{"code":200,"extra":1}"#).is_err());
+    assert!(
+      serde_json::from_str::<RespGuildLeaderboard>(
+        r#"{"code":200,"ranked_guild_count":0,"total_guild_count":0,"updated_at":0,"entries":[],"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespGuildMembership>(
+        r#"{"code":200,"status":"none","pending_requests":[],"pending_invites":[],"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespGetGuildDuelList>(r#"{"code":200,"duels":[],"extra":1}"#).is_err()
+    );
+    assert!(serde_json::from_str::<PublicProfile>(r#"{"extra":1}"#).is_err());
+    assert!(
+      serde_json::from_str::<RespGetGuild<serde_json::Value>>(
+        r#"{"code":200,"guild_id":1,"name":"A","description":"","accepts_join_requests":false,"max_members":10,"leader_l1":"0x0000000000000000000000000000000000000001","member_count":1,"created_at":1,"members":[],"competitions":[],"in_duel":false,"extra":1}"#
+      )
+      .is_err()
+    );
   }
 }

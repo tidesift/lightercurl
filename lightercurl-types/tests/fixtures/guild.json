@@ -1,0 +1,77 @@
+{
+  "code": 200,
+  "guild_id": 34,
+  "name": "Indonesia",
+  "description": "An Indonesian trading community on Lighter 🇮🇩. We share market research, explain the reasoning behind our trades, and review wins and losses together. We value disciplined execution, careful risk management, and open discussion (t.me/lighter_indonesia)",
+  "accepts_join_requests": true,
+  "max_members": 100,
+  "leader_l1": "0x7D0440b9A177e10D5CE3544884d3204CD00dB3f4",
+  "member_count": 3,
+  "created_at": 1794267206899,
+  "duel_record": {
+    "wins": 0,
+    "losses": 0,
+    "ties": 0,
+    "last5": []
+  },
+  "members": [
+    {
+      "l1_address": "0x7D0440b9A177e10D5CE3544884d3204CD00dB3f4",
+      "role": "leader",
+      "joined_at": 1794267206899,
+      "duel_opt_in": true,
+      "profile": {
+        "l1_address": "0x7D0440b9A177e10D5CE3544884d3204CD00dB3f4",
+        "x_user_id": "185986013",
+        "x_handle": "cperkkk",
+        "x_verified": true
+      }
+    },
+    {
+      "l1_address": "0x4cD1B44676F72bCa1BECC365906293616AD5A2ca",
+      "role": "member",
+      "joined_at": 1797977864259,
+      "duel_opt_in": true,
+      "profile": {
+        "l1_address": "0x4cD1B44676F72bCa1BECC365906293616AD5A2ca",
+        "username": "mhmdtaupik_",
+        "display_name_source": "username"
+      }
+    },
+    {
+      "l1_address": "0x5DA044533BB11b7B8B0Dfdb56952cE3959C95535",
+      "role": "member",
+      "joined_at": 1797977865382,
+      "duel_opt_in": true
+    }
+  ],
+  "stats": {
+    "time_window": "30d",
+    "pnl": 31731.417189,
+    "volume": 515217.248172,
+    "rank": 2,
+    "ranked_member_count": 3,
+    "open_exposure": 12.433825,
+    "long_percentage": 0,
+    "updated_at": 1798178400000
+  },
+  "positions": [
+    {
+      "market_id": 1,
+      "symbol": "BTC",
+      "sign": 1,
+      "position": "0.00025",
+      "long_size": "0.00025",
+      "short_size": "0.00000",
+      "position_value": "12.435800",
+      "unrealized_pnl": "-0.001250",
+      "avg_entry_price": "49748.2",
+      "roi": -0.010050614896617294,
+      "member_count": 1,
+      "account_count": 1
+    }
+  ],
+  "positions_updated_at": 1798179187566,
+  "competitions": [],
+  "in_duel": false
+}

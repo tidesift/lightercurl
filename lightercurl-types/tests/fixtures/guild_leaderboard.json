@@ -1,0 +1,61 @@
+{
+  "code": 200,
+  "ranked_guild_count": 17,
+  "total_guild_count": 18,
+  "updated_at": 1798178400000,
+  "entries": [
+    {
+      "rank": 1,
+      "guild_id": 529,
+      "name": "KIMCHI",
+      "accepts_join_requests": true,
+      "member_count": 74,
+      "ranked_member_count": 73,
+      "pnl": 356238.994168,
+      "volume": 596224102.571793,
+      "open_exposure": 3689788.553855,
+      "long_percentage": 69.21108854595238,
+      "duel_record": {
+        "wins": 0,
+        "losses": 0,
+        "ties": 0,
+        "last5": []
+      }
+    },
+    {
+      "rank": 2,
+      "guild_id": 34,
+      "name": "Indonesia",
+      "accepts_join_requests": true,
+      "member_count": 3,
+      "ranked_member_count": 3,
+      "pnl": 31731.417189,
+      "volume": 515217.248172,
+      "open_exposure": 12.433825,
+      "long_percentage": 0,
+      "duel_record": {
+        "wins": 0,
+        "losses": 0,
+        "ties": 0,
+        "last5": []
+      }
+    },
+    {
+      "rank": 3,
+      "guild_id": 463,
+      "name": "wasabu team",
+      "accepts_join_requests": true,
+      "member_count": 1,
+      "ranked_member_count": 1,
+      "pnl": 11834.952004,
+      "volume": 2671537.350379,
+      "open_exposure": 0,
+      "duel_record": {
+        "wins": 0,
+        "losses": 0,
+        "ties": 0,
+        "last5": []
+      }
+    }
+  ]
+}

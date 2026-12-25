@@ -1,0 +1,22 @@
+{
+  "code": 200,
+  "guild": {
+    "guild_id": 7,
+    "name": "Alpha Guild",
+    "accepts_join_requests": true,
+    "max_members": 100,
+    "member_count": 25,
+    "duel_record": {
+      "wins": 3,
+      "losses": 1,
+      "ties": 0,
+      "last5": [
+        "W",
+        "W",
+        "L",
+        "W"
+      ]
+    },
+    "in_duel": true
+  }
+}
