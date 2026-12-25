@@ -171,12 +171,24 @@ pub struct Layer1BasicInfo {
   )]
   message: Option<Utf8Bytes>,
   /// Configured L1 providers.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   l1_providers: Vec<L1ProviderInfo>,
   /// Whether L1 providers are healthy.
   l1_providers_health: bool,
   /// Validator records.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   validator_info: Vec<ValidatorInfo>,
   /// Named L1 contract addresses.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   contract_addresses: Vec<NamedContractAddress>,
   /// The latest generic L1 block watermark.
   latest_l1_generic_block: i64,
@@ -249,6 +261,10 @@ pub struct Announcements {
   )]
   message: Option<Utf8Bytes>,
   /// Active exchange announcements.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   announcements: Vec<Announcement>,
 }
 
@@ -318,9 +334,21 @@ pub struct StakingFeeTier {
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct FeeTiers {
   /// Standard/plus/premium trading tiers.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   user_tiers: Vec<UserFeeTier>,
   /// Binary-options fee tiers.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   bo_tiers: Vec<BoFeeTier>,
   /// LIT staking discount tiers.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   staking_tiers: Vec<StakingFeeTier>,
 }

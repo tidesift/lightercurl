@@ -86,6 +86,41 @@ pub(crate) mod serde_helpers {
     Ok(Option::<std::vec::Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
   }
 
+  /// Deserializes a `BTreeMap<K, V>`, accepting JSON `null` (from Go `nil` maps) as an empty map.
+  pub(crate) fn null_as_empty_btree_map<'de, D, K, V>(
+    deserializer: D,
+  ) -> Result<std::collections::BTreeMap<K, V>, D::Error>
+  where
+    D: Deserializer<'de>,
+    K: Deserialize<'de> + Ord,
+    V: Deserialize<'de>,
+  {
+    Ok(Option::<std::collections::BTreeMap<K, V>>::deserialize(deserializer)?.unwrap_or_default())
+  }
+
+  /// Deserializes a `BTreeMap<K, Vec<V>>`, accepting JSON `null` (from Go `nil` maps) as an empty
+  /// map and JSON `null` entry values (from Go `nil` slices) as empty vectors.
+  pub(crate) fn null_as_empty_btree_map_of_vecs<'de, D, K, V>(
+    deserializer: D,
+  ) -> Result<std::collections::BTreeMap<K, std::vec::Vec<V>>, D::Error>
+  where
+    D: Deserializer<'de>,
+    K: Deserialize<'de> + Ord,
+    V: Deserialize<'de>,
+  {
+    let Some(raw) =
+      Option::<std::collections::BTreeMap<K, Option<std::vec::Vec<V>>>>::deserialize(deserializer)?
+    else {
+      return Ok(std::collections::BTreeMap::new());
+    };
+    Ok(
+      raw
+        .into_iter()
+        .map(|(k, v)| (k, v.unwrap_or_default()))
+        .collect(),
+    )
+  }
+
   /// Serializes `Option<Decimal>` as a string (`""` when `None`) and deserializes `""` or `null`
   /// as `None`.
   ///

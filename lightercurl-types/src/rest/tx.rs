@@ -103,6 +103,10 @@ pub struct RespSendTxBatch {
   )]
   message: Option<Utf8Bytes>,
   /// The L2 transaction hashes in batch submission order.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   tx_hash: Vec<Utf8Bytes>,
   /// The predicted execution timestamp in Unix milliseconds.
   predicted_execution_time_ms: i64,
@@ -240,6 +244,10 @@ pub struct AccountTxs {
   )]
   message: Option<Utf8Bytes>,
   /// Account transactions in ascending sequence order.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   txs: Vec<EnrichedTx>,
 }
 
@@ -564,6 +572,10 @@ pub struct CreateGroupedOrdersTxInfo {
   /// The grouping mode (OTO / OCO / OTOCO).
   grouping_type: GroupingType,
   /// The constituent order legs (up to 3).
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   orders: Vec<GroupedOrderLeg>,
   /// The transaction expiration timestamp in Unix milliseconds.
   expired_at: i64,
@@ -1571,6 +1583,10 @@ pub struct DepositHistory {
   )]
   message: Option<Utf8Bytes>,
   /// Deposit history entries.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   deposits: Vec<DepositHistoryItem>,
   /// The pagination cursor.
   #[view(get(const = false))]
@@ -1632,6 +1648,10 @@ pub struct WithdrawHistory {
   )]
   message: Option<Utf8Bytes>,
   /// Withdrawal history entries.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   withdraws: Vec<WithdrawHistoryItem>,
   /// The pagination cursor.
   #[view(get(const = false))]
@@ -1695,6 +1715,10 @@ pub struct TransferHistory {
   )]
   message: Option<Utf8Bytes>,
   /// Transfer history entries.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   transfers: Vec<TransferHistoryItem>,
   /// The pagination cursor.
   #[view(get(const = false))]
@@ -1732,6 +1756,10 @@ pub struct BridgeSupportedNetworks {
   )]
   message: Option<Utf8Bytes>,
   /// Supported bridge deposit networks.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   networks: Vec<BridgeSupportedNetwork>,
 }
 

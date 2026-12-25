@@ -186,13 +186,31 @@ pub struct PublicPoolInfo {
   /// Sharpe ratio.
   sharpe_ratio: f64,
   /// Historical daily return points.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   daily_returns: Vec<DailyReturn>,
   /// Historical share price points.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   share_prices: Vec<SharePrice>,
   /// Per-strategy collateral allocations.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   strategies: Vec<Strategy>,
 }
 
@@ -309,6 +327,10 @@ pub struct SubAccounts {
   #[view(get(by = copy))]
   l1_address: Address,
   /// All accounts owned by the L1 address (the first entry is the master account).
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   sub_accounts: Vec<Account>,
   /// The pagination cursor, if present.
   #[view(get(const = false))]
@@ -384,7 +406,13 @@ pub struct DetailedAccount {
   #[cfg_attr(feature = "serde", serde(default))]
   can_rfq: bool,
   /// Market IDs on which this account may submit RFQs.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   can_rfq_market_ids: Vec<Utf8Bytes>,
   /// Whether delegated agent execution is enabled.
   #[cfg_attr(feature = "serde", serde(default))]
@@ -396,13 +424,31 @@ pub struct DetailedAccount {
   #[cfg_attr(feature = "serde", serde(default))]
   metadata: Option<SubAccountMetadata>,
   /// Open perpetual positions.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   positions: Vec<AccountPosition>,
   /// Open binary-options positions.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   bo_positions: Vec<AccountBinaryOptionsPosition>,
   /// Spot and collateral asset balances.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   assets: Vec<AccountAsset>,
   /// Total account asset value in USD.
   total_asset_value: Decimal,
@@ -418,13 +464,31 @@ pub struct DetailedAccount {
   #[cfg_attr(feature = "serde", serde(default))]
   pool_info: Option<PublicPoolInfo>,
   /// Pool shares held by this account.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   shares: Vec<PublicPoolShare>,
   /// Pending staking unlocks.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   pending_unlocks: Vec<PendingUnlock>,
   /// Approved third-party integrators.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   approved_integrators: Vec<ApprovedIntegrator>,
   /// Optional deployment instance identifier.
   #[view(get(const = false))]
@@ -450,6 +514,10 @@ pub struct DetailedAccounts {
   /// The total matching account count.
   total: i64,
   /// The detailed account records.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   accounts: Vec<DetailedAccount>,
   /// The pagination cursor, if present.
   #[view(get(const = false))]
@@ -514,7 +582,13 @@ pub struct PublicPoolMetadata {
   #[cfg_attr(feature = "serde", serde(default))]
   account_share: Option<PublicPoolShare>,
   /// Pool assets.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   assets: Vec<AccountAsset>,
 }
 
@@ -534,6 +608,10 @@ pub struct RespPublicPoolsMetadata {
   )]
   message: Option<Utf8Bytes>,
   /// Public pool metadata records.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   public_pools: Vec<PublicPoolMetadata>,
 }
 
@@ -557,13 +635,31 @@ pub struct ApiKeySeries {
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct ApiKeyRestrictions {
   /// Whitelisted market IDs (empty means unrestricted).
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   market_ids: Vec<MarketId>,
   /// Whitelisted binary-options series.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   series: Vec<ApiKeySeries>,
   /// Whitelisted client IP addresses (empty means unrestricted).
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   allowed_ips: Vec<Utf8Bytes>,
   /// Expiry timestamp in Unix seconds (`0` means no expiry).
   #[cfg_attr(feature = "serde", serde(default))]
@@ -611,6 +707,10 @@ pub struct AccountApiKeys {
   )]
   message: Option<Utf8Bytes>,
   /// Registered API keys for the account.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   api_keys: Vec<ApiKey>,
 }
 
@@ -682,6 +782,10 @@ pub struct RespGetApiTokens {
   )]
   message: Option<Utf8Bytes>,
   /// Read-only API tokens registered for the account.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   api_tokens: Vec<ApiToken>,
 }
 
@@ -911,6 +1015,10 @@ pub struct AccountPnL {
   #[view(get(const = false))]
   resolution: Utf8Bytes,
   /// Historical PnL points.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   pnl: Vec<PnLEntry>,
 }
 
@@ -955,6 +1063,10 @@ pub struct PositionFundings {
   )]
   message: Option<Utf8Bytes>,
   /// Funding payment records.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   position_fundings: Vec<PositionFunding>,
   /// The pagination cursor, if present.
   #[view(get(const = false))]
@@ -1029,7 +1141,13 @@ pub struct RiskInfo {
   /// The cross-margin risk parameters.
   cross_risk_parameters: RiskParameters,
   /// Per-market isolated risk parameters.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   isolated_risk_parameters: Vec<RiskParameters>,
 }
 
@@ -1040,20 +1158,44 @@ pub struct RiskInfo {
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct LiquidationInfo {
   /// Positions snapshot.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   positions: Vec<AccountPosition>,
   /// Risk metrics immediately prior to liquidation.
   risk_info_before: RiskInfo,
   /// Risk metrics immediately after liquidation.
   risk_info_after: RiskInfo,
   /// Mark prices keyed by market identifier.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map"
+    )
+  )]
   mark_prices: BTreeMap<Utf8Bytes, Decimal>,
   /// Account collateral asset balances snapshot.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   assets: Vec<AccountAsset>,
   /// Asset oracle index prices keyed by asset identifier.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map"
+    )
+  )]
   asset_index_prices: BTreeMap<Utf8Bytes, Decimal>,
 }
 
@@ -1094,6 +1236,10 @@ pub struct LiquidationInfos {
   )]
   message: Option<Utf8Bytes>,
   /// Liquidation records.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   liquidations: Vec<Liquidation>,
   /// The pagination cursor, if present.
   #[view(get(const = false))]
@@ -1238,6 +1384,10 @@ pub struct Orders {
   )]
   next_cursor: Option<Utf8Bytes>,
   /// The orders.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   orders: Vec<Order>,
 }
 
@@ -1269,7 +1419,13 @@ pub struct AccountMetadata {
   #[cfg_attr(feature = "serde", serde(default))]
   can_rfq: bool,
   /// Market IDs on which this account may submit RFQs.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   can_rfq_market_ids: Vec<Utf8Bytes>,
   /// Whether delegated agent execution is enabled.
   #[cfg_attr(feature = "serde", serde(default))]
@@ -1305,7 +1461,13 @@ pub struct AccountMetadatas {
   )]
   message: Option<Utf8Bytes>,
   /// Account metadata entries.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   account_metadatas: Vec<AccountMetadata>,
   /// The pagination cursor, if more pages exist.
   #[view(get(const = false))]
@@ -1418,7 +1580,13 @@ pub struct L1Metadata {
   )]
   referral_program_kickback: Option<Decimal>,
   /// Historical referral kickback percentage updates.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   referral_program_kickback_history: Vec<ReferralProgramKickback>,
   /// Whether the wallet is eligible to create a guild.
   #[cfg_attr(feature = "serde", serde(default))]
@@ -1512,7 +1680,13 @@ pub struct PnlLeaderboard {
   )]
   message: Option<Utf8Bytes>,
   /// Leaderboard entries.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   entries: Vec<PnlLeaderboardEntry>,
   /// Total number of ranked entries matching the query.
   total: i64,
@@ -1536,7 +1710,13 @@ pub struct RespGetMakerOnlyApiKeys {
   )]
   message: Option<Utf8Bytes>,
   /// API key indices currently marked as maker-only.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   api_key_indexes: Vec<ApiKeyIndex>,
 }
 
@@ -1609,7 +1789,13 @@ pub struct OrderFills {
   /// The queried market ID.
   market_id: MarketId,
   /// Filled order, deleverage, and market-settlement entries.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   fills: Vec<OrderFill>,
 }
 

@@ -142,6 +142,10 @@ pub struct OrderBooks {
   )]
   message: Option<Utf8Bytes>,
   /// The list of order books.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   order_books: Vec<OrderBook>,
 }
 
@@ -259,7 +263,13 @@ pub struct PerpsOrderBookDetail {
   #[cfg_attr(feature = "serde", serde(default))]
   open_interest_usd: Option<Decimal>,
   /// The daily sparkline chart points (`timestamp -> price`).
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map"
+    )
+  )]
   daily_chart: BTreeMap<Utf8Bytes, f64>,
   /// The market risk and feature configuration.
   market_config: MarketConfig,
@@ -371,7 +381,13 @@ pub struct SpotOrderBookDetail {
   /// 24-hour percentage price change.
   daily_price_change: f64,
   /// The daily sparkline chart points (`timestamp -> price`).
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map"
+    )
+  )]
   daily_chart: BTreeMap<Utf8Bytes, f64>,
 }
 
@@ -391,10 +407,22 @@ pub struct OrderBookDetails {
   )]
   message: Option<Utf8Bytes>,
   /// Perpetual market details.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   order_book_details: Vec<PerpsOrderBookDetail>,
   /// Spot market details.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   spot_order_book_details: Vec<SpotOrderBookDetail>,
 }
 
@@ -455,19 +483,39 @@ pub struct OrderBookOrders {
   /// The total ask order count returned.
   total_asks: i64,
   /// Ask orders sorted best-first.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   asks: Vec<SimpleOrder>,
   /// The total bid order count returned.
   total_bids: i64,
   /// Bid orders sorted best-first.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   bids: Vec<SimpleOrder>,
   /// The optional tick grouping size.
   #[cfg_attr(feature = "serde", serde(default))]
   group_size: Option<Decimal>,
   /// Aggregated ask price levels when grouped.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   ask_levels: Vec<OrderBookLevel>,
   /// Aggregated bid price levels when grouped.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   bid_levels: Vec<OrderBookLevel>,
 }
 
@@ -705,7 +753,13 @@ pub struct Candles {
   #[cfg_attr(feature = "serde", serde(rename = "r"))]
   resolution: CandleResolution,
   /// The candlestick bars (`c`).
-  #[cfg_attr(feature = "serde", serde(rename = "c"))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "c",
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   candles: Vec<Candle>,
 }
 
@@ -754,7 +808,13 @@ pub struct MarkPriceCandles {
   #[cfg_attr(feature = "serde", serde(rename = "r"))]
   resolution: CandleResolution,
   /// The mark-price candlestick bars (`c`).
-  #[cfg_attr(feature = "serde", serde(rename = "c"))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      rename = "c",
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   candles: Vec<MarkPriceCandle>,
 }
 
@@ -792,6 +852,10 @@ pub struct FundingRates {
   )]
   message: Option<Utf8Bytes>,
   /// Funding rate entries across venues.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   funding_rates: Vec<FundingRate>,
 }
 
@@ -829,6 +893,10 @@ pub struct Fundings {
   /// The requested funding resolution.
   resolution: CandleResolution,
   /// Historical funding samples.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   fundings: Vec<Funding>,
 }
 
@@ -871,6 +939,10 @@ pub struct ExchangeStats {
   /// The total number of listed order books.
   total: i64,
   /// Per-market statistics.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   order_book_stats: Vec<OrderBookStats>,
   /// Total 24-hour USD trading volume.
   daily_usd_volume: f64,
@@ -940,6 +1012,10 @@ pub struct AssetDetails {
   )]
   message: Option<Utf8Bytes>,
   /// Registered assets.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   asset_details: Vec<Asset>,
 }
 
