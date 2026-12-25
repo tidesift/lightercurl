@@ -22,11 +22,13 @@ request.
 
 ### Changed
 
+- **Breaking:** Store authentication tokens as `AuthToken` (whose `Debug` output always prints `AuthToken([REDACTED])`) across every authenticated HTTP operation, `Authenticated`, `EncodedRequest`, and `WsSession` in `lightercurl-proto`; add unchecked `From<&str>`, `From<String>`, and `From<Utf8Bytes>` conversions for `AuthToken` (keeping `AuthToken::try_new` for eager validation); and validate tokens centrally in `EncodedRequest::with_auth_token` and `EncodedRequest::with_opt_auth_token`, which now return `Result<Self, EncodeError>` (`EncodeError::MissingAuth` when empty, `EncodeError::InvalidInput` on whitespace or control characters).
 - **Breaking:** Update `RateLimitConfig::standard_default()` to `24,000` weight per `60,000` ms with `min_weight = 400` (matching Lighter's 60 requests/min or `24,000 / weight` Standard rule) and remove `DEFAULT_STANDARD_WEIGHT_LIMIT`.
 - **Breaking:** Update every `HttpOperation::WEIGHT` to match Lighter's published REST and Explorer weights (with `GetStatus` (`/`) and `GetContractAddress` (`/info`) using the default REST weight of `300`), set `SendTx` and `SendTxBatch` to weight `6` (a batch counts as one request), and remove `SendTxBatch::tx_count` and `SendTxBatch::with_tx_count`.
 
 ### Fixed
 
+- Redact authentication tokens in `Debug` output for `SubscribeRequest` and `AuthRequest` in `lightercurl-types`, and for `EncodedRequest` and every authenticated HTTP operation in `lightercurl-proto`.
 - Accept JSON `null` (as well as `{}` and an omitted key) as empty for `L2TxAttributes` and `Sig` on signed L2 transaction bodies (`CreateOrderTxInfo`, `CancelOrderTxInfo`, `CancelAllOrdersTxInfo`, `ModifyOrderTxInfo`, `CreateGroupedOrdersTxInfo`, `UpdateLeverageTxInfo`, `UpdateMarginTxInfo`) under both `serde` and `strict-serde`, without changing serialized output or `EnrichedTx::info`.
 
 ## 0.0.3 (2026-12-19)
