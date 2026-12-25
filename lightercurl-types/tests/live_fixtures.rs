@@ -8,11 +8,12 @@ use lightercurl_types::{
   Decimal, Utf8Bytes,
   enums::{
     AccountTradingMode, AssetRouteType, BatchStatus, BridgeDepositStatus, BridgeDepositStep,
-    CancelAllTimeInForce, CandleResolution, ErrorCode, FundingDirection, GroupingType, KeyType,
-    L2TxAttributeType, MarginMode, MarginUpdateDirection, MarketKind, MarketOutcome, MarketStatus,
-    MarketType, OrderFillType, OrderStatus, OrderType, PositionSign, RfqDirection,
-    SelfTradeBehavior, SelfTradeEquality, SettlementType, TimeInForce, TradeRole, TradeType,
-    TxStatus, TxType, VolumeQuotaPurchaseStatus,
+    CancelAllTimeInForce, CandleResolution, ErrorCode, ExecuteStatsPeriod, FundingDirection,
+    GroupingType, KeyType, L2TxAttributeType, LeaseStatus, MarginMode, MarginUpdateDirection,
+    MarketKind, MarketOutcome, MarketStatus, MarketType, NotificationKind, OrderFillType,
+    OrderStatus, OrderType, PositionSign, RfqDirection, SelfTradeBehavior, SelfTradeEquality,
+    SettlementType, TimeInForce, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole,
+    TradeType, TxStatus, TxType, VolumeQuotaPurchaseStatus,
   },
   error::ApiError,
   ids::{AccountIndex, ApiKeyIndex, AssetId, BlockHeight, MarketId, Nonce},
@@ -28,10 +29,21 @@ use lightercurl_types::{
       ExplorerBatch, ExplorerBlock, ExplorerLog, ExplorerMarket, ExplorerTotalValues,
       ExplorerTradePubDataEnvelope,
     },
+    fee_credits::{RespGetLeaseOptions, RespGetLeases},
+    info::{
+      PartnerStats, PartnerStatsV2, RespGetExchangeMetrics, RespGetExecuteStats,
+      RespPriceOracleInfo, RespSyntheticSpotInfo, TokenList,
+    },
     market::{
       AggregatedTrades, AssetDetails, Candles, ExchangeStats, FundingRates, Fundings,
       MarkPriceCandles, MarketPriceCharts, OrderBook, OrderBookDetails, OrderBookOrders,
       OrderBooks, Trades,
+    },
+    notifications::RespGetNotificationHistory,
+    points::{Leaderboard, LivePointsTotal},
+    referral::{
+      ReferralCode, ReferralPoints, ReferralStats, RespUpdateKickback, RespUpdateReferralCode,
+      UserReferrals,
     },
     system::{
       Announcements, ContractAddress, CurrentHeight, FeeTiers, Layer1BasicInfo, ResultCode, Status,
@@ -41,7 +53,7 @@ use lightercurl_types::{
       AccountTxs, BridgeSupportedNetworks, CancelAllOrdersTxInfo, CancelOrderTxInfo,
       CreateGroupedOrdersTxInfo, CreateIntentAddressResp, CreateOrderTxInfo, Deposit, EnrichedTx,
       L2TxAttributes, ModifyOrderTxInfo, ReqSendTx, ReqSendTxBatch, RespFastWithdraw,
-      RespGetFastBridgeInfo, UpdateLeverageTxInfo, UpdateMarginTxInfo,
+      RespGetFastBridgeInfo, TxHash, UpdateLeverageTxInfo, UpdateMarginTxInfo,
     },
   },
   ws::{
@@ -1880,6 +1892,433 @@ fn pr6_trading_account_and_money_models() {
     assert!(
       serde_json::from_str::<HistoricalTradesExportData>(
         r#"{"code":200,"data_url":"https://x","expires_at":"2026-12-25T06:00:00Z","extra":1}"#
+      )
+      .is_err()
+    );
+  }
+}
+
+#[test]
+fn info_fee_credits_notifications_points_and_referral_models() {
+  // 1. Live testnet capture: `GET /api/v1/leaseOptions`
+  let lease_opts: RespGetLeaseOptions = decode(include_str!("fixtures/lease_options.json"));
+  assert_eq!(lease_opts.code(), ErrorCode::OK);
+  assert_eq!(lease_opts.message(), None);
+  assert_eq!(lease_opts.options().len(), 6);
+  assert_eq!(lease_opts.options()[0].duration_days(), 360);
+  assert!((lease_opts.options()[1].annual_rate() - 12.5).abs() < 1e-9);
+  assert_eq!(
+    lease_opts.lit_incentives_account_index(),
+    AccountIndex::new(4)
+  );
+  assert_eq!(
+    decode::<RespGetLeaseOptions>(&serde_json::to_string(&lease_opts).unwrap()),
+    lease_opts
+  );
+
+  // 2. Documented `GET /api/v1/leases`
+  let leases: RespGetLeases = decode(include_str!("fixtures/documented_leases.json"));
+  assert_eq!(leases.code(), ErrorCode::OK);
+  assert_eq!(leases.next_cursor(), Some("cursor-leases-2"));
+  assert_eq!(leases.leases().len(), 2);
+  assert_eq!(leases.leases()[0].id(), 101);
+  assert_eq!(
+    leases.leases()[0].master_account_index(),
+    AccountIndex::new(42)
+  );
+  assert_eq!(leases.leases()[0].lease_amount(), 100_000_000_000);
+  assert_eq!(leases.leases()[0].fee_amount(), 1_250_000_000);
+  assert_eq!(leases.leases()[0].start(), 1_798_000_000_000);
+  assert_eq!(leases.leases()[0].end(), 1_800_592_000_000);
+  assert_eq!(leases.leases()[0].status(), LeaseStatus::Leased);
+  assert_eq!(leases.leases()[0].error(), None);
+  assert_eq!(leases.leases()[1].status(), LeaseStatus::Canceled);
+  assert_eq!(leases.leases()[1].error(), Some("insufficient balance"));
+  assert_eq!(
+    decode::<RespGetLeases>(&serde_json::to_string(&leases).unwrap()),
+    leases
+  );
+
+  // 3. Documented `POST /api/v1/litLease` (`TxHash`)
+  let lit_lease: TxHash = decode(include_str!("fixtures/documented_lit_lease.json"));
+  assert_eq!(lit_lease.code(), ErrorCode::OK);
+  assert!(lit_lease.tx_hash().ends_with("00aa"));
+  assert_eq!(
+    decode::<TxHash>(&serde_json::to_string(&lit_lease).unwrap()),
+    lit_lease
+  );
+
+  // 4. Live testnet capture: `GET /api/v1/exchangeMetrics`
+  let metrics: RespGetExchangeMetrics = decode(include_str!("fixtures/exchange_metrics.json"));
+  assert_eq!(metrics.code(), ErrorCode::OK);
+  assert_eq!(metrics.metrics().len(), 1);
+  assert_eq!(metrics.metrics()[0].timestamp(), 1_798_070_400);
+  assert!(metrics.metrics()[0].data() > 0.0);
+  assert_eq!(
+    decode::<RespGetExchangeMetrics>(&serde_json::to_string(&metrics).unwrap()),
+    metrics
+  );
+
+  // 5. Live testnet capture: `GET /api/v1/executeStats` (bare response without `code`)
+  let exec_stats: RespGetExecuteStats = decode(include_str!("fixtures/execute_stats.json"));
+  assert_eq!(exec_stats.period(), ExecuteStatsPeriod::Day);
+  assert_eq!(exec_stats.result().len(), 1);
+  assert_eq!(exec_stats.result()[0].timestamp(), 1_798_156_800);
+  assert_eq!(exec_stats.result()[0].slippage().len(), 4);
+  assert_eq!(
+    exec_stats.result()[0].slippage()[0].exchange(),
+    "hyperliquid"
+  );
+  assert_eq!(exec_stats.result()[0].slippage()[0].market(), "BTC");
+  assert_eq!(exec_stats.result()[0].slippage()[0].size_usd(), 10_000);
+  assert_eq!(exec_stats.result()[0].slippage()[0].data_count(), 60);
+  assert!((exec_stats.result()[0].slippage()[0].avg_slippage() - 0.2012).abs() < 1e-9);
+  assert_eq!(
+    decode::<RespGetExecuteStats>(&serde_json::to_string(&exec_stats).unwrap()),
+    exec_stats
+  );
+
+  // 6. Live testnet capture: `GET /api/v1/partnerStats` (with `daily_stats` and without)
+  let pstats: PartnerStats = decode(include_str!("fixtures/partner_stats.json"));
+  assert_eq!(pstats.code(), ErrorCode::OK);
+  assert_eq!(
+    pstats.total_fees_earned(),
+    Decimal::from_str("0.000000").unwrap()
+  );
+  assert_eq!(
+    pstats.total_volume(),
+    Decimal::from_str("480990.472548").unwrap()
+  );
+  assert_eq!(pstats.total_trades(), 1759);
+  assert_eq!(pstats.unique_clients(), 31);
+  let daily = pstats.daily_stats().expect("daily_stats present for 7d");
+  assert_eq!(daily.len(), 2);
+  assert_eq!(daily[0].date(), "2026-12-24");
+  assert_eq!(daily[0].total_trades(), 1015);
+  assert_eq!(
+    decode::<PartnerStats>(&serde_json::to_string(&pstats).unwrap()),
+    pstats
+  );
+  let pstats_all_time: PartnerStats = decode(
+    r#"{"code":200,"total_fees_earned":"0.000000","total_taker_fees_earned":"0.000000","total_maker_fees_earned":"0.000000","total_volume":"480990.472548","total_taker_volume":"196126.688838","total_maker_volume":"284863.783710","total_trades":1759,"total_taker_trades":864,"total_maker_trades":895,"unique_clients":31}"#,
+  );
+  assert_eq!(pstats_all_time.daily_stats(), None);
+
+  // 7. Live testnet capture: `GET /api/v2/partnerStats`
+  let pstats_v2: PartnerStatsV2 = decode(include_str!("fixtures/partner_stats_v2.json"));
+  assert_eq!(pstats_v2.code(), ErrorCode::OK);
+  assert_eq!(pstats_v2.total_trades(), 1759);
+  assert_eq!(pstats_v2.unique_clients(), 31);
+  assert_eq!(pstats_v2.accounts().len(), 2);
+  assert_eq!(
+    pstats_v2.accounts()[0].account_index(),
+    AccountIndex::new(0)
+  );
+  assert_eq!(pstats_v2.accounts()[0].daily_stats().len(), 2);
+  assert_eq!(pstats_v2.accounts()[1].account_index(), AccountIndex::LLP);
+  assert!(pstats_v2.accounts()[1].daily_stats().is_empty());
+  assert_eq!(
+    decode::<PartnerStatsV2>(&serde_json::to_string(&pstats_v2).unwrap()),
+    pstats_v2
+  );
+
+  // 8. Live mainnet capture: `GET /api/v1/priceOracleInfo` (+ documented `underlying` / omitted `pre_market`)
+  let oracle: RespPriceOracleInfo = decode(include_str!("fixtures/price_oracle_info.json"));
+  assert_eq!(oracle.code(), ErrorCode::OK);
+  assert_eq!(oracle.computed_at_ms(), 1_798_176_230_773);
+  assert_eq!(oracle.markets().len(), 2);
+  let eth_oracle = &oracle.markets()[0];
+  assert_eq!(eth_oracle.symbol(), "ETH");
+  assert_eq!(eth_oracle.pre_market(), Some(false));
+  assert_eq!(eth_oracle.index().source(), "median");
+  assert!(eth_oracle.index().using_median());
+  assert!(!eth_oracle.index().using_internal_price());
+  assert_eq!(eth_oracle.index().median_sources().len(), 5);
+  assert_eq!(
+    eth_oracle.index().last_accepted_at_ms(),
+    Some(1_798_176_228_174)
+  );
+  assert_eq!(eth_oracle.index().stale(), Some(false));
+  assert_eq!(eth_oracle.index().underlying(), None);
+  assert_eq!(oracle.markets()[1].pre_market(), Some(true));
+  assert!((oracle.markets()[1].mark().price_cap_bps() - 1000.0).abs() < 1e-9);
+  assert_eq!(
+    decode::<RespPriceOracleInfo>(&serde_json::to_string(&oracle).unwrap()),
+    oracle
+  );
+  let oracle_doc_shape: RespPriceOracleInfo = decode(
+    r#"{"code":200,"computed_at_ms":1798176230773,"markets":[{"symbol":"SPY","index":{"source":"pyth","using_median":false,"using_internal_price":false,"median_sources":[],"price_cap_bps":0,"price_cap_reference_price":0,"underlying":"pyth:SPY"},"mark":{"source":"pyth","using_median":false,"using_internal_price":false,"median_sources":[],"price_cap_bps":0,"price_cap_reference_price":0}}]}"#,
+  );
+  assert_eq!(oracle_doc_shape.markets()[0].pre_market(), None);
+  assert_eq!(
+    oracle_doc_shape.markets()[0].index().underlying(),
+    Some("pyth:SPY")
+  );
+  assert_eq!(oracle_doc_shape.markets()[0].index().stale(), None);
+
+  // 9. Live mainnet capture: `GET /api/v1/syntheticSpotInfo`
+  let synth: RespSyntheticSpotInfo = decode(include_str!("fixtures/synthetic_spot_info.json"));
+  assert_eq!(synth.code(), ErrorCode::OK);
+  assert!((synth.bps_per_day() - 1.923_760_799_214_987_2).abs() < 1e-12);
+  assert_eq!(synth.expiry_time_ms(), 1_789_761_600_000);
+  assert_eq!(synth.spot_close_ms(), 1_789_588_800_000);
+  assert_eq!(synth.source(), "pythlazer");
+  assert_eq!(synth.symbol(), "EMU6");
+  assert_eq!(
+    decode::<RespSyntheticSpotInfo>(&serde_json::to_string(&synth).unwrap()),
+    synth
+  );
+
+  // 10. Live mainnet capture: `GET /api/v1/tokenlist`
+  let tokens: TokenList = decode(include_str!("fixtures/token_list.json"));
+  assert_eq!(tokens.code(), ErrorCode::OK);
+  assert_eq!(tokens.tokens().len(), 3);
+  assert_eq!(tokens.tokens()[0].symbol(), "ETH");
+  assert_eq!(
+    tokens.tokens()[0].logo_extension(),
+    Some(TokenLogoExtension::Svg)
+  );
+  assert_eq!(tokens.tokens()[0].market(), TokenMarketKind::Perps);
+  assert_eq!(tokens.tokens()[0].asset_type(), TokenAssetType::Crypto);
+  assert_eq!(tokens.tokens()[0].backend_symbol(), None);
+  assert_eq!(tokens.tokens()[1].symbol(), "SPY");
+  assert_eq!(tokens.tokens()[1].backend_symbol(), Some("rhSPY"));
+  assert_eq!(tokens.tokens()[1].market(), TokenMarketKind::Spot);
+  assert_eq!(tokens.tokens()[1].asset_type(), TokenAssetType::Rwa);
+  assert_eq!(
+    tokens.tokens()[2].logo_extension(),
+    Some(TokenLogoExtension::Png)
+  );
+  assert_eq!(
+    decode::<TokenList>(&serde_json::to_string(&tokens).unwrap()),
+    tokens
+  );
+
+  // 11 & 12. Documented `POST /api/v1/notification/ack` & `GET /api/v1/notification/history`
+  let ack: ResultCode = decode(include_str!("fixtures/documented_notification_ack.json"));
+  assert_eq!(ack.code(), ErrorCode::OK);
+  assert_eq!(ack.message(), Some("notification acknowledged"));
+
+  let history: RespGetNotificationHistory<serde_json::Value> = decode(include_str!(
+    "fixtures/documented_notification_history.json"
+  ));
+  assert_eq!(history.code(), ErrorCode::OK);
+  assert_eq!(history.next_cursor(), Some("cursor-notif-2"));
+  assert_eq!(history.notifications().len(), 2);
+  assert_eq!(history.notifications()[0].id(), "notif-1002");
+  assert_eq!(
+    history.notifications()[0].kind(),
+    NotificationKind::PriceAlert
+  );
+  assert_eq!(
+    history.notifications()[0].account_index(),
+    AccountIndex::new(42)
+  );
+  assert!(!history.notifications()[0].ack());
+  assert_eq!(history.notifications()[0].content()["symbol"], "ETH");
+  assert_eq!(
+    history.notifications()[1].kind(),
+    NotificationKind::CashFlow
+  );
+  assert!(history.notifications()[1].ack());
+  assert_eq!(
+    decode::<RespGetNotificationHistory<serde_json::Value>>(
+      &serde_json::to_string(&history).unwrap()
+    ),
+    history
+  );
+
+  // 13 & 14. Live RH capture `GET /api/v1/leaderboard` (bare) & documented `GET /api/v1/livePoints/total`
+  let points_lb: Leaderboard = decode(include_str!("fixtures/leaderboard.json"));
+  assert_eq!(points_lb.entries().len(), 3);
+  assert!(points_lb.entries()[0].l1_address().starts_with("0xa4"));
+  assert!(points_lb.entries()[0].l1_address().contains('*'));
+  assert_eq!(points_lb.entries()[0].entry(), 1);
+  assert_eq!(points_lb.entries()[0].entry_id(), 1);
+  assert_eq!(points_lb.entries()[0].metadata(), None);
+  assert_eq!(
+    decode::<Leaderboard>(&serde_json::to_string(&points_lb).unwrap()),
+    points_lb
+  );
+  let lb_with_meta: Leaderboard = decode(
+    r#"{"entries":[{"l1_address":"0x0000000000000000000000000000000000000001","points":10.5,"entry":1,"entryId":99,"metadata":"season-1"}]}"#,
+  );
+  assert_eq!(lb_with_meta.entries()[0].entry_id(), 99);
+  assert_eq!(lb_with_meta.entries()[0].metadata(), Some("season-1"));
+
+  let live_pts: LivePointsTotal =
+    decode(include_str!("fixtures/documented_live_points_total.json"));
+  assert_eq!(live_pts.code(), ErrorCode::OK);
+  assert!((live_pts.total_live_points() - 1234.56).abs() < 1e-9);
+  assert_eq!(
+    decode::<LivePointsTotal>(&serde_json::to_string(&live_pts).unwrap()),
+    live_pts
+  );
+
+  // 15..=22. Documented referral responses
+  let ref_code: ReferralCode = decode(include_str!("fixtures/documented_referral_code.json"));
+  assert_eq!(ref_code.code(), ErrorCode::OK);
+  assert_eq!(ref_code.referral_code(), "LIGHTER42");
+  assert_eq!(
+    decode::<ReferralCode>(&serde_json::to_string(&ref_code).unwrap()),
+    ref_code
+  );
+
+  let upd_kb: RespUpdateKickback = decode(include_str!(
+    "fixtures/documented_referral_update_kickback.json"
+  ));
+  assert_eq!(upd_kb.code(), ErrorCode::OK);
+  assert!(upd_kb.success());
+  assert_eq!(
+    decode::<RespUpdateKickback>(&serde_json::to_string(&upd_kb).unwrap()),
+    upd_kb
+  );
+
+  let ref_pts: ReferralPoints = decode(include_str!("fixtures/documented_referral_points.json"));
+  assert_eq!(ref_pts.referrals().len(), 1);
+  assert_eq!(
+    ref_pts.referrals()[0].reward_point_multiplier(),
+    Some(Decimal::from_str("0.10").unwrap())
+  );
+  assert_eq!(
+    ref_pts.reward_point_multiplier(),
+    Some(Decimal::from_str("0.10").unwrap())
+  );
+  assert!((ref_pts.user_total_points() - 1500.0).abs() < 1e-9);
+  assert_eq!(
+    decode::<ReferralPoints>(&serde_json::to_string(&ref_pts).unwrap()),
+    ref_pts
+  );
+  let ref_pts_empty_mult: ReferralPoints = decode(
+    r#"{"referrals":[],"user_total_points":0,"user_last_week_points":0,"user_total_referral_reward_points":0,"user_last_week_referral_reward_points":0,"reward_point_multiplier":""}"#,
+  );
+  assert_eq!(ref_pts_empty_mult.reward_point_multiplier(), None);
+
+  let ref_stats: ReferralStats = decode(include_str!("fixtures/documented_referral_stats.json"));
+  assert_eq!(ref_stats.code(), ErrorCode::OK);
+  assert_eq!(ref_stats.stats().len(), 1);
+  assert_eq!(ref_stats.stats()[0].start_timestamp(), 1_797_552_000);
+  assert_eq!(ref_stats.stats()[0].trade_stats().count(), 120);
+  assert_eq!(
+    ref_stats.stats()[0].trade_stats().taker_fees_paid(),
+    Decimal::from_str("50.25").unwrap()
+  );
+  assert_eq!(
+    decode::<ReferralStats>(&serde_json::to_string(&ref_stats).unwrap()),
+    ref_stats
+  );
+
+  let upd_ref: RespUpdateReferralCode =
+    decode(include_str!("fixtures/documented_referral_update.json"));
+  assert_eq!(upd_ref.code(), ErrorCode::OK);
+  assert!(upd_ref.success());
+  assert_eq!(
+    decode::<RespUpdateReferralCode>(&serde_json::to_string(&upd_ref).unwrap()),
+    upd_ref
+  );
+
+  let use_ref: ResultCode = decode(include_str!("fixtures/documented_referral_use.json"));
+  assert_eq!(use_ref.code(), ErrorCode::OK);
+  assert_eq!(use_ref.message(), Some("referral code applied"));
+
+  let user_refs: UserReferrals = decode(include_str!("fixtures/documented_user_referrals.json"));
+  assert_eq!(user_refs.code(), ErrorCode::OK);
+  assert_eq!(user_refs.cursor(), "cursor-ref-2");
+  assert_eq!(user_refs.used_code(), "PARTNER1");
+  assert!(user_refs.used_code_eligible());
+  assert!(user_refs.l1_eligible());
+  assert_eq!(user_refs.referrals().len(), 1);
+  assert_eq!(user_refs.referrals()[0].tier(), "advanced");
+  assert_eq!(user_refs.referrals()[0].live_points(), Some(312.5));
+  assert_eq!(user_refs.totals().total_referrals(), 1);
+  assert_eq!(user_refs.totals().weekly_points(), Some(48.0));
+  assert_eq!(
+    decode::<UserReferrals>(&serde_json::to_string(&user_refs).unwrap()),
+    user_refs
+  );
+
+  // Null-slice fallback checks
+  let null_leases: RespGetLeases = decode(r#"{"code":200,"leases":null}"#);
+  assert!(null_leases.leases().is_empty());
+  let null_metrics: RespGetExchangeMetrics = decode(r#"{"code":200,"metrics":null}"#);
+  assert!(null_metrics.metrics().is_empty());
+  let null_tokens: TokenList = decode(r#"{"code":200,"tokens":null}"#);
+  assert!(null_tokens.tokens().is_empty());
+  let null_notifs: RespGetNotificationHistory<serde_json::Value> =
+    decode(r#"{"code":200,"notifications":null}"#);
+  assert!(null_notifs.notifications().is_empty());
+  let null_lb: Leaderboard = decode(r#"{"entries":null}"#);
+  assert!(null_lb.entries().is_empty());
+
+  #[cfg(feature = "strict-serde")]
+  {
+    assert!(
+      serde_json::from_str::<RespGetLeaseOptions>(
+        r#"{"code":200,"options":[],"lit_incentives_account_index":4,"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespGetLeases>(r#"{"code":200,"leases":[],"extra":1}"#).is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespGetExchangeMetrics>(r#"{"code":200,"metrics":[],"extra":1}"#)
+        .is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespGetExecuteStats>(r#"{"period":"d","result":[],"extra":1}"#)
+        .is_err()
+    );
+    assert!(serde_json::from_str::<PartnerStats>(r#"{"code":200,"extra":1}"#).is_err());
+    assert!(
+      serde_json::from_str::<PartnerStatsV2>(r#"{"code":200,"accounts":[],"extra":1}"#).is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespPriceOracleInfo>(
+        r#"{"code":200,"computed_at_ms":1,"markets":[],"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespSyntheticSpotInfo>(
+        r#"{"code":200,"bps_per_day":1.0,"expiry_time_ms":1,"spot_close_ms":1,"source":"s","symbol":"X","extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(serde_json::from_str::<TokenList>(r#"{"code":200,"tokens":[],"extra":1}"#).is_err());
+    assert!(
+      serde_json::from_str::<RespGetNotificationHistory<serde_json::Value>>(
+        r#"{"code":200,"notifications":[],"extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(serde_json::from_str::<Leaderboard>(r#"{"entries":[],"extra":1}"#).is_err());
+    assert!(
+      serde_json::from_str::<LivePointsTotal>(r#"{"code":200,"total_live_points":1.0,"extra":1}"#)
+        .is_err()
+    );
+    assert!(
+      serde_json::from_str::<ReferralCode>(r#"{"code":200,"referral_code":"A","extra":1}"#)
+        .is_err()
+    );
+    assert!(
+      serde_json::from_str::<RespUpdateKickback>(r#"{"code":200,"success":true,"extra":1}"#)
+        .is_err()
+    );
+    assert!(
+      serde_json::from_str::<ReferralPoints>(
+        r#"{"referrals":[],"user_total_points":0,"user_last_week_points":0,"user_total_referral_reward_points":0,"user_last_week_referral_reward_points":0,"reward_point_multiplier":"","extra":1}"#
+      )
+      .is_err()
+    );
+    assert!(serde_json::from_str::<ReferralStats>(r#"{"code":200,"stats":[],"extra":1}"#).is_err());
+    assert!(
+      serde_json::from_str::<RespUpdateReferralCode>(r#"{"code":200,"success":true,"extra":1}"#)
+        .is_err()
+    );
+    assert!(
+      serde_json::from_str::<UserReferrals>(
+        r#"{"code":200,"cursor":"","referrals":[],"used_code":"","totals":{"count":0,"volume":"0","free_maker_volume":"0","free_taker_volume":"0","non_free_maker_volume":"0","non_free_taker_volume":"0","maker_fees_paid":"0","taker_fees_paid":"0","total_referrals":0,"total_premium_referrals":0},"used_code_eligible":false,"l1_eligible":false,"extra":1}"#
       )
       .is_err()
     );

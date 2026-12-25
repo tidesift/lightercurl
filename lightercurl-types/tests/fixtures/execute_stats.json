@@ -1,0 +1,38 @@
+{
+  "period": "d",
+  "result": [
+    {
+      "timestamp": 1798156800,
+      "slippage": [
+        {
+          "exchange": "hyperliquid",
+          "market": "BTC",
+          "size_usd": 10000,
+          "avg_slippage": 0.2012,
+          "data_count": 60
+        },
+        {
+          "exchange": "hyperliquid",
+          "market": "BTC",
+          "size_usd": 100000,
+          "avg_slippage": 0.4055,
+          "data_count": 60
+        },
+        {
+          "exchange": "hyperliquid",
+          "market": "BTC",
+          "size_usd": 1000000,
+          "avg_slippage": 1.5461,
+          "data_count": 60
+        },
+        {
+          "exchange": "hyperliquid",
+          "market": "BTC",
+          "size_usd": 10000000,
+          "avg_slippage": 6.1662,
+          "data_count": 60
+        }
+      ]
+    }
+  ]
+}

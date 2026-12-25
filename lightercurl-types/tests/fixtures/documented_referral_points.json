@@ -1,0 +1,17 @@
+{
+  "referrals": [
+    {
+      "l1_address": "0x0000000000000000000000000000000000000002",
+      "total_points": 540.25,
+      "week_points": 42.5,
+      "total_reward_points": 54.025,
+      "week_reward_points": 4.25,
+      "reward_point_multiplier": "0.10"
+    }
+  ],
+  "user_total_points": 1500.0,
+  "user_last_week_points": 210.5,
+  "user_total_referral_reward_points": 54.025,
+  "user_last_week_referral_reward_points": 4.25,
+  "reward_point_multiplier": "0.10"
+}
