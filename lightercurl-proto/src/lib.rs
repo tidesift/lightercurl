@@ -61,15 +61,15 @@ pub use error::JsonError;
 pub use error::{
   DecodeError, EncodeError, EndpointConfigError, EndpointUrlError, EndpointUrlField,
 };
+#[cfg(any(feature = "std", feature = "alloc"))]
+#[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
+pub use http::{Authenticated, EncodedBody, EncodedRequest, HttpOperation};
 #[cfg(all(feature = "serde", any(feature = "std", feature = "alloc")))]
 #[cfg_attr(
   docsrs,
   doc(cfg(all(feature = "serde", any(feature = "std", feature = "alloc"))))
 )]
 pub use http::{DefaultJsonCodec, JsonCodec, SerdeJson};
-#[cfg(any(feature = "std", feature = "alloc"))]
-#[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
-pub use http::{EncodedBody, EncodedRequest, HttpOperation};
 pub use network::{
   EndpointKind, Environment, HttpMethod, LIGHTER_MAINNET_EXPLORER_URL, LIGHTER_MAINNET_REST_URL,
   LIGHTER_MAINNET_WS_URL, LIGHTER_TESTNET_EXPLORER_URL, LIGHTER_TESTNET_REST_URL,

@@ -1,4 +1,5 @@
-//! Account, sub-account, API key, nonce, PnL, funding, liquidation, pool, and order HTTP operations.
+//! Account, sub-account, API key, read-only token, nonce, PnL, funding, liquidation, pool, and
+//! order HTTP operations.
 
 #[cfg(feature = "serde")]
 use std::format;
@@ -8,7 +9,8 @@ use alloy_primitives::Address;
 #[cfg(feature = "serde")]
 use lightercurl_types::rest::account::{
   AccountApiKeys, AccountLimits, AccountPnL, DetailedAccounts, LiquidationInfos, NextNonce, Orders,
-  PositionFundings, RespPublicPoolsMetadata, SubAccounts,
+  PositionFundings, RespGetApiTokens, RespPostApiToken, RespPublicPoolsMetadata,
+  RespRevokeApiToken, SubAccounts,
 };
 use lightercurl_types::{
   Utf8Bytes,
@@ -20,7 +22,7 @@ use vitrina::View;
 #[cfg(feature = "serde")]
 use crate::{
   error::{DecodeError, EncodeError},
-  http::{EncodedRequest, HttpOperation, QueryBuilder},
+  http::{EncodedRequest, FORM_CONTENT_TYPE, FormBuilder, HttpOperation, QueryBuilder},
   network::{EndpointKind, HttpMethod, Venue},
 };
 
@@ -186,6 +188,179 @@ impl HttpOperation for GetApiKeys {
       body,
       AccountApiKeys::code,
       AccountApiKeys::message,
+    )
+  }
+}
+
+/// `GET /api/v1/tokens` — Lists read-only API tokens for an account (authenticated).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(const, attrs(inline)))]
+pub struct GetApiTokens {
+  /// Owning account index.
+  account_index: AccountIndex,
+  /// Lighter authentication token sent in the `Authorization` header.
+  #[view(new(into), get(const = false))]
+  auth_token: Utf8Bytes,
+}
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for GetApiTokens {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Get;
+  const WEIGHT: u32 = 300;
+  type Output = RespGetApiTokens;
+
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    if self.auth_token.is_empty() {
+      return Err(EncodeError::MissingAuth);
+    }
+    let mut qb = QueryBuilder::new("/api/v1/tokens");
+    qb.push_display("account_index", self.account_index);
+    Ok(
+      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+        .with_auth_token(self.auth_token.clone()),
+    )
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_enveloped_response(
+      status,
+      body,
+      RespGetApiTokens::code,
+      RespGetApiTokens::message,
+    )
+  }
+}
+
+/// `POST /api/v1/tokens/create` — Creates a read-only API token for an account (authenticated).
+///
+/// Weighs `10,000` on Lighter and `23,000` on Lighter on Robinhood Chain.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(const, attrs(inline)))]
+pub struct CreateApiToken {
+  /// Owning account index.
+  account_index: AccountIndex,
+  /// Human-readable label for the token.
+  #[view(new(into), get(const = false))]
+  name: Utf8Bytes,
+  /// Token expiration timestamp in Unix seconds.
+  expiry: i64,
+  /// Whether the token grants read access to sub-accounts as well.
+  sub_account_access: bool,
+  /// Lighter authentication token sent in the `Authorization` header.
+  #[view(new(into), get(const = false))]
+  auth_token: Utf8Bytes,
+  /// Optional read-only scope string (for example `"read.*"`).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    get(const = false),
+    with(into, attrs(inline))
+  )]
+  scopes: Option<Utf8Bytes>,
+}
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for CreateApiToken {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Post;
+  const WEIGHT: u32 = 10_000;
+  type Output = RespPostApiToken;
+
+  #[inline]
+  fn weight_on(&self, venue: Venue) -> u32 {
+    match venue {
+      Venue::Lighter => Self::WEIGHT,
+      Venue::Robinhood => 23_000,
+    }
+  }
+
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    if self.auth_token.is_empty() {
+      return Err(EncodeError::MissingAuth);
+    }
+    let mut form = FormBuilder::new();
+    form.push_str("name", self.name.as_str());
+    form.push_display("account_index", self.account_index);
+    form.push_display("expiry", self.expiry);
+    form.push_bool("sub_account_access", self.sub_account_access);
+    if let Some(scopes) = self.scopes.as_ref() {
+      form.push_str("scopes", scopes.as_str());
+    }
+    Ok(
+      EncodedRequest::post(
+        Self::ENDPOINT,
+        "/api/v1/tokens/create",
+        FORM_CONTENT_TYPE,
+        form.finish(),
+        self.weight(),
+      )
+      .with_auth_token(self.auth_token.clone()),
+    )
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_enveloped_response(
+      status,
+      body,
+      RespPostApiToken::code,
+      RespPostApiToken::message,
+    )
+  }
+}
+
+/// `POST /api/v1/tokens/revoke` — Revokes a read-only API token for an account (authenticated).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(const, attrs(inline)))]
+pub struct RevokeApiToken {
+  /// Owning account index.
+  account_index: AccountIndex,
+  /// Identifier of the read-only token to revoke.
+  token_id: i64,
+  /// Lighter authentication token sent in the `Authorization` header.
+  #[view(new(into), get(const = false))]
+  auth_token: Utf8Bytes,
+}
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for RevokeApiToken {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Post;
+  const WEIGHT: u32 = 3_000;
+  type Output = RespRevokeApiToken;
+
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    if self.auth_token.is_empty() {
+      return Err(EncodeError::MissingAuth);
+    }
+    let mut form = FormBuilder::new();
+    form.push_display("token_id", self.token_id);
+    form.push_display("account_index", self.account_index);
+    Ok(
+      EncodedRequest::post(
+        Self::ENDPOINT,
+        "/api/v1/tokens/revoke",
+        FORM_CONTENT_TYPE,
+        form.finish(),
+        self.weight(),
+      )
+      .with_auth_token(self.auth_token.clone()),
+    )
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_enveloped_response(
+      status,
+      body,
+      RespRevokeApiToken::code,
+      RespRevokeApiToken::message,
     )
   }
 }

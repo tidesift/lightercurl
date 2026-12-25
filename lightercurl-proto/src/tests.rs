@@ -451,6 +451,20 @@ mod heap_tests {
     );
     assert!(!body.is_empty());
     assert!(EncodedBody::Empty.is_empty());
+
+    let wrapped = crate::Authenticated::new(
+      crate::http::system::GetCurrentHeight,
+      "1735689600:42:4:supersecret",
+    );
+    assert_eq!(wrapped.operation(), &crate::http::system::GetCurrentHeight);
+    assert_eq!(wrapped.auth_token(), "1735689600:42:4:supersecret");
+    let wrapped_dbg = std::format!("{wrapped:?}");
+    assert!(!wrapped_dbg.contains("supersecret"));
+    assert!(wrapped_dbg.contains("[REDACTED]"));
+    assert_eq!(
+      wrapped.into_operation(),
+      crate::http::system::GetCurrentHeight
+    );
   }
 }
 
@@ -471,13 +485,14 @@ mod serde_proto_tests {
   };
 
   use crate::{
-    DecodeError, EncodeError, EndpointKind, Endpoints, Environment, HttpMethod, HttpOperation,
-    RateLimitBudget, RateLimitConfig, SignedTx, Venue,
+    Authenticated, DecodeError, EncodeError, EndpointKind, Endpoints, Environment, HttpMethod,
+    HttpOperation, RateLimitBudget, RateLimitConfig, SignedTx, Venue,
     http::{
       account::{
-        GetAccount, GetAccountActiveOrders, GetAccountInactiveOrders, GetAccountLimits,
-        GetAccountOrders, GetAccountPnL, GetAccountsByL1Address, GetApiKeys, GetLiquidations,
-        GetNextNonce, GetPositionFunding, GetPublicPoolsMetadata,
+        CreateApiToken, GetAccount, GetAccountActiveOrders, GetAccountInactiveOrders,
+        GetAccountLimits, GetAccountOrders, GetAccountPnL, GetAccountsByL1Address, GetApiKeys,
+        GetApiTokens, GetLiquidations, GetNextNonce, GetPositionFunding, GetPublicPoolsMetadata,
+        RevokeApiToken,
       },
       decode_enveloped_response, decode_explorer_response, decode_json, decode_lighter_response,
       encode_json,
@@ -491,12 +506,13 @@ mod serde_proto_tests {
         GetRecentTrades, GetTrades, SortDirection, TradeSortBy,
       },
       system::{
-        GetAnnouncements, GetContractAddress, GetFeeTiers, GetLayer1BasicInfo, GetStatus,
-        GetSystemConfig, GetTransferFeeInfo, GetWithdrawalDelay,
+        GetAnnouncements, GetContractAddress, GetCurrentHeight, GetFaucet, GetFeeTiers,
+        GetLayer1BasicInfo, GetStatus, GetSystemConfig, GetTransferFeeInfo, GetWithdrawalDelay,
       },
       tx::{
-        GetBridgeSupportedNetworks, GetDepositHistory, GetFastBridgeInfo, GetFastWithdrawalInfo,
-        GetTransferHistory, GetTx, GetTxFromL1TxHash, GetWithdrawHistory, SendTx, SendTxBatch,
+        FastWithdraw, GetAccountTxs, GetBridgeSupportedNetworks, GetDepositHistory,
+        GetFastBridgeInfo, GetFastWithdrawalInfo, GetTransferHistory, GetTx, GetTxFromL1TxHash,
+        GetWithdrawHistory, SendTx, SendTxBatch,
       },
     },
     ws::{
@@ -2151,7 +2167,7 @@ mod serde_proto_tests {
     let m = MarketId::new(0);
     let addr = Address::ZERO;
 
-    // Account operations (12)
+    // Account operations (15)
     assert_weights(&GetAccount::by_index(acc), 300, 150);
     assert_weights(&GetAccountLimits::new(acc, "tok"), 300, 300);
     assert_weights(&GetAccountsByL1Address::new(addr), 300, 300);
@@ -2164,14 +2180,23 @@ mod serde_proto_tests {
     assert_weights(&GetPositionFunding::new(acc, 10, "tok"), 300, 300);
     assert_weights(&GetPublicPoolsMetadata::new(0, 10), 300, 300);
     assert_weights(&GetApiKeys::all(acc), 150, 150);
+    assert_weights(&GetApiTokens::new(acc, "tok"), 300, 300);
+    assert_weights(
+      &CreateApiToken::new(acc, "reader", 1_800_000_000, false, "tok"),
+      10_000,
+      23_000,
+    );
+    assert_weights(&RevokeApiToken::new(acc, 7, "tok"), 3_000, 3_000);
     assert_weights(&GetNextNonce::new(acc, ApiKeyIndex::new(4)), 6, 6);
     assert_weights(&GetAccountActiveOrders::new(acc, m, "tok"), 100, 100);
     assert_weights(&GetAccountInactiveOrders::new(acc, 10, "tok"), 100, 100);
     assert_weights(&GetAccountOrders::new(acc, 10, "tok"), 100, 100);
 
-    // System operations (8)
+    // System operations (10)
     assert_weights(&GetStatus, 300, 300);
     assert_weights(&GetContractAddress, 300, 300);
+    assert_weights(&GetCurrentHeight, 300, 300);
+    assert_weights(&GetFaucet::new(addr), 300, 300);
     assert_weights(&GetSystemConfig, 300, 300);
     assert_weights(&GetLayer1BasicInfo, 300, 300);
     assert_weights(&GetWithdrawalDelay, 300, 300);
@@ -2204,7 +2229,7 @@ mod serde_proto_tests {
     assert_weights(&GetExchangeStats, 300, 300);
     assert_weights(&GetAssetDetails::all(), 300, 300);
 
-    // Transaction & bridge operations (10)
+    // Transaction & bridge operations (12)
     assert_weights(
       &SendTx::from(SignedTx::new(TxType::L2CancelOrder, "{}")),
       6,
@@ -2221,12 +2246,22 @@ mod serde_proto_tests {
     );
     assert_weights(&GetTx::by_hash("deadbeef"), 300, 300);
     assert_weights(&GetTxFromL1TxHash::new("0xabc"), 50, 50);
+    assert_weights(&GetAccountTxs::new(acc, 10, "tok"), 300, 300);
     assert_weights(&GetDepositHistory::new(acc, addr, "tok"), 300, 300);
     assert_weights(&GetWithdrawHistory::new(acc, "tok"), 300, 300);
     assert_weights(&GetTransferHistory::new(acc, "tok"), 300, 300);
     assert_weights(&GetBridgeSupportedNetworks, 300, 300);
     assert_weights(&GetFastBridgeInfo, 300, 300);
     assert_weights(&GetFastWithdrawalInfo::new(acc, "tok"), 300, 300);
+    assert_weights(&FastWithdraw::new("{}", addr, "tok"), 3_000, 3_000);
+
+    // Authenticated<Op> forwards both WEIGHT and venue-specific weight_on
+    assert_weights(&GetAccount::by_index(acc).authenticated("tok"), 300, 150);
+    assert_weights(
+      &GetNextNonce::new(acc, ApiKeyIndex::new(4)).authenticated("tok"),
+      6,
+      6,
+    );
 
     // Explorer operations (8)
     assert_weights(&GetExplorerBlocks::default(), 1, 1);
@@ -2277,5 +2312,286 @@ mod serde_proto_tests {
     let std_back: RateLimitConfig = serde_json::from_str(&std_json).unwrap();
     assert_eq!(std_back, RateLimitConfig::standard_default());
     assert_eq!(std_back.min_weight(), 400);
+  }
+
+  #[test]
+  fn authenticated_wrapper_and_pr2_operations() {
+    let acc = AccountIndex::new(42);
+    let addr = Address::from_str("0x0000000000000000000000000000000000000001").unwrap();
+
+    // 1. Authenticated<Op> wrapper on public reads + empty token rejection + Debug redaction.
+    let auth_acc: Authenticated<GetAccount> = GetAccount::by_index(acc).authenticated("ro:tok");
+    assert_eq!(Authenticated::<GetAccount>::ENDPOINT, EndpointKind::Rest);
+    assert_eq!(Authenticated::<GetAccount>::METHOD, HttpMethod::Get);
+    assert_eq!(Authenticated::<GetAccount>::WEIGHT, 300);
+    assert_eq!(auth_acc.weight(), 300);
+    assert_eq!(auth_acc.weight_on(Venue::Lighter), 300);
+    assert_eq!(auth_acc.weight_on(Venue::Robinhood), 150);
+    assert!(!std::format!("{auth_acc:?}").contains("ro:tok"));
+    let auth_acc_req = auth_acc.encode_request().unwrap();
+    assert_eq!(
+      auth_acc_req.path_and_query(),
+      "/api/v1/account?by=index&value=42"
+    );
+    assert_eq!(auth_acc_req.auth_token(), Some("ro:tok"));
+    assert!(
+      auth_acc
+        .decode_response(200, br#"{"code":200,"total":0,"accounts":[]}"#)
+        .unwrap()
+        .accounts()
+        .is_empty()
+    );
+
+    // Reference operation wrapped via (&op).authenticated(...) and &Authenticated<Op> blanket impl.
+    let nonce_op = GetNextNonce::new(acc, ApiKeyIndex::new(4));
+    let auth_nonce_ref = (&nonce_op).authenticated("ro:nonce-tok");
+    let auth_nonce_req = (&auth_nonce_ref).encode_request().unwrap();
+    assert_eq!(
+      auth_nonce_req.path_and_query(),
+      "/api/v1/nextNonce?account_index=42&api_key_index=4"
+    );
+    assert_eq!(auth_nonce_req.auth_token(), Some("ro:nonce-tok"));
+    assert_eq!(auth_nonce_req.weight(), 6);
+
+    assert!(matches!(
+      GetStatus.authenticated("").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(matches!(
+      GetCurrentHeight.authenticated("").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+
+    // 2. GET /api/v1/currentHeight
+    let ch_req = GetCurrentHeight.encode_request().unwrap();
+    assert_eq!(ch_req.method(), HttpMethod::Get);
+    assert_eq!(ch_req.endpoint(), EndpointKind::Rest);
+    assert_eq!(ch_req.path_and_query(), "/api/v1/currentHeight");
+    assert_eq!(ch_req.auth_token(), None);
+    assert_eq!(ch_req.weight(), 300);
+    let ch_resp = GetCurrentHeight
+      .decode_response(200, br#"{"code":200,"height":4575}"#)
+      .unwrap();
+    assert_eq!(ch_resp.code(), ErrorCode::OK);
+    assert_eq!(ch_resp.height(), BlockHeight::new(4575));
+    assert!(
+      GetCurrentHeight
+        .decode_response(200, br#"{"code":20001,"message":"bad request"}"#)
+        .unwrap_err()
+        .is_api()
+    );
+
+    // 3. GET /api/v1/accountTxs
+    assert!(matches!(
+      GetAccountTxs::new(acc, 10, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(matches!(
+      GetAccountTxs::new(acc, 0, "tok").encode_request(),
+      Err(EncodeError::InvalidInput(_))
+    ));
+    let atx_basic = GetAccountTxs::new(acc, 25, "tok-txs");
+    assert_eq!(atx_basic.account_index(), acc);
+    assert_eq!(atx_basic.limit(), 25);
+    assert_eq!(atx_basic.auth_token(), "tok-txs");
+    assert_eq!(atx_basic.index(), None);
+    assert_eq!(atx_basic.types(), None);
+    let atx_basic_req = atx_basic.encode_request().unwrap();
+    assert_eq!(atx_basic_req.method(), HttpMethod::Get);
+    assert_eq!(
+      atx_basic_req.path_and_query(),
+      "/api/v1/accountTxs?by=account_index&value=42&limit=25"
+    );
+    assert_eq!(atx_basic_req.auth_token(), Some("tok-txs"));
+
+    let atx_filtered = GetAccountTxs::new(acc, 10, "tok-txs")
+      .with_index(1000)
+      .with_types(std::vec![TxType::L2CreateOrder, TxType::L2CancelOrder]);
+    assert_eq!(atx_filtered.index(), Some(1000));
+    assert_eq!(
+      atx_filtered.types(),
+      Some(&[TxType::L2CreateOrder, TxType::L2CancelOrder][..])
+    );
+    let atx_filtered_req = atx_filtered.encode_request().unwrap();
+    assert_eq!(
+      atx_filtered_req.path_and_query(),
+      "/api/v1/accountTxs?by=account_index&value=42&limit=10&index=1000&types=14&types=15"
+    );
+    let atx_resp = atx_filtered
+      .decode_response(
+        200,
+        br#"{"code":200,"txs":[{"hash":"0x1","type":14,"info":"{}","event_info":"{}","status":2,"transaction_index":0,"l1_address":"0x0","account_index":42,"nonce":7,"expire_at":1,"block_height":100,"queued_at":1,"executed_at":1,"sequence_index":1001,"parent_hash":"","api_key_index":4,"transaction_time":1,"committed_at":0,"verified_at":0}]}"#,
+      )
+      .unwrap();
+    assert_eq!(atx_resp.txs().len(), 1);
+    assert_eq!(atx_resp.txs()[0].sequence_index(), 1001);
+    assert!(
+      atx_filtered
+        .decode_response(400, br#"{"code":20001,"message":"unauthorized"}"#)
+        .unwrap_err()
+        .is_api()
+    );
+
+    // 4. GET /api/v1/tokens
+    assert!(matches!(
+      GetApiTokens::new(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let get_toks = GetApiTokens::new(acc, "tok-list");
+    assert_eq!(get_toks.account_index(), acc);
+    assert_eq!(get_toks.auth_token(), "tok-list");
+    let get_toks_req = get_toks.encode_request().unwrap();
+    assert_eq!(get_toks_req.method(), HttpMethod::Get);
+    assert_eq!(
+      get_toks_req.path_and_query(),
+      "/api/v1/tokens?account_index=42"
+    );
+    assert_eq!(get_toks_req.auth_token(), Some("tok-list"));
+    let get_toks_resp = get_toks
+      .decode_response(
+        200,
+        br#"{"code":200,"api_tokens":[{"token_id":1,"name":"dashboard","account_index":42,"expiry":1800000000,"sub_account_access":false,"revoked":false,"scopes":"read.*"},{"token_id":2,"api_token":"ro:42:all:1800000000:0000000000000000","name":"audit-reader","account_index":42,"expiry":1800000000,"sub_account_access":true,"revoked":false,"scopes":"read.*"}]}"#,
+      )
+      .unwrap();
+    assert_eq!(get_toks_resp.api_tokens().len(), 2);
+    assert!(!std::format!("{get_toks_resp:?}").contains("ro:42:all:1800000000:0000000000000000"));
+
+    // 5. POST /api/v1/tokens/create
+    assert!(matches!(
+      CreateApiToken::new(acc, "bot-reader", 1_800_000_000, false, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let create_tok = CreateApiToken::new(acc, "bot-reader", 1_800_000_000, false, "tok-create");
+    assert_eq!(create_tok.account_index(), acc);
+    assert_eq!(create_tok.name(), "bot-reader");
+    assert_eq!(create_tok.expiry(), 1_800_000_000);
+    assert!(!create_tok.sub_account_access());
+    assert_eq!(create_tok.auth_token(), "tok-create");
+    assert_eq!(create_tok.scopes(), None);
+    let create_req = create_tok.encode_request().unwrap();
+    assert_eq!(create_req.method(), HttpMethod::Post);
+    assert_eq!(create_req.path_and_query(), "/api/v1/tokens/create");
+    assert_eq!(
+      create_req.content_type(),
+      Some("application/x-www-form-urlencoded")
+    );
+    assert_eq!(create_req.auth_token(), Some("tok-create"));
+    assert_eq!(
+      core::str::from_utf8(create_req.body_bytes()).unwrap(),
+      "name=bot-reader&account_index=42&expiry=1800000000&sub_account_access=false"
+    );
+
+    let create_scoped = CreateApiToken::new(acc, "bot-reader", 1_800_000_000, true, "tok-create")
+      .with_scopes("read.*");
+    assert_eq!(create_scoped.scopes(), Some("read.*"));
+    let create_scoped_req = create_scoped.encode_request().unwrap();
+    assert_eq!(
+      core::str::from_utf8(create_scoped_req.body_bytes()).unwrap(),
+      "name=bot-reader&account_index=42&expiry=1800000000&sub_account_access=true&scopes=read.%2A"
+    );
+    let create_resp = create_scoped
+      .decode_response(
+        200,
+        br#"{"code":200,"token_id":3,"api_token":"ro:42:single:1800000000:0000000000000000","name":"bot-reader","account_index":42,"expiry":1800000000,"sub_account_access":false,"revoked":false,"scopes":"read.*"}"#,
+      )
+      .unwrap();
+    assert_eq!(create_resp.token_id(), 3);
+    assert_eq!(
+      create_resp.api_token(),
+      Some("ro:42:single:1800000000:0000000000000000")
+    );
+    assert!(!std::format!("{create_resp:?}").contains("ro:42:single:1800000000:0000000000000000"));
+
+    // 6. POST /api/v1/tokens/revoke
+    assert!(matches!(
+      RevokeApiToken::new(acc, 3, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let revoke_tok = RevokeApiToken::new(acc, 3, "tok-revoke");
+    assert_eq!(revoke_tok.account_index(), acc);
+    assert_eq!(revoke_tok.token_id(), 3);
+    assert_eq!(revoke_tok.auth_token(), "tok-revoke");
+    let revoke_req = revoke_tok.encode_request().unwrap();
+    assert_eq!(revoke_req.method(), HttpMethod::Post);
+    assert_eq!(revoke_req.path_and_query(), "/api/v1/tokens/revoke");
+    assert_eq!(
+      revoke_req.content_type(),
+      Some("application/x-www-form-urlencoded")
+    );
+    assert_eq!(revoke_req.auth_token(), Some("tok-revoke"));
+    assert_eq!(
+      core::str::from_utf8(revoke_req.body_bytes()).unwrap(),
+      "token_id=3&account_index=42"
+    );
+    let revoke_resp = revoke_tok
+      .decode_response(200, br#"{"code":200,"token_id":3,"revoked":true}"#)
+      .unwrap();
+    assert_eq!(revoke_resp.token_id(), 3);
+    assert!(revoke_resp.revoked());
+
+    // 7. POST /api/v1/fastwithdraw
+    assert!(matches!(
+      FastWithdraw::new(r#"{"FromAccountIndex":42}"#, addr, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(matches!(
+      FastWithdraw::new("", addr, "tok-fw").encode_request(),
+      Err(EncodeError::InvalidInput(_))
+    ));
+    let fw = FastWithdraw::new(r#"{"FromAccountIndex":42}"#, addr, "tok-fw");
+    assert_eq!(fw.tx_info(), r#"{"FromAccountIndex":42}"#);
+    assert_eq!(fw.to_address(), addr);
+    assert_eq!(fw.auth_token(), "tok-fw");
+    let fw_req = fw.encode_request().unwrap();
+    assert_eq!(fw_req.method(), HttpMethod::Post);
+    assert_eq!(fw_req.path_and_query(), "/api/v1/fastwithdraw");
+    assert_eq!(
+      fw_req.content_type(),
+      Some("application/x-www-form-urlencoded")
+    );
+    assert_eq!(fw_req.auth_token(), Some("tok-fw"));
+    assert_eq!(
+      core::str::from_utf8(fw_req.body_bytes()).unwrap(),
+      "tx_info=%7B%22FromAccountIndex%22%3A42%7D&to_address=0x0000000000000000000000000000000000000001"
+    );
+    let fw_resp = fw
+      .decode_response(
+        200,
+        br#"{"code":200,"tx_hash":"00000000000000000000000000000000000000000000000000000000000000000000000000000002","predicted_execution_time_ms":1797646532844}"#,
+      )
+      .unwrap();
+    assert_eq!(
+      fw_resp.predicted_execution_time_ms(),
+      Some(1_797_646_532_844)
+    );
+    let fw_no_pred = fw
+      .decode_response(200, br#"{"code":200,"tx_hash":"0x1234"}"#)
+      .unwrap();
+    assert_eq!(fw_no_pred.tx_hash(), "0x1234");
+    assert_eq!(fw_no_pred.predicted_execution_time_ms(), None);
+
+    // 8. GET /api/v1/faucet (testnet-only operation; offline encoding & decoding only)
+    let faucet_default = GetFaucet::new(addr);
+    assert_eq!(faucet_default.l1_address(), addr);
+    assert_eq!(faucet_default.do_l1_transfer(), None);
+    let faucet_req = faucet_default.encode_request().unwrap();
+    assert_eq!(faucet_req.method(), HttpMethod::Get);
+    assert_eq!(
+      faucet_req.path_and_query(),
+      "/api/v1/faucet?l1_address=0x0000000000000000000000000000000000000001"
+    );
+    assert_eq!(faucet_req.auth_token(), None);
+
+    let faucet_no_l1 = GetFaucet::new(addr).with_do_l1_transfer(false);
+    assert_eq!(faucet_no_l1.do_l1_transfer(), Some(false));
+    assert_eq!(
+      faucet_no_l1.encode_request().unwrap().path_and_query(),
+      "/api/v1/faucet?l1_address=0x0000000000000000000000000000000000000001&do_l1_transfer=false"
+    );
+    let faucet_resp = faucet_no_l1
+      .decode_response(200, br#"{"code":200,"message":"faucet deposit queued"}"#)
+      .unwrap();
+    assert_eq!(faucet_resp.code(), ErrorCode::OK);
+    assert_eq!(faucet_resp.message(), Some("faucet deposit queued"));
   }
 }
