@@ -1,9 +1,6 @@
 //! System, status, height, fee tier, withdrawal delay, announcement, and testnet faucet HTTP
 //! operations.
 
-#[cfg(feature = "serde")]
-use std::format;
-
 use alloy_primitives::Address;
 use lightercurl_types::ids::{AccountIndex, AssetId};
 #[cfg(feature = "serde")]
@@ -335,8 +332,7 @@ impl HttpOperation for GetFaucet {
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
     let mut qb = QueryBuilder::new("/api/v1/faucet");
-    let hex = format!("{:#x}", self.l1_address);
-    qb.push_str("l1_address", hex.as_str());
+    qb.push_display("l1_address", self.l1_address);
     if let Some(do_l1_transfer) = self.do_l1_transfer {
       qb.push_bool("do_l1_transfer", do_l1_transfer);
     }

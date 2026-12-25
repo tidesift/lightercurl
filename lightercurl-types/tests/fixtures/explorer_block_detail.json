@@ -1,0 +1,74 @@
+{
+  "batch_number": 301003,
+  "block_number": 440719752,
+  "created_at": 1798194440050,
+  "batch_status": "committed",
+  "batch_status_time": "2026-12-25T10:36:35Z",
+  "batch_details": {
+    "commit_tx_hash": "0x80c9b1e9dfd7fbca8129d828560b3524c182acc11f983f90fb9b7673b5889624",
+    "verify_tx_hash": null,
+    "execute_tx_hash": null
+  },
+  "total_transactions": 500,
+  "logs": [
+    {
+      "tx_type": "L2CreateOrder",
+      "hash": "90307b1a831fd74da0dd4d10058dd1a56d763128e9b325471f1e764e599d4f93afca275945527f8b",
+      "time": "2026-12-25T10:27:20.05Z",
+      "pubdata": {
+        "trade_pubdata_with_funding": {
+          "trade_type": 0,
+          "market_index": 43,
+          "is_taker_ask": 0,
+          "maker_fee": 28,
+          "taker_fee": 100,
+          "taker_account_index": "774866",
+          "maker_account_index": "317068",
+          "fee_account_index": "0",
+          "price": "0.28594",
+          "size": "59.8",
+          "funding_rate_prefix_sum": -763924698
+        }
+      },
+      "pubdata_type": "TradeWithFunding",
+      "status": "committed"
+    },
+    {
+      "tx_type": "L2CreateOrder",
+      "hash": "f223a65a050f98cb03c3e27ea9568a442e3a3b14f915766f0a29d75d5d28da6f98084d6470f78739",
+      "time": "2026-12-25T10:27:20.05Z",
+      "pubdata": {
+        "trade_pubdata": {
+          "trade_type": 0,
+          "market_index": 1,
+          "is_taker_ask": 0,
+          "maker_fee": 0,
+          "taker_fee": 0,
+          "taker_account_index": "281474976366978",
+          "maker_account_index": "786583",
+          "fee_account_index": "0",
+          "price": "50501.4",
+          "size": "0.00057"
+        }
+      },
+      "pubdata_type": "Trade",
+      "status": "committed"
+    }
+  ],
+  "markets": [
+    {
+      "market_index": 0,
+      "market_price": "1605.480000",
+      "index_price": "1606.270000",
+      "open_interest": "72681480.702396",
+      "last_funding_rate": "0.0012"
+    },
+    {
+      "market_index": 1,
+      "market_price": "50498.800000",
+      "index_price": "50506.600000",
+      "open_interest": "102232011.856744",
+      "last_funding_rate": "0.0012"
+    }
+  ]
+}

@@ -23,47 +23,69 @@ use lightercurl::ReqwestHttpClient;
 #[cfg(feature = "tokio-tungstenite")]
 use lightercurl::TokioTungsteniteWsClient;
 use lightercurl::{
-  TungsteniteWsClient, UreqHttpClient, WsClientOptions,
+  HttpClientError, TungsteniteWsClient, UreqHttpClient, WsClientOptions,
   proto::{
-    EndpointOptions, Environment, SignedTx,
+    DecodeError, EndpointOptions, Environment, SignedTx,
     http::{
       account::{
         GetAccount, GetAccountActiveOrders, GetAccountInactiveOrders, GetAccountLimits,
-        GetAccountMetadata, GetApiKeys, GetNextNonce,
+        GetAccountMetadata, GetAccountOrderFills, GetAccountOrders, GetAccountPnL,
+        GetAccountsByL1Address, GetApiKeys, GetApiTokens, GetExport, GetHistoricalTradesExport,
+        GetL1Metadata, GetLiquidations, GetMakerOnlyApiKeys, GetNextNonce, GetPnlLeaderboard,
+        GetPositionFunding, GetPublicPoolsMetadata,
       },
-      binary_options::{GetEvents, GetOperatorMarkets, GetUpDownCandles},
-      fee_credits::GetLeaseOptions,
+      binary_options::{GetBoPnL, GetEvents, GetOperatorMarkets, GetUpDownCandles},
+      explorer::{
+        GetExplorerAccountAssets, GetExplorerAccountLogs, GetExplorerAccountPositions,
+        GetExplorerBatch, GetExplorerBatches, GetExplorerBlock, GetExplorerBlocks, GetExplorerLog,
+        GetExplorerMarketLogs, GetExplorerMarkets, GetExplorerTotal, GetExplorerTxStats,
+        SearchExplorer,
+      },
+      fee_credits::{GetLeaseOptions, GetLeases},
       guilds::{
         GetGuild, GetGuildByReferralCode, GetGuildDuel, GetGuildDuelList, GetGuildDuelMetrics,
-        GetGuildLeaderboard, GetGuildList,
+        GetGuildLeaderboard, GetGuildList, GetGuildMembership, GetMyGuildDuel, GetMyGuildDuels,
       },
       info::{
         GetExchangeMetrics, GetExecuteStats, GetPartnerStats, GetPartnerStatsV2,
-        GetPriceOracleInfo, GetTokenList,
+        GetPriceOracleInfo, GetSyntheticSpotInfo, GetTokenList,
       },
       market::{
-        GetAggregatedTrades, GetAssetDetails, GetExchangeStats, GetFundingRates,
-        GetMarketPriceCharts, GetOrderBookDetails, GetOrderBookOrders, GetOrderBooks,
-        GetRecentTrades,
+        GetAggregatedTrades, GetAssetDetails, GetCandles, GetExchangeStats, GetFundingRates,
+        GetFundings, GetMarkPriceCandles, GetMarketPriceCharts, GetOrderBookDetails,
+        GetOrderBookOrders, GetOrderBooks, GetRecentTrades, GetTrades, TradeSortBy,
       },
+      notifications::GetNotificationHistory,
+      points::{GetLeaderboard, GetLivePointsTotal},
+      referral::{GetReferralCode, GetReferralPoints, GetReferralStats, GetUserReferrals},
+      rfq::{GetRfq, ListRfqs},
       system::{
-        GetAnnouncements, GetContractAddress, GetFeeTiers, GetLayer1BasicInfo, GetStatus,
-        GetSystemConfig, GetWithdrawalDelay,
+        GetAnnouncements, GetContractAddress, GetCurrentHeight, GetFeeTiers, GetLayer1BasicInfo,
+        GetStatus, GetSystemConfig, GetTransferFeeInfo, GetWithdrawalDelay,
       },
-      tx::{GetTx, SendTx},
+      tx::{
+        GetAccountTxs, GetBridgeSupportedNetworks, GetDepositHistory, GetFastBridgeInfo,
+        GetFastWithdrawalInfo, GetLatestDeposit, GetTransferHistory, GetTx, GetTxFromL1TxHash,
+        GetWithdrawHistory, SendTx,
+      },
     },
     ws::WsEvent,
   },
   transport::HttpClientOptions,
   types::{
     enums::{
-      ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod, GuildDuelListStatus,
-      MarketStatus, MarketType, PartnerStatsPeriod, TxType, UpDownCandleResolution,
+      CandleResolution, ErrorCode, ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod,
+      ExplorerStatsPeriod, ExportRecordType, GuildDuelListStatus, MarketStatus, MarketType,
+      PartnerStatsPeriod, PointsLeaderboardType, TokenAssetType, TokenMarketKind, TxType,
+      UpDownCandleResolution,
     },
     ids::{AccountIndex, ApiKeyIndex, MarketId},
     ws::Subscription,
   },
 };
+
+const ZERO_API_KEY_INDEX: ApiKeyIndex = ApiKeyIndex::new(0);
+const ZERO_L1_TX_HASH: &str = "0x0000000000000000000000000000000000000000000000000000000000000000";
 
 fn target_environment() -> Environment {
   match std::env::var("LIGHTERCURL_LIVE_ENV")
@@ -85,29 +107,217 @@ fn live_http_client(env: Environment) -> UreqHttpClient {
     .expect("official Lighter endpoint options are valid")
 }
 
-fn pick_active_perp_market(client: &UreqHttpClient) -> MarketId {
+fn pick_active_perp_market_with_symbol(client: &UreqHttpClient) -> (MarketId, String) {
   let books = client
     .execute(&GetOrderBooks::all())
     .expect("GET /api/v1/orderBooks failed")
     .into_body();
   assert!(books.code().is_ok(), "orderBooks code != OK");
   assert!(!books.order_books().is_empty(), "orderBooks list is empty");
-  books
+  let book = books
     .order_books()
     .iter()
     .find(|b| b.status() == MarketStatus::Active && b.market_type() == MarketType::Perp)
     .or_else(|| books.order_books().first())
-    .expect("at least one market")
-    .market_id()
+    .expect("at least one market");
+  (book.market_id(), book.symbol().to_owned())
 }
 
+fn pick_active_perp_market(client: &UreqHttpClient) -> MarketId {
+  pick_active_perp_market_with_symbol(client).0
+}
+
+fn now_unix_sec() -> i64 {
+  i64::try_from(
+    SystemTime::now()
+      .duration_since(UNIX_EPOCH)
+      .expect("system clock after UNIX_EPOCH")
+      .as_secs(),
+  )
+  .expect("unix seconds fit in i64")
+}
+
+fn yesterday_utc_date(now_sec: i64) -> String {
+  let days = (now_sec - 86_400).div_euclid(86_400);
+  // Civil date from Unix epoch days (Howard Hinnant's algorithm).
+  let z = days + 719_468;
+  let era = z.div_euclid(146_097);
+  let doe = z - era * 146_097;
+  let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+  let mut y = yoe + era * 400;
+  let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  let mp = (5 * doy + 2) / 153;
+  let d = doy - (153 * mp + 2) / 5 + 1;
+  let m = if mp < 10 { mp + 3 } else { mp - 9 };
+  if m <= 2 {
+    y += 1;
+  }
+  format!("{y:04}-{m:02}-{d:02}")
+}
+
+fn api_error_code<E>(err: &HttpClientError<E>) -> Option<ErrorCode> {
+  match err {
+    HttpClientError::Decode(failed) => match failed.error() {
+      DecodeError::Api(api) => Some(api.code()),
+      _ => None,
+    },
+    _ => None,
+  }
+}
+
+/// Unwraps `Ok(val)` or accepts only explicitly listed Lighter JSON `ErrorCode` values.
+///
+/// Transport errors, HTML/WAF blocks, and JSON / `strict-serde` decoding errors always panic.
+fn assert_ok_or_api_codes<T, E: std::fmt::Debug>(
+  label: &str,
+  result: Result<T, HttpClientError<E>>,
+  allowed: &[ErrorCode],
+) -> Option<T> {
+  match result {
+    Ok(val) => Some(val),
+    Err(err) => {
+      if let Some(code) = api_error_code(&err)
+        && allowed.contains(&code)
+      {
+        return None;
+      }
+      panic!("{label} failed unexpectedly: {err:?}");
+    }
+  }
+}
+
+/// Pacing between Lighter REST requests (keeps ~52 requests well under the 60 req/min / 24,000
+/// effective-weight-per-minute Standard unauthenticated budget).
 fn pace() {
-  thread::sleep(Duration::from_millis(120));
+  thread::sleep(Duration::from_millis(200));
+}
+
+/// Pacing between Lighter Explorer requests (13 operations totaling 23 weight; Testnet Explorer
+/// enforces a tighter IP rate limit on `/api/search` under bursts).
+fn pace_explorer() {
+  thread::sleep(Duration::from_secs(1));
+}
+
+/// Exercises all 13 public Explorer API operations using identifiers derived from live answers,
+/// returning `(discovered_log_hash, discovered_l1_commit_tx_hash)` for downstream REST lookups.
+fn tier0_explorer_reads(
+  client: &UreqHttpClient,
+  account_index: AccountIndex,
+  perp_symbol: &str,
+  fallback_tx_hash: Option<&str>,
+) -> (String, Option<String>) {
+  let exp_blocks = client
+    .execute(&GetExplorerBlocks::default().with_limit(5))
+    .expect("Explorer GET /blocks failed")
+    .into_body();
+  assert!(!exp_blocks.is_empty(), "Explorer /blocks returned empty");
+  let block_height = exp_blocks[0].block_height();
+  pace_explorer();
+
+  let exp_block = client
+    .execute(&GetExplorerBlock::new(block_height))
+    .expect("Explorer GET /blocks/{blockId} failed")
+    .into_body();
+  assert_eq!(exp_block.block_number(), block_height);
+  pace_explorer();
+
+  let exp_batches = client
+    .execute(&GetExplorerBatches::default().with_limit(5))
+    .expect("Explorer GET /batches failed")
+    .into_body();
+  assert!(!exp_batches.is_empty(), "Explorer /batches returned empty");
+  let batch_number = exp_batches[0].batch_number();
+  let l1_commit_tx = exp_batches
+    .iter()
+    .filter_map(|b| b.batch_details().and_then(|d| d.commit_tx_hash()))
+    .next()
+    .map(str::to_owned);
+  pace_explorer();
+
+  let exp_batch = client
+    .execute(&GetExplorerBatch::new(batch_number))
+    .expect("Explorer GET /batches/{batchId} failed")
+    .into_body();
+  assert_eq!(exp_batch.batch_number(), batch_number);
+  pace_explorer();
+
+  let exp_markets = client
+    .execute(&GetExplorerMarkets)
+    .expect("Explorer GET /markets failed")
+    .into_body();
+  assert!(!exp_markets.is_empty(), "Explorer /markets returned empty");
+  pace_explorer();
+
+  let exp_total = client
+    .execute(&GetExplorerTotal)
+    .expect("Explorer GET /total failed")
+    .into_body();
+  assert!(exp_total.blocks() > 0, "Explorer /total blocks <= 0");
+  pace_explorer();
+
+  let account_param = account_index.to_string();
+  let exp_acc_logs = client
+    .execute(&GetExplorerAccountLogs::new(account_param.clone()).with_limit(5))
+    .expect("Explorer GET /accounts/{param}/logs failed")
+    .into_body();
+  pace_explorer();
+
+  let _exp_acc_assets = client
+    .execute(&GetExplorerAccountAssets::new(account_param.clone()))
+    .expect("Explorer GET /accounts/{param}/assets failed")
+    .into_body();
+  pace_explorer();
+
+  let _exp_acc_positions = client
+    .execute(&GetExplorerAccountPositions::new(account_param))
+    .expect("Explorer GET /accounts/{param}/positions failed")
+    .into_body();
+  pace_explorer();
+
+  let exp_mkt_logs = client
+    .execute(&GetExplorerMarketLogs::new(perp_symbol.to_owned()).with_limit(5))
+    .expect("Explorer GET /markets/{symbol}/logs failed")
+    .into_body();
+  pace_explorer();
+
+  let log_hash = exp_acc_logs
+    .first()
+    .map(|l| l.hash().to_owned())
+    .or_else(|| exp_mkt_logs.first().map(|l| l.hash().to_owned()))
+    .or_else(|| fallback_tx_hash.map(str::to_owned))
+    .expect("expected at least one live Explorer or trade tx hash");
+
+  let exp_log = client
+    .execute(&GetExplorerLog::new(log_hash.clone()))
+    .expect("Explorer GET /logs/{hash} failed")
+    .into_body();
+  assert_eq!(exp_log.hash(), log_hash.as_str());
+  pace_explorer();
+
+  let exp_search = client
+    .execute(&SearchExplorer::new(block_height.to_string()))
+    .expect("Explorer GET /search failed")
+    .into_body();
+  assert!(!exp_search.is_empty(), "Explorer /search returned empty");
+  pace_explorer();
+
+  let exp_tx_stats = client
+    .execute(&GetExplorerTxStats::new(ExplorerStatsPeriod::OneHour))
+    .expect("Explorer GET /stats/tx failed")
+    .into_body();
+  assert!(
+    !exp_tx_stats.data().chart().types().is_empty(),
+    "Explorer /stats/tx chart types empty"
+  );
+
+  (log_hash, l1_commit_tx)
 }
 
 #[test]
 #[ignore = "hits live Lighter REST API; run via live-public.yml"]
 fn tier0_public_rest_strict_serde() {
+  // NOTE: `GetFaucet` (`GET /api/v1/faucet`) is intentionally NEVER called here: despite using
+  // HTTP GET, it mutates testnet state by creating accounts and dispensing test funds.
   let env = target_environment();
   let client = live_http_client(env);
 
@@ -158,7 +368,20 @@ fn tier0_public_rest_strict_serde() {
   assert!(!tiers.user_tiers().is_empty());
   pace();
 
-  let market_id = pick_active_perp_market(&client);
+  // `GET /api/v1/currentHeight` is served on Testnet (`HTTP 200 {"code":200,"height":...}`),
+  // whereas Mainnet CloudFront blocks this path (`HTTP 403 Forbidden`,
+  // `X-Cache: Error from cloudfront`, HTML "Request blocked").
+  if env == Environment::LIGHTER_TESTNET {
+    let height = client
+      .execute(&GetCurrentHeight)
+      .expect("GET /api/v1/currentHeight failed")
+      .into_body();
+    assert!(height.code().is_ok());
+    assert!(height.height().get() > 0);
+    pace();
+  }
+
+  let (market_id, market_symbol) = pick_active_perp_market_with_symbol(&client);
   pace();
 
   let details = client
@@ -180,6 +403,49 @@ fn tier0_public_rest_strict_serde() {
     .expect("GET /api/v1/recentTrades failed")
     .into_body();
   assert!(recent.code().is_ok());
+  let recent_account = recent
+    .trades()
+    .first()
+    .map(|t| t.ask_account_id())
+    .unwrap_or(AccountIndex::LLP);
+  let recent_tx_hash = recent.trades().first().map(|t| t.tx_hash().to_owned());
+  pace();
+
+  // `GET /api/v1/trades` works without an auth token on both Mainnet and Testnet for market
+  // history; its authenticated account-filtered path is also covered in Tier 1.
+  let trades = client
+    .execute(&GetTrades::new(TradeSortBy::Timestamp, 5).with_market_id(market_id))
+    .expect("GET /api/v1/trades failed")
+    .into_body();
+  assert!(trades.code().is_ok());
+  pace();
+
+  let now_sec = now_unix_sec();
+  let now_ms = now_sec * 1_000;
+  let candles = client
+    .execute(&GetCandles::new(
+      market_id,
+      CandleResolution::OneHour,
+      now_ms - 86_400_000,
+      now_ms,
+      5,
+    ))
+    .expect("GET /api/v1/candles failed")
+    .into_body();
+  assert!(candles.code().is_ok());
+  pace();
+
+  let mark_candles = client
+    .execute(&GetMarkPriceCandles::new(
+      market_id,
+      CandleResolution::OneHour,
+      now_ms - 86_400_000,
+      now_ms,
+      5,
+    ))
+    .expect("GET /api/v1/markPriceCandles failed")
+    .into_body();
+  assert!(mark_candles.code().is_ok());
   pace();
 
   let fr = client
@@ -187,6 +453,19 @@ fn tier0_public_rest_strict_serde() {
     .expect("GET /api/v1/funding-rates failed")
     .into_body();
   assert!(fr.code().is_ok());
+  pace();
+
+  let fundings = client
+    .execute(&GetFundings::new(
+      market_id,
+      CandleResolution::OneHour,
+      now_sec - 86_400,
+      now_sec,
+      5,
+    ))
+    .expect("GET /api/v1/fundings failed")
+    .into_body();
+  assert!(fundings.code().is_ok());
   pace();
 
   let stats = client
@@ -203,13 +482,6 @@ fn tier0_public_rest_strict_serde() {
   assert!(assets.code().is_ok());
   pace();
 
-  let meta = client
-    .execute(&GetAccountMetadata::by_index(AccountIndex::LLP))
-    .expect("GET /api/v1/accountMetadata failed")
-    .into_body();
-  assert!(meta.code().is_ok());
-  pace();
-
   let charts = client
     .execute(&GetMarketPriceCharts::all().with_market_ids(vec![market_id]))
     .expect("GET /api/v1/marketPriceCharts failed")
@@ -217,11 +489,121 @@ fn tier0_public_rest_strict_serde() {
   assert!(charts.code().is_ok());
   pace();
 
+  let acc = client
+    .execute(&GetAccount::by_index(recent_account))
+    .expect("GET /api/v1/account failed")
+    .into_body();
+  assert!(acc.code().is_ok());
+  let l1_address = acc.accounts().first().map(|a| a.l1_address());
+  pace();
+
+  if let Some(l1_addr) = l1_address {
+    let sub_accts = client
+      .execute(&GetAccountsByL1Address::new(l1_addr))
+      .expect("GET /api/v1/accountsByL1Address failed")
+      .into_body();
+    assert!(sub_accts.code().is_ok());
+    pace();
+  }
+
+  let api_keys = client
+    .execute(&GetApiKeys::all(recent_account))
+    .expect("GET /api/v1/apikeys failed")
+    .into_body();
+  assert!(api_keys.code().is_ok());
+  let live_key_idx = api_keys
+    .api_keys()
+    .iter()
+    .map(|k| k.api_key_index())
+    .find(|k| !k.is_nil())
+    .unwrap_or(ZERO_API_KEY_INDEX);
+  pace();
+
+  if let Some(resp) = assert_ok_or_api_codes(
+    "GET /api/v1/nextNonce",
+    client.execute(&GetNextNonce::new(recent_account, live_key_idx)),
+    &[
+      ErrorCode::ACCOUNT_NONCE_NOT_FOUND,
+      ErrorCode::API_KEY_NOT_FOUND,
+    ],
+  ) {
+    assert!(resp.into_body().code().is_ok());
+  }
+  pace();
+
+  let meta = client
+    .execute(&GetAccountMetadata::by_index(AccountIndex::LLP))
+    .expect("GET /api/v1/accountMetadata failed")
+    .into_body();
+  assert!(meta.code().is_ok());
+  pace();
+
   let agg = client
     .execute(&GetAggregatedTrades::new(AccountIndex::LLP).with_limit(3))
     .expect("GET /api/v1/aggregatedTrades failed")
     .into_body();
   assert!(agg.code().is_ok());
+  pace();
+
+  // Note: `filter="account_index"` with a non-zero `account_index` requires auth
+  // (`HTTP 400 {"code":20001,"message":"invalid param : auth query param and Authorization header are empty"}`),
+  // whereas `filter="all"` is an open public read on both Mainnet and Testnet.
+  let pools = client
+    .execute(&GetPublicPoolsMetadata::new(0, 5).with_filter("all"))
+    .expect("GET /api/v1/publicPoolsMetadata failed")
+    .into_body();
+  assert!(pools.code().is_ok());
+  pace();
+
+  let transfer_fee = client
+    .execute(&GetTransferFeeInfo::new(recent_account))
+    .expect("GET /api/v1/transferFeeInfo failed")
+    .into_body();
+  assert!(transfer_fee.code().is_ok());
+  pace();
+
+  let networks = client
+    .execute(&GetBridgeSupportedNetworks)
+    .expect("GET /api/v1/deposit/networks failed")
+    .into_body();
+  assert!(networks.code().is_ok());
+  pace();
+
+  let _leaderboard = client
+    .execute(&GetLeaderboard::new(PointsLeaderboardType::Weekly))
+    .expect("GET /api/v1/leaderboard failed")
+    .into_body();
+  pace();
+
+  // Run all 13 Explorer reads mid-suite so the separate Explorer host executes while the REST
+  // rolling-window bucket refills.
+  let (log_hash, l1_commit_tx) = tier0_explorer_reads(
+    &client,
+    recent_account,
+    &market_symbol,
+    recent_tx_hash.as_deref(),
+  );
+  pace();
+
+  let tx_rec = client
+    .execute(&GetTx::by_hash(log_hash.clone()))
+    .expect("GET /api/v1/tx failed")
+    .into_body();
+  assert_eq!(tx_rec.hash(), log_hash.as_str());
+  pace();
+
+  // No public Lighter REST or Explorer endpoint exposes an Ethereum L1 priority-op
+  // (`L1Deposit`/`L1ChangePubKey`) tx hash. Both Mainnet and Testnet answer
+  // `HTTP 400 {"code":21500,"message":"transaction not found"}` for non-priority-op L1 hashes
+  // (such as a rollup batch `commit_tx_hash` or CCTP `batch_claim_tx_hash`).
+  let l1_hash_probe = l1_commit_tx.unwrap_or_else(|| ZERO_L1_TX_HASH.to_owned());
+  if let Some(resp) = assert_ok_or_api_codes(
+    "GET /api/v1/txFromL1TxHash",
+    client.execute(&GetTxFromL1TxHash::new(l1_hash_probe)),
+    &[ErrorCode::TX_NOT_FOUND],
+  ) {
+    assert!(!resp.into_body().hash().is_empty());
+  }
   pace();
 
   let lease_opts = client
@@ -294,13 +676,6 @@ fn tier0_public_rest_strict_serde() {
   }
   pace();
 
-  let now_sec = i64::try_from(
-    SystemTime::now()
-      .duration_since(UNIX_EPOCH)
-      .expect("system clock after UNIX_EPOCH")
-      .as_secs(),
-  )
-  .expect("unix seconds fit in i64");
   let ud_candles = client
     .execute(
       &GetUpDownCandles::new("btc", "5m", now_sec - 3600, now_sec)
@@ -374,6 +749,109 @@ fn tier0_public_rest_strict_serde() {
       .expect("GET /api/v1/guild/leaderboard failed")
       .into_body();
     assert!(guild_lb.code().is_ok());
+    pace();
+
+    // Testnet answers `HTTP 400 {"code":29500,"message":"internal server error: Failed to get remaining fast bridge lp usdc balance"}`.
+    let fast_bridge = client
+      .execute(&GetFastBridgeInfo)
+      .expect("GET /api/v1/fastbridge/info failed")
+      .into_body();
+    assert!(fast_bridge.code().is_ok());
+    pace();
+
+    // Testnet answers `HTTP 400 {"code":29500,"message":"internal server error: leaderboard currently not available"}`.
+    let pnl_lb = client
+      .execute(&GetPnlLeaderboard::new().with_limit(5))
+      .expect("GET /api/v1/pnlLeaderboard failed")
+      .into_body();
+    assert!(pnl_lb.code().is_ok());
+    pace();
+
+    // Discover a synthetic-spot-backed RWA index perp dynamically from `GetTokenList`.
+    // Testnet lists only crypto markets and answers
+    // `HTTP 400 {"code":20001,"message":"invalid param : market does not have a synthetic spot info"}`.
+    let mut synth_candidates: Vec<String> = token_list
+      .tokens()
+      .iter()
+      .filter(|t| {
+        t.asset_type() == TokenAssetType::Rwa
+          && t.market() == TokenMarketKind::Perps
+          && t.categories().iter().any(|c| c.as_str() == "ETF")
+          && t.categories().iter().any(|c| c.as_str() == "MAJOR")
+      })
+      .map(|t| t.backend_symbol().unwrap_or_else(|| t.symbol()).to_owned())
+      .collect();
+    if synth_candidates.is_empty() {
+      synth_candidates = token_list
+        .tokens()
+        .iter()
+        .filter(|t| t.asset_type() == TokenAssetType::Rwa && t.market() == TokenMarketKind::Perps)
+        .map(|t| t.backend_symbol().unwrap_or_else(|| t.symbol()).to_owned())
+        .take(5)
+        .collect();
+    }
+    let mut synth_verified = false;
+    for sym in synth_candidates.into_iter().take(5) {
+      if let Some(resp) = assert_ok_or_api_codes(
+        "GET /api/v1/syntheticSpotInfo",
+        client.execute(&GetSyntheticSpotInfo::new(sym)),
+        &[ErrorCode::INVALID_PARAM],
+      ) {
+        let info = resp.into_body();
+        assert!(info.code().is_ok());
+        assert!(!info.symbol().is_empty());
+        synth_verified = true;
+        break;
+      }
+      pace();
+    }
+    assert!(
+      synth_verified,
+      "expected at least one Mainnet RWA perp symbol to return 200 on GET /api/v1/syntheticSpotInfo"
+    );
+    pace();
+
+    // `GET /api/v1/deposit/latest` returns `HTTP 200` for wallets that have used the CCTP bridge
+    // and `HTTP 400 {"code":29404,"message":"not found: User has no pending deposit"}` otherwise.
+    let mut deposit_candidates = Vec::new();
+    if let Some(addr) = l1_address {
+      deposit_candidates.push(addr);
+    }
+    for entry in pnl_lb.entries() {
+      let addr = entry.l1_address();
+      if !deposit_candidates.contains(&addr) {
+        deposit_candidates.push(addr);
+      }
+    }
+    let mut deposit_verified = false;
+    for addr in deposit_candidates.into_iter().take(5) {
+      if let Some(resp) = assert_ok_or_api_codes(
+        "GET /api/v1/deposit/latest",
+        client.execute(&GetLatestDeposit::new(addr)),
+        &[ErrorCode::NOT_FOUND],
+      ) {
+        assert!(resp.into_body().code().is_ok());
+        deposit_verified = true;
+        break;
+      }
+      pace();
+    }
+    if !deposit_verified {
+      eprintln!(
+        "GET /api/v1/deposit/latest returned NOT_FOUND for all sampled Mainnet wallets; continuing"
+      );
+    }
+  } else if let Some(l1_addr) = l1_address {
+    // Testnet accounts without a pending/recent CCTP bridge deposit answer
+    // `HTTP 400 {"code":29404,"message":"not found: User has no pending deposit"}`.
+    pace();
+    if let Some(resp) = assert_ok_or_api_codes(
+      "GET /api/v1/deposit/latest",
+      client.execute(&GetLatestDeposit::new(l1_addr)),
+      &[ErrorCode::NOT_FOUND],
+    ) {
+      assert!(resp.into_body().code().is_ok());
+    }
   }
 }
 
@@ -557,6 +1035,7 @@ fn tier1_testnet_private_read_strict_serde() {
 
   let client = live_http_client(Environment::LIGHTER_TESTNET);
   let market_id = pick_active_perp_market(&client);
+  let now_sec = now_unix_sec();
   pace();
 
   let acc = client
@@ -564,6 +1043,11 @@ fn tier1_testnet_private_read_strict_serde() {
     .expect("GET /api/v1/account failed")
     .into_body();
   assert!(acc.code().is_ok());
+  let l1_address = acc
+    .accounts()
+    .first()
+    .expect("testnet account lookup returned no account")
+    .l1_address();
   pace();
 
   let keys = client
@@ -608,6 +1092,317 @@ fn tier1_testnet_private_read_strict_serde() {
     .expect("GET /api/v1/accountInactiveOrders failed")
     .into_body();
   assert!(inactive.code().is_ok());
+  pace();
+
+  let all_orders = client
+    .execute(&GetAccountOrders::new(account_index, 5, auth_token.clone()))
+    .expect("GET /api/v1/accountOrders failed")
+    .into_body();
+  assert!(all_orders.code().is_ok());
+  pace();
+
+  let acct_trades = client
+    .execute(
+      &GetTrades::new(TradeSortBy::Timestamp, 5)
+        .with_account_index(account_index)
+        .with_auth_token(auth_token.clone()),
+    )
+    .expect("authenticated GET /api/v1/trades failed")
+    .into_body();
+  assert!(acct_trades.code().is_ok());
+  pace();
+
+  let api_tokens = client
+    .execute(&GetApiTokens::new(account_index, auth_token.clone()))
+    .expect("GET /api/v1/tokens failed")
+    .into_body();
+  assert!(api_tokens.code().is_ok());
+  pace();
+
+  let pnl = client
+    .execute(&GetAccountPnL::new(
+      account_index,
+      CandleResolution::OneDay,
+      now_sec - 86_400 * 7,
+      now_sec,
+      7,
+      auth_token.clone(),
+    ))
+    .expect("GET /api/v1/pnl failed")
+    .into_body();
+  assert!(pnl.code().is_ok());
+  pace();
+
+  let pos_funding = client
+    .execute(&GetPositionFunding::new(
+      account_index,
+      5,
+      auth_token.clone(),
+    ))
+    .expect("GET /api/v1/positionFunding failed")
+    .into_body();
+  assert!(pos_funding.code().is_ok());
+  pace();
+
+  let liqs = client
+    .execute(&GetLiquidations::new(account_index, 5, auth_token.clone()))
+    .expect("GET /api/v1/liquidations failed")
+    .into_body();
+  assert!(liqs.code().is_ok());
+  pace();
+
+  if let Some(resp) = assert_ok_or_api_codes(
+    "GET /api/v1/l1Metadata",
+    client.execute(&GetL1Metadata::new(l1_address, auth_token.clone())),
+    &[ErrorCode::NOT_FOUND],
+  ) {
+    assert_eq!(resp.into_body().l1_address(), l1_address);
+  }
+  pace();
+
+  let maker_only = client
+    .execute(&GetMakerOnlyApiKeys::new(account_index, auth_token.clone()))
+    .expect("GET /api/v1/getMakerOnlyApiKeys failed")
+    .into_body();
+  assert!(maker_only.code().is_ok());
+  pace();
+
+  let order_fills = client
+    .execute(&GetAccountOrderFills::new(
+      account_index,
+      market_id,
+      now_sec - 86_400,
+      now_sec,
+      5,
+      auth_token.clone(),
+    ))
+    .expect("GET /api/v1/accountOrderFills failed")
+    .into_body();
+  assert!(order_fills.code().is_ok());
+  pace();
+
+  if let Some(resp) = assert_ok_or_api_codes(
+    "GET /api/v1/export",
+    client.execute(
+      &GetExport::new(ExportRecordType::Trade, auth_token.clone())
+        .with_account_index(account_index),
+    ),
+    &[
+      ErrorCode::EXPORT_NO_DATA_FOUND,
+      ErrorCode::EXPORT_QUEUE_FULL,
+    ],
+  ) {
+    assert!(resp.into_body().code().is_ok());
+  }
+  pace();
+
+  // Testnet currently returns `HTTP 400 {"code":22509,"message":"historical data export is not enabled"}`.
+  if let Some(resp) = assert_ok_or_api_codes(
+    "GET /api/v1/export/historicalTrades",
+    client.execute(&GetHistoricalTradesExport::new(
+      l1_address,
+      yesterday_utc_date(now_sec),
+      auth_token.clone(),
+    )),
+    &[
+      ErrorCode::EXPORT_NO_DATA_FOUND,
+      ErrorCode::EXPORT_HISTORICAL_DISABLED,
+      ErrorCode::EXPORT_PAYMENT_REQUIRED,
+      ErrorCode::NOT_FOUND,
+    ],
+  ) {
+    assert!(resp.into_body().code().is_ok());
+  }
+  pace();
+
+  let bo_pnl = client
+    .execute(&GetBoPnL::new(account_index, auth_token.clone()).with_limit(5))
+    .expect("GET /api/v1/portfolio/boPnl failed")
+    .into_body();
+  assert!(bo_pnl.code().is_ok());
+  pace();
+
+  let leases = client
+    .execute(&GetLeases::new(account_index, auth_token.clone()).with_limit(5))
+    .expect("GET /api/v1/leases failed")
+    .into_body();
+  assert!(leases.code().is_ok());
+  pace();
+
+  if let Some(resp) = assert_ok_or_api_codes(
+    "GET /api/v1/guild/membership",
+    client.execute(&GetGuildMembership::new(account_index, auth_token.clone())),
+    &[ErrorCode::GUILD_NOT_MEMBER],
+  ) {
+    assert!(resp.into_body().code().is_ok());
+  }
+  pace();
+
+  let my_duel_id = if let Some(resp) = assert_ok_or_api_codes(
+    "GET /api/v1/guild/myDuels",
+    client.execute(&GetMyGuildDuels::new(account_index, auth_token.clone()).with_limit(5)),
+    &[ErrorCode::GUILD_NOT_MEMBER, ErrorCode::GUILD_DUEL_DISABLED],
+  ) {
+    let body = resp.into_body();
+    assert!(body.code().is_ok());
+    body.duels().first().map(|d| d.duel_id())
+  } else {
+    None
+  };
+  pace();
+
+  if let Some(resp) = assert_ok_or_api_codes(
+    "GET /api/v1/guild/myDuel",
+    client.execute(&GetMyGuildDuel::new(
+      account_index,
+      my_duel_id.unwrap_or(1),
+      auth_token.clone(),
+    )),
+    &[
+      ErrorCode::GUILD_NOT_MEMBER,
+      ErrorCode::GUILD_DUEL_NOT_FOUND,
+      ErrorCode::GUILD_DUEL_DISABLED,
+      ErrorCode::PERMISSION_FORBIDDEN,
+      ErrorCode::NOT_FOUND,
+    ],
+  ) {
+    assert!(resp.into_body().code().is_ok());
+  }
+  pace();
+
+  let notifs = client
+    .execute(&GetNotificationHistory::new(account_index, auth_token.clone()).with_limit(5))
+    .expect("GET /api/v1/notification/history failed")
+    .into_body();
+  assert!(notifs.code().is_ok());
+  pace();
+
+  // Robinhood Chain points endpoint: Lighter Testnet answers `HTTP 400 {"code":29404,"message":"not found"}`.
+  if let Some(resp) = assert_ok_or_api_codes(
+    "GET /api/v1/livePoints/total",
+    client.execute(&GetLivePointsTotal::new(account_index, auth_token.clone())),
+    &[ErrorCode::NOT_FOUND, ErrorCode::PERMISSION_FORBIDDEN],
+  ) {
+    assert!(resp.into_body().code().is_ok());
+  }
+  pace();
+
+  if let Some(resp) = assert_ok_or_api_codes(
+    "GET /api/v1/referral/get",
+    client.execute(&GetReferralCode::new(account_index, auth_token.clone())),
+    &[
+      ErrorCode::NOT_FOUND,
+      ErrorCode::REFERRAL_USER_CANT_INVITE,
+      ErrorCode::REFERRAL_ONLY_MAIN_ACCOUNT,
+    ],
+  ) {
+    assert!(resp.into_body().code().is_ok());
+  }
+  pace();
+
+  let _ref_points = assert_ok_or_api_codes(
+    "GET /api/v1/referral/points",
+    client.execute(&GetReferralPoints::new(account_index, auth_token.clone())),
+    &[ErrorCode::NOT_FOUND, ErrorCode::PERMISSION_FORBIDDEN],
+  );
+  pace();
+
+  if let Some(resp) = assert_ok_or_api_codes(
+    "GET /api/v1/referral/stats",
+    client.execute(&GetReferralStats::new(l1_address, auth_token.clone())),
+    &[ErrorCode::NOT_FOUND, ErrorCode::REFERRAL_USER_CANT_INVITE],
+  ) {
+    assert!(resp.into_body().code().is_ok());
+  }
+  pace();
+
+  if let Some(resp) = assert_ok_or_api_codes(
+    "GET /api/v1/referral/userReferrals",
+    client.execute(&GetUserReferrals::new(l1_address, auth_token.clone()).with_limit(5)),
+    &[ErrorCode::NOT_FOUND, ErrorCode::REFERRAL_USER_CANT_INVITE],
+  ) {
+    assert!(resp.into_body().code().is_ok());
+  }
+  pace();
+
+  let rfq_id = if let Some(resp) = assert_ok_or_api_codes(
+    "GET /api/v1/rfq/list",
+    client.execute(
+      &ListRfqs::new(auth_token.clone())
+        .with_account_index(account_index)
+        .with_limit(5),
+    ),
+    &[
+      ErrorCode::RFQ_NOT_WHITELISTED,
+      ErrorCode::PERMISSION_FORBIDDEN,
+    ],
+  ) {
+    let body = resp.into_body();
+    assert!(body.code().is_ok());
+    body.rfqs().first().map(|r| r.id())
+  } else {
+    None
+  };
+  pace();
+
+  if let Some(resp) = assert_ok_or_api_codes(
+    "GET /api/v1/rfq/get",
+    client.execute(&GetRfq::new(rfq_id.unwrap_or(1), auth_token.clone())),
+    &[
+      ErrorCode::RFQ_NOT_FOUND,
+      ErrorCode::RFQ_NOT_WHITELISTED,
+      ErrorCode::RFQ_NOT_OWNER,
+      ErrorCode::PERMISSION_FORBIDDEN,
+      ErrorCode::NOT_FOUND,
+    ],
+  ) {
+    assert!(resp.into_body().code().is_ok());
+  }
+  pace();
+
+  let acct_txs = client
+    .execute(&GetAccountTxs::new(account_index, 5, auth_token.clone()))
+    .expect("GET /api/v1/accountTxs failed")
+    .into_body();
+  assert!(acct_txs.code().is_ok());
+  pace();
+
+  let deposit_hist = client
+    .execute(&GetDepositHistory::new(
+      account_index,
+      l1_address,
+      auth_token.clone(),
+    ))
+    .expect("GET /api/v1/deposit/history failed")
+    .into_body();
+  assert!(deposit_hist.code().is_ok());
+  pace();
+
+  let withdraw_hist = client
+    .execute(&GetWithdrawHistory::new(account_index, auth_token.clone()))
+    .expect("GET /api/v1/withdraw/history failed")
+    .into_body();
+  assert!(withdraw_hist.code().is_ok());
+  pace();
+
+  let transfer_hist = client
+    .execute(&GetTransferHistory::new(account_index, auth_token.clone()))
+    .expect("GET /api/v1/transfer/history failed")
+    .into_body();
+  assert!(transfer_hist.code().is_ok());
+  pace();
+
+  // Testnet fast-bridge/fast-withdraw LP pool may be unconfigured (`ErrorCode::INTERNAL`).
+  if let Some(resp) = assert_ok_or_api_codes(
+    "GET /api/v1/fastwithdraw/info",
+    client.execute(&GetFastWithdrawalInfo::new(
+      account_index,
+      auth_token.clone(),
+    )),
+    &[ErrorCode::INTERNAL],
+  ) {
+    assert!(resp.into_body().code().is_ok());
+  }
 
   // Private WS subscribe + unsubscribe lifecycle under strict-serde.
   let mut ws =

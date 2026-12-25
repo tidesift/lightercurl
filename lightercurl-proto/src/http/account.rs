@@ -97,8 +97,7 @@ impl HttpOperation for GetAccount {
       }
       AccountLookup::L1Address(addr) => {
         qb.push_str("by", "l1_address");
-        let hex = format!("{addr:#x}");
-        qb.push_str("value", hex.as_str());
+        qb.push_display("value", addr);
       }
     }
     Ok(EncodedRequest::get(
@@ -138,8 +137,7 @@ impl HttpOperation for GetAccountsByL1Address {
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
     let mut qb = QueryBuilder::new("/api/v1/accountsByL1Address");
-    let hex = format!("{:#x}", self.l1_address);
-    qb.push_str("l1_address", hex.as_str());
+    qb.push_display("l1_address", self.l1_address);
     Ok(EncodedRequest::get(
       Self::ENDPOINT,
       qb.finish(),
@@ -928,8 +926,7 @@ impl HttpOperation for GetAccountMetadata {
       }
       AccountLookup::L1Address(addr) => {
         qb.push_str("by", "l1_address");
-        let hex = format!("{addr:#x}");
-        qb.push_str("value", hex.as_str());
+        qb.push_display("value", addr);
       }
     }
     qb.push_opt_str("cursor", self.cursor.as_deref());
@@ -1040,8 +1037,7 @@ impl HttpOperation for BuyVolumeQuota {
       }
     }
     if let Some(dest) = self.destination_l1_address {
-      let hex = format!("{dest:#x}");
-      form.push_str("destination_l1_address", hex.as_str());
+      form.push_display("destination_l1_address", dest);
     }
     if let Some(auth) = self.auth.as_ref() {
       form.push_str("auth", auth.as_str());
@@ -1144,8 +1140,7 @@ impl HttpOperation for GetL1Metadata {
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
     let mut qb = QueryBuilder::new("/api/v1/l1Metadata");
-    let hex = format!("{:#x}", self.l1_address);
-    qb.push_str("l1_address", hex.as_str());
+    qb.push_display("l1_address", self.l1_address);
     EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
       .with_auth_token(self.auth_token.clone())
   }
@@ -1713,8 +1708,7 @@ impl HttpOperation for GetHistoricalTradesExport {
       return Err(EncodeError::InvalidInput("date must not be empty"));
     }
     let mut qb = QueryBuilder::new("/api/v1/export/historicalTrades");
-    let hex = format!("{:#x}", self.l1_address);
-    qb.push_str("l1_address", hex.as_str());
+    qb.push_display("l1_address", self.l1_address);
     qb.push_str("date", self.date.as_str());
     EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
       .with_auth_token(self.auth_token.clone())

@@ -1,0 +1,44 @@
+[
+  {
+    "tx_type": "InternalClaimOrder",
+    "hash": "00000028d7463857000001a2acd30252000000000000000000000000000000000000000000000000",
+    "time": "2026-12-25T10:50:39.57Z",
+    "pubdata": {
+      "trade_pubdata": {
+        "trade_type": 0,
+        "market_index": 90,
+        "is_taker_ask": 1,
+        "maker_fee": 40,
+        "taker_fee": 0,
+        "taker_account_index": "281474976692470",
+        "maker_account_index": "281474976367595",
+        "fee_account_index": "0",
+        "price": "823.659",
+        "size": "0.043"
+      }
+    },
+    "pubdata_type": "Trade",
+    "status": null
+  },
+  {
+    "tx_type": "L2CreateOrder",
+    "hash": "a04cf29759544a1d8a09ec7acef534b0d47af24ae585fe15891909567675386daa5b2148bc971b2a",
+    "time": "2026-12-25T10:29:54.72Z",
+    "pubdata": {
+      "trade_pubdata": {
+        "trade_type": 0,
+        "market_index": 90,
+        "is_taker_ask": 1,
+        "maker_fee": 40,
+        "taker_fee": 0,
+        "taker_account_index": "281474976692470",
+        "maker_account_index": "281474976367595",
+        "fee_account_index": "0",
+        "price": "824.367",
+        "size": "0.110"
+      }
+    },
+    "pubdata_type": "Trade",
+    "status": "committed"
+  }
+]

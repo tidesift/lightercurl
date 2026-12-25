@@ -294,8 +294,8 @@ pub struct ExplorerMarketLog<P> {
   pubdata_type: Utf8Bytes,
 }
 
-/// Transaction log entry embedded inside [`ExplorerBlockDetail`] and [`ExplorerSearchResult`]
-/// (`account_logs`).
+/// Transaction log entry returned by Explorer `GET /accounts/{param}/logs` and embedded inside
+/// [`ExplorerBlockDetail`] and [`ExplorerSearchResult`] (`account_logs`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -339,7 +339,8 @@ pub struct ExplorerMarketStat {
   last_funding_rate: Decimal,
 }
 
-/// Detailed rollup block object returned inside [`ExplorerSearchResult::block`].
+/// Detailed rollup block object returned by Explorer `GET /blocks/{blockId}` and inside
+/// [`ExplorerSearchResult::block`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -416,7 +417,8 @@ pub struct ExplorerBatchStatusChange {
   updated_at: Timestamp,
 }
 
-/// Detailed rollup batch object returned inside [`ExplorerSearchResult::batch`].
+/// Detailed rollup batch object returned by Explorer `GET /batches/{batchId}` and inside
+/// [`ExplorerSearchResult::batch`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(get(const, attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]

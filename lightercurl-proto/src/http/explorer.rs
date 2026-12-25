@@ -6,8 +6,9 @@ use std::{format, string::String, vec::Vec};
 
 #[cfg(feature = "serde")]
 use lightercurl_types::rest::explorer::{
-  ExplorerAccountAssets, ExplorerAccountPositions, ExplorerBatch, ExplorerBlock, ExplorerLog,
-  ExplorerMarket, ExplorerMarketLog, ExplorerSearchResult, ExplorerTotalValues, ExplorerTxStats,
+  ExplorerAccountAssets, ExplorerAccountPositions, ExplorerBatch, ExplorerBatchDetail,
+  ExplorerBlock, ExplorerBlockDetail, ExplorerLog, ExplorerMarket, ExplorerMarketLog,
+  ExplorerSearchResult, ExplorerTotalValues, ExplorerTx, ExplorerTxStats,
 };
 use lightercurl_types::{
   Utf8Bytes,
@@ -76,7 +77,7 @@ impl HttpOperation for GetExplorerBlock {
   const ENDPOINT: EndpointKind = EndpointKind::Explorer;
   const METHOD: HttpMethod = HttpMethod::Get;
   const WEIGHT: u32 = 5;
-  type Output = ExplorerBlock;
+  type Output = ExplorerBlockDetail<serde_json::Value>;
 
   #[inline]
   fn weight_on(&self, venue: Venue) -> u32 {
@@ -148,7 +149,7 @@ impl HttpOperation for GetExplorerBatch {
   const ENDPOINT: EndpointKind = EndpointKind::Explorer;
   const METHOD: HttpMethod = HttpMethod::Get;
   const WEIGHT: u32 = 1;
-  type Output = ExplorerBatch;
+  type Output = ExplorerBatchDetail;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
     let path = format!("/batches/{}", self.batch_number);
@@ -273,7 +274,7 @@ impl HttpOperation for GetExplorerAccountLogs {
   const ENDPOINT: EndpointKind = EndpointKind::Explorer;
   const METHOD: HttpMethod = HttpMethod::Get;
   const WEIGHT: u32 = 4;
-  type Output = Vec<ExplorerLog<serde_json::Value>>;
+  type Output = Vec<ExplorerTx<serde_json::Value>>;
 
   #[inline]
   fn weight_on(&self, venue: Venue) -> u32 {

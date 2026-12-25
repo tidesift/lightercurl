@@ -1,8 +1,6 @@
 //! Referral code, kickback, referral points, referral statistics, and user referral HTTP
 //! operations.
 
-#[cfg(feature = "serde")]
-use std::format;
 use std::string::String;
 
 use alloy_primitives::Address;
@@ -221,8 +219,7 @@ impl HttpOperation for GetReferralStats {
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
     let mut qb = QueryBuilder::new("/api/v1/referral/stats");
-    let hex = format!("{:#x}", self.l1_address);
-    qb.push_str("l1_address", hex.as_str());
+    qb.push_display("l1_address", self.l1_address);
     if let Some(is_eligible) = self.is_eligible {
       qb.push_bool("is_eligible", is_eligible);
     }
@@ -394,8 +391,7 @@ impl HttpOperation for UseReferralCode {
       ));
     }
     let mut form = FormBuilder::new();
-    let hex = format!("{:#x}", self.l1_address);
-    form.push_str("l1_address", hex.as_str());
+    form.push_display("l1_address", self.l1_address);
     form.push_str("referral_code", self.referral_code.as_str());
     if let Some(discord) = self.discord.as_ref() {
       form.push_str("discord", discord.as_str());
@@ -504,8 +500,7 @@ impl HttpOperation for GetUserReferrals {
       ));
     }
     let mut qb = QueryBuilder::new("/api/v1/referral/userReferrals");
-    let hex = format!("{:#x}", self.l1_address);
-    qb.push_str("l1_address", hex.as_str());
+    qb.push_display("l1_address", self.l1_address);
     qb.push_opt_str("cursor", self.cursor.as_deref());
     qb.push_opt_display("stats_start_timestamp", self.stats_start_timestamp_ms);
     qb.push_opt_display("stats_end_timestamp", self.stats_end_timestamp_ms);

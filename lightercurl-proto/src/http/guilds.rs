@@ -41,7 +41,7 @@ fn encode_l1_addresses(addresses: &[Address]) -> Result<String, EncodeError> {
     if idx > 0 {
       csv.push(',');
     }
-    let _ = write!(csv, "{addr:#x}");
+    let _ = write!(csv, "{addr}");
   }
   Ok(csv)
 }
