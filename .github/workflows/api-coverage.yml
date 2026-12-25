@@ -1,7 +1,8 @@
 name: API Coverage
 
-# Compares Lighter's live API reference (REST/Explorer endpoints, WebSocket channels, and error
-# codes) against lightercurl's codebase. Runs weekly and on demand — never on pull requests.
+# Compares Lighter's live API reference (REST/Explorer endpoints, operation parameters, WebSocket
+# channels, and error codes) against lightercurl's codebase. Runs weekly and on demand — never on
+# pull requests.
 
 on:
   workflow_dispatch:
