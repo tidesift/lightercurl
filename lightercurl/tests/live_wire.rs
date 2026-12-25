@@ -81,7 +81,7 @@ use lightercurl::{
       UpDownCandleResolution,
     },
     ids::{AccountIndex, ApiKeyIndex, ClientOrderIndex, MarketId},
-    ws::Subscription,
+    ws::{Subscription, WsMessage},
   },
 };
 
@@ -1559,20 +1559,26 @@ fn tier0_public_ws_subscribe_and_unsubscribe_strict_serde() {
     "expected WsEvent::Connected, got {connected:?}"
   );
 
-  // 2. Subscribe to public order_book, market_stats, and height channels.
+  // 2. Subscribe to public order_book, market_stats, height, and trade/all channels.
   let ob_sub = Subscription::OrderBook(market_id);
   let ms_sub = Subscription::MarketStats(market_id);
   let height_sub = Subscription::Height;
+  let all_trades_sub = Subscription::AllTrades;
   assert!(ws.subscribe(ob_sub.clone(), None).expect("subscribe ob"));
   assert!(ws.subscribe(ms_sub.clone(), None).expect("subscribe ms"));
   assert!(
     ws.subscribe(height_sub.clone(), None)
       .expect("subscribe height")
   );
+  assert!(
+    ws.subscribe(all_trades_sub.clone(), None)
+      .expect("subscribe trade/all")
+  );
 
   let mut confirmed = BTreeSet::new();
+  let mut saw_all_trades_update = false;
   let deadline = Instant::now() + Duration::from_secs(25);
-  while confirmed.len() < 3 && Instant::now() < deadline {
+  while (confirmed.len() < 4 || !saw_all_trades_update) && Instant::now() < deadline {
     if let Some(ev) = ws
       .next_event(Some(Duration::from_secs(5)))
       .expect("WS decode failed while awaiting public snapshots")
@@ -1580,6 +1586,13 @@ fn tier0_public_ws_subscribe_and_unsubscribe_strict_serde() {
       match ev {
         WsEvent::Subscribed(sub) => {
           confirmed.insert(sub.channel_name());
+        }
+        WsEvent::Message(msg) => {
+          if let WsMessage::UpdateTrade(tr) = msg.as_ref()
+            && tr.channel() == "trade:all"
+          {
+            saw_all_trades_update = true;
+          }
         }
         WsEvent::ProtocolError(err) => {
           panic!("unexpected WS protocol error during public subscribe: {err:?}");
@@ -1599,6 +1612,14 @@ fn tier0_public_ws_subscribe_and_unsubscribe_strict_serde() {
   assert!(
     confirmed.contains(&height_sub.channel_name()),
     "did not receive subscribed/height snapshot; confirmed={confirmed:?}"
+  );
+  assert!(
+    confirmed.contains(&all_trades_sub.channel_name()),
+    "did not receive subscribed/trade snapshot for trade/all; confirmed={confirmed:?}"
+  );
+  assert!(
+    saw_all_trades_update,
+    "did not receive update/trade message for trade/all"
   );
 
   // 3. Unsubscribe order_book and drain server `{"type":"unsubscribed","channel":...}` ack

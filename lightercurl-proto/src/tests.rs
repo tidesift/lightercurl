@@ -2641,6 +2641,196 @@ mod serde_proto_tests {
   }
 
   #[test]
+  fn all_trades_becomes_active_with_its_snapshot() {
+    let mut session = WsSession::with_defaults();
+    session.handle_connected(1_000).unwrap();
+
+    assert!(session.subscribe(Subscription::AllTrades, None).unwrap());
+    assert_eq!(
+      session.subscription_state(&Subscription::AllTrades),
+      Some(SubscriptionState::PendingSubscribe)
+    );
+    let frame = session.poll_transmit(1_000).unwrap();
+    assert_eq!(frame.kind(), WsOutboundKind::Subscribe);
+    assert_eq!(
+      frame.as_str(),
+      r#"{"type":"subscribe","channel":"trade/all"}"#
+    );
+
+    session
+      .handle_message_str(
+        r#"{"type":"subscribed/trade","channel":"trade:all","trades":[]}"#,
+        1_050,
+      )
+      .unwrap();
+    assert_eq!(
+      session.subscription_state(&Subscription::AllTrades),
+      Some(SubscriptionState::Active)
+    );
+    assert!(matches!(
+      session.poll_event(),
+      Some(WsEvent::Subscribed(Subscription::AllTrades))
+    ));
+    assert!(matches!(
+      session.poll_event(),
+      Some(WsEvent::Message(msg))
+        if matches!(msg.as_ref(), WsMessage::SubscribedTrade(tr) if tr.channel() == "trade:all")
+    ));
+  }
+
+  #[test]
+  fn resubscribe_sends_the_same_frame_again() {
+    let mut session =
+      WsSession::new(WsSessionConfig::public_default().with_max_outbound_messages_per_minute(0));
+    session.handle_connected(1_000).unwrap();
+
+    // 1. Public `trade/all` subscription.
+    assert!(session.subscribe(Subscription::AllTrades, None).unwrap());
+    let orig_trades = session.poll_transmit(1_000).unwrap();
+    session
+      .handle_message_str(
+        r#"{"type":"subscribed/trade","channel":"trade:all","trades":[]}"#,
+        1_010,
+      )
+      .unwrap();
+    assert_eq!(
+      session.subscription_state(&Subscription::AllTrades),
+      Some(SubscriptionState::Active)
+    );
+    assert!(!session.subscribe(Subscription::AllTrades, None).unwrap());
+    assert_eq!(session.poll_transmit(1_010), None);
+    assert!(session.resubscribe(&Subscription::AllTrades).unwrap());
+    assert_eq!(
+      session.subscription_state(&Subscription::AllTrades),
+      Some(SubscriptionState::PendingSubscribe)
+    );
+    let again_trades = session.poll_transmit(1_020).unwrap();
+    assert_eq!(again_trades, orig_trades);
+
+    // 2. Private channel carrying its auth token.
+    let priv_sub = Subscription::AccountTx(AccountIndex::new(42));
+    assert!(
+      session
+        .subscribe(
+          priv_sub.clone(),
+          Some(std::string::String::from("tok-secret")),
+        )
+        .unwrap()
+    );
+    let orig_priv = session.poll_transmit(1_020).unwrap();
+    assert!(orig_priv.as_str().contains(r#""auth":"tok-secret""#));
+    session
+      .handle_message_str(
+        r#"{"type":"subscribed/account_tx","channel":"account_tx:42","txs":[]}"#,
+        1_030,
+      )
+      .unwrap();
+    assert_eq!(
+      session.subscription_state(&priv_sub),
+      Some(SubscriptionState::Active)
+    );
+    assert!(session.resubscribe(&priv_sub).unwrap());
+    assert_eq!(
+      session.subscription_state(&priv_sub),
+      Some(SubscriptionState::PendingSubscribe)
+    );
+    let again_priv = session.poll_transmit(1_040).unwrap();
+    assert_eq!(again_priv, orig_priv);
+
+    // 3. `market_stats` batch subscription with `market_ids` and `partial`.
+    assert!(
+      session
+        .subscribe_with_options(
+          Subscription::MarketStatsBatch,
+          None,
+          Some(std::vec![MarketId::new(0), MarketId::new(1)]),
+          Some(true),
+        )
+        .unwrap()
+    );
+    let orig_ms = session.poll_transmit(1_040).unwrap();
+    assert!(orig_ms.as_str().contains(r#""market_ids":[0,1]"#));
+    assert!(orig_ms.as_str().contains(r#""partial":true"#));
+    session
+      .handle_message_str(
+        r#"{"type":"subscribed/market_stats","channel":"market_stats","market_stats":{}}"#,
+        1_050,
+      )
+      .unwrap();
+    assert_eq!(
+      session.subscription_state(&Subscription::MarketStatsBatch),
+      Some(SubscriptionState::Active)
+    );
+    assert!(
+      session
+        .resubscribe(&Subscription::MarketStatsBatch)
+        .unwrap()
+    );
+    assert_eq!(
+      session.subscription_state(&Subscription::MarketStatsBatch),
+      Some(SubscriptionState::PendingSubscribe)
+    );
+    let again_ms = session.poll_transmit(1_060).unwrap();
+    assert_eq!(again_ms, orig_ms);
+
+    // 4. `bo_market_stats` batch subscription with `market_ids` and `partial`.
+    assert!(
+      session
+        .subscribe_with_options(
+          Subscription::BoMarketStatsBatch,
+          None,
+          Some(std::vec![MarketId::new(4116)]),
+          Some(true),
+        )
+        .unwrap()
+    );
+    let orig_bo = session.poll_transmit(1_060).unwrap();
+    assert!(orig_bo.as_str().contains(r#""channel":"bo_market_stats""#));
+    assert!(orig_bo.as_str().contains(r#""market_ids":[4116]"#));
+    assert!(orig_bo.as_str().contains(r#""partial":true"#));
+    assert!(
+      session
+        .resubscribe(&Subscription::BoMarketStatsBatch)
+        .unwrap()
+    );
+    let again_bo = session.poll_transmit(1_070).unwrap();
+    assert_eq!(again_bo, orig_bo);
+  }
+
+  #[test]
+  fn resubscribe_before_a_connection_sends_nothing_now() {
+    let mut session = WsSession::with_defaults();
+    assert!(session.subscribe(Subscription::AllTrades, None).unwrap());
+    assert!(session.resubscribe(&Subscription::AllTrades).unwrap());
+    assert_eq!(session.poll_transmit(0), None);
+    assert_eq!(
+      session.subscription_state(&Subscription::AllTrades),
+      Some(SubscriptionState::PendingSubscribe)
+    );
+
+    session.handle_connected(1_000).unwrap();
+    let frame = session.poll_transmit(1_000).unwrap();
+    assert_eq!(frame.kind(), WsOutboundKind::Subscribe);
+    assert_eq!(
+      frame.as_str(),
+      r#"{"type":"subscribe","channel":"trade/all"}"#
+    );
+    assert_eq!(session.poll_transmit(1_000), None);
+  }
+
+  #[test]
+  fn resubscribe_of_a_stranger_is_false() {
+    let mut session = WsSession::with_defaults();
+    assert!(!session.resubscribe(&Subscription::AllTrades).unwrap());
+    assert_eq!(session.subscription_state(&Subscription::AllTrades), None);
+
+    session.handle_connected(1_000).unwrap();
+    assert!(!session.resubscribe(&Subscription::AllTrades).unwrap());
+    assert_eq!(session.poll_transmit(1_000), None);
+    assert_eq!(session.subscription_state(&Subscription::AllTrades), None);
+  }
+
+  #[test]
   fn all_http_operation_weights_match_published_table() {
     fn assert_weights<Op: HttpOperation>(op: &Op, lighter: u32, robinhood: u32) {
       let name = core::any::type_name::<Op>();

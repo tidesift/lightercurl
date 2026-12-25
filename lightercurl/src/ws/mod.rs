@@ -352,6 +352,17 @@ impl<T: SyncWsTransport> SyncWsClient<T> {
     Ok(added)
   }
 
+  /// Re-queues and flushes a `"subscribe"` frame for an already-tracked subscription without
+  /// unsubscribing first.
+  pub fn resubscribe(
+    &mut self,
+    subscription: &Subscription,
+  ) -> Result<bool, WsClientError<T::Error>> {
+    let queued = self.session.resubscribe(subscription)?;
+    self.flush_outbound()?;
+    Ok(queued)
+  }
+
   /// Removes a tracked subscription and flushes its outbound `"unsubscribe"` frame.
   pub fn unsubscribe(
     &mut self,
@@ -582,6 +593,17 @@ impl<T: AsyncWsTransport> AsyncWsClient<T> {
         .subscribe_with_options(subscription, auth_token, market_ids, partial)?;
     self.flush_outbound().await?;
     Ok(added)
+  }
+
+  /// Re-queues and flushes a `"subscribe"` frame for an already-tracked subscription asynchronously
+  /// without unsubscribing first.
+  pub async fn resubscribe(
+    &mut self,
+    subscription: &Subscription,
+  ) -> Result<bool, WsClientError<T::Error>> {
+    let queued = self.session.resubscribe(subscription)?;
+    self.flush_outbound().await?;
+    Ok(queued)
   }
 
   /// Removes a tracked subscription and flushes its outbound `"unsubscribe"` frame asynchronously.

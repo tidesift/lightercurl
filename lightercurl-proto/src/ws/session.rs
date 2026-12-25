@@ -309,7 +309,7 @@ impl WsSession {
   }
 
   /// Registers a channel subscription with optional `market_ids` (up to 500) and `partial` flags
-  /// for multi-market `market_stats` / `spot_market_stats` streams.
+  /// for multi-market `market_stats` / `spot_market_stats` / `bo_market_stats` streams.
   pub fn subscribe_with_options(
     &mut self,
     subscription: Subscription,
@@ -365,6 +365,32 @@ impl WsSession {
     }
     self.response_to_channel.insert(response_key, key.clone());
     self.subscriptions.insert(key, entry);
+    Ok(true)
+  }
+
+  /// Re-queues a `"subscribe"` frame for an already-tracked subscription without unsubscribing
+  /// first (for example after a server-side `trade id gap` error on `trade/all`).
+  ///
+  /// Preserves the tracked authentication token, `market_ids`, and `partial` flags:
+  /// - If tracked and connected: sets state to [`SubscriptionState::PendingSubscribe`], queues the
+  ///   same `"subscribe"` frame again, and returns `Ok(true)`.
+  /// - If tracked and disconnected: sets state to [`SubscriptionState::PendingSubscribe`] without
+  ///   queuing a frame (connect replay sends it) and returns `Ok(true)`.
+  /// - If not tracked: returns `Ok(false)`.
+  pub fn resubscribe(&mut self, subscription: &Subscription) -> Result<bool, EncodeError> {
+    let key = subscription.channel_name();
+    let Some(entry) = self.subscriptions.get_mut(&key) else {
+      return Ok(false);
+    };
+    if self.connected {
+      let frame = encode_tracked_subscribe(entry)?;
+      entry.state = SubscriptionState::PendingSubscribe;
+      self
+        .outbound
+        .push_back(WsOutboundMessage::new(WsOutboundKind::Subscribe, frame));
+    } else {
+      entry.state = SubscriptionState::PendingSubscribe;
+    }
     Ok(true)
   }
 
