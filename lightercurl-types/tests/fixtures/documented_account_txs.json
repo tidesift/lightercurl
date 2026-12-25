@@ -1,0 +1,26 @@
+{
+  "code": 200,
+  "txs": [
+    {
+      "hash": "00000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "type": 14,
+      "info": "{\"AccountIndex\":42,\"ApiKeyIndex\":4,\"MarketIndex\":0,\"ClientOrderIndex\":1001,\"BaseAmount\":10000,\"Price\":149050,\"IsAsk\":0,\"Type\":0,\"TimeInForce\":1,\"ReduceOnly\":0,\"TriggerPrice\":0,\"OrderExpiry\":1796700000000,\"ExpiredAt\":1796625000000,\"Nonce\":7,\"Sig\":\"\",\"L2TxAttributes\":null}",
+      "event_info": "{}",
+      "status": 2,
+      "transaction_index": 0,
+      "l1_address": "0x0000000000000000000000000000000000000000",
+      "account_index": 42,
+      "nonce": 7,
+      "expire_at": 1796625000000,
+      "block_height": 100,
+      "queued_at": 1796621927654,
+      "executed_at": 1796621927654,
+      "sequence_index": 1001,
+      "parent_hash": "",
+      "api_key_index": 4,
+      "transaction_time": 1796621927689120,
+      "committed_at": 0,
+      "verified_at": 0
+    }
+  ]
+}
