@@ -1,0 +1,32 @@
+{
+  "positions": {
+    "0": {
+      "market_index": 0,
+      "pnl": "78.647860",
+      "side": "long",
+      "size": "60.1359",
+      "entry_price": "1568.002165"
+    },
+    "101": {
+      "market_index": 101,
+      "pnl": "99.354033",
+      "side": "long",
+      "size": "52227.7",
+      "entry_price": "0.081528"
+    },
+    "120": {
+      "market_index": 120,
+      "pnl": "0.063902",
+      "side": "short",
+      "size": "-0.07",
+      "entry_price": "3.425186"
+    },
+    "129": {
+      "market_index": 129,
+      "pnl": "22.603811",
+      "side": "short",
+      "size": "-30.1249",
+      "entry_price": "679.310336"
+    }
+  }
+}

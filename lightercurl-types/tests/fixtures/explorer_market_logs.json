@@ -1,0 +1,45 @@
+[
+  {
+    "tx_type": "L2CreateOrder",
+    "hash": "f0eac0d0385435bc335a764cab81ec9749f8fa6dc32227d1e924fd793737cc4fd010c1b4ca8e08d5",
+    "time": "2026-12-25T07:34:58.261Z",
+    "pubdata": {
+      "trade_pubdata": {
+        "trade_type": 0,
+        "market_index": 0,
+        "is_taker_ask": 1,
+        "maker_fee": 28,
+        "taker_fee": 0,
+        "taker_account_index": "281474976373670",
+        "maker_account_index": "314236",
+        "fee_account_index": "0",
+        "price": "1569.30",
+        "size": "0.0077"
+      }
+    },
+    "pubdata_type": "Trade"
+  },
+  {
+    "tx_type": "InternalClaimOrder",
+    "hash": "00000028d27cdb09000001a2ac1fcb38000000000000000000000000000000000000000000000000",
+    "time": "2026-12-25T07:34:54.52Z",
+    "pubdata": {
+      "trade_pubdata_with_funding": {
+        "trade_type": 0,
+        "market_index": 0,
+        "is_taker_ask": 0,
+        "maker_fee": 28,
+        "taker_fee": 0,
+        "integrator_taker_fee": 900,
+        "integrator_taker_fee_collector_index": "281474976617487",
+        "taker_account_index": "281474976394005",
+        "maker_account_index": "702389",
+        "fee_account_index": "0",
+        "price": "1569.57",
+        "size": "0.1088",
+        "funding_rate_prefix_sum": 37690186348
+      }
+    },
+    "pubdata_type": "TradeWithFunding"
+  }
+]

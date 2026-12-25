@@ -1,0 +1,47 @@
+[
+  {
+    "type": "block",
+    "block": {
+      "batch_number": null,
+      "block_number": 440571193,
+      "created_at": 1798183728300,
+      "batch_status": null,
+      "batch_status_time": null,
+      "batch_details": null,
+      "total_transactions": 500,
+      "logs": [
+        {
+          "tx_type": "L2CreateOrder",
+          "hash": "66d18a55df628a8bf97504f81590426d56ddfd580bf127615606e5c5d768747ba08f4a2d7e921618",
+          "time": "2026-12-25T07:28:48.3Z",
+          "pubdata": {
+            "trade_pubdata_with_funding": {
+              "trade_type": 0,
+              "market_index": 0,
+              "is_taker_ask": 1,
+              "maker_fee": 28,
+              "taker_fee": 0,
+              "taker_account_index": "778021",
+              "maker_account_index": "702389",
+              "fee_account_index": "0",
+              "price": "1567.07",
+              "size": "0.0002",
+              "funding_rate_prefix_sum": 37690186348
+            }
+          },
+          "pubdata_type": "TradeWithFunding",
+          "status": null
+        }
+      ],
+      "markets": [
+        {
+          "market_index": 0,
+          "market_price": "1566.530000",
+          "index_price": "1566.950000",
+          "open_interest": "71376743.801552",
+          "last_funding_rate": "0.0012"
+        }
+      ]
+    }
+  }
+]

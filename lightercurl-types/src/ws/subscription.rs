@@ -100,6 +100,8 @@ pub enum Subscription {
   AccountOrders(AccountMarketSubscription),
   /// Account trades across all markets (`account_all_trades/{account_index}`).
   AccountAllTrades(AccountIndex),
+  /// Order-grouped account trade aggregates (`account_aggregated_trades/{account_index}`).
+  AccountAggregatedTrades(AccountIndex),
   /// Account positions and shares across all markets (`account_all_positions/{account_index}`).
   AccountAllPositions(AccountIndex),
   /// Account spot/margin asset balances (`account_all_assets/{account_index}`).
@@ -153,6 +155,7 @@ impl Subscription {
         format!("account_orders/{}/{}", sub.market_id, sub.account_index)
       }
       Self::AccountAllTrades(acc) => format!("account_all_trades/{acc}"),
+      Self::AccountAggregatedTrades(acc) => format!("account_aggregated_trades/{acc}"),
       Self::AccountAllPositions(acc) => format!("account_all_positions/{acc}"),
       Self::AccountAllAssets(acc) => format!("account_all_assets/{acc}"),
       Self::AccountSpotAvgEntryPrices(acc) => format!("account_spot_avg_entry_prices/{acc}"),
@@ -198,6 +201,7 @@ impl Subscription {
       Self::AccountAllOrders(acc) => format!("account_all_orders:{acc}"),
       Self::AccountOrders(sub) => format!("account_orders:{}", sub.market_id),
       Self::AccountAllTrades(acc) => format!("account_all_trades:{acc}"),
+      Self::AccountAggregatedTrades(acc) => format!("account_aggregated_trades:{acc}"),
       Self::AccountAllPositions(acc) => format!("account_all_positions:{acc}"),
       Self::AccountAllAssets(acc) => format!("account_all_assets:{acc}"),
       Self::AccountSpotAvgEntryPrices(acc) => format!("account_spot_avg_entry_prices:{acc}"),

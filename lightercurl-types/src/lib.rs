@@ -45,11 +45,12 @@ mod tests {
       AccountTradingMode, AssetRouteType, BridgeDepositStatus, BridgeDepositStep,
       CancelAllTimeInForce, CandleResolution, DisplayNameSource, ErrorCode, EventKind, EventSortBy,
       ExchangeMetricFilter, ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod,
-      ExportRecordType, ExportSideFilter, ExportTradeTypeFilter, GroupingType, GuildDuelListStatus,
-      GuildDuelMetric, GuildDuelOfferStatus, GuildDuelPayoutKind, GuildDuelPayoutStatus,
-      GuildDuelStatus, KeyType, L2TxAttributeType, LeaderboardTimeWindow, LeaseStatus, MarginMode,
-      MarginUpdateDirection, MarketFilterKind, MarketOutcome, MyGuildDuelsStatus, NotificationKind,
-      OrderFillType, OrderType, PartnerStatsPeriod, PnlLeaderboardSortBy, PointsLeaderboardType,
+      ExplorerSearchResultType, ExplorerStatsPeriod, ExportRecordType, ExportSideFilter,
+      ExportTradeTypeFilter, GroupingType, GuildDuelListStatus, GuildDuelMetric,
+      GuildDuelOfferStatus, GuildDuelPayoutKind, GuildDuelPayoutStatus, GuildDuelStatus, KeyType,
+      L2TxAttributeType, LeaderboardTimeWindow, LeaseStatus, MarginMode, MarginUpdateDirection,
+      MarketFilterKind, MarketOutcome, MyGuildDuelsStatus, NotificationKind, OrderFillType,
+      OrderType, PartnerStatsPeriod, PnlLeaderboardSortBy, PointsLeaderboardType, PositionSide,
       PositionSign, RfqDirection, RfqStatus, RfqUpdateStatus, SelfTradeBehavior, SelfTradeEquality,
       SettlementType, TimeInForce, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole,
       TradeRoleFilter, TxStatus, TxType, UpDownCandleResolution, VolumeQuotaPurchaseStatus,
@@ -706,6 +707,31 @@ mod tests {
     }
     assert_eq!(MyGuildDuelsStatus::default(), MyGuildDuelsStatus::All);
     assert!(MyGuildDuelsStatus::from_str("open").is_err());
+
+    for (s, expected) in [("short", PositionSide::Short), ("long", PositionSide::Long)] {
+      assert_eq!(PositionSide::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert!(PositionSide::from_str("flat").is_err());
+
+    for (s, expected) in [
+      ("account", ExplorerSearchResultType::Account),
+      ("block", ExplorerSearchResultType::Block),
+      ("batch", ExplorerSearchResultType::Batch),
+      ("log", ExplorerSearchResultType::Log),
+    ] {
+      assert_eq!(ExplorerSearchResultType::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert!(ExplorerSearchResultType::from_str("market").is_err());
+
+    assert_eq!(
+      ExplorerStatsPeriod::from_str("1h").unwrap(),
+      ExplorerStatsPeriod::OneHour
+    );
+    assert_eq!(ExplorerStatsPeriod::default(), ExplorerStatsPeriod::OneHour);
+    assert_eq!(ExplorerStatsPeriod::OneHour.as_str(), "1h");
+    assert!(ExplorerStatsPeriod::from_str("1d").is_err());
 
     assert!(ErrorCode::OK.is_ok());
     assert!(!ErrorCode::INVALID_NONCE.is_ok());
