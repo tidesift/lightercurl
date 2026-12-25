@@ -1,10 +1,15 @@
-//! System, status, fee tier, withdrawal delay, and announcement HTTP operations.
+//! System, status, height, fee tier, withdrawal delay, announcement, and testnet faucet HTTP
+//! operations.
 
+#[cfg(feature = "serde")]
+use std::format;
+
+use alloy_primitives::Address;
 use lightercurl_types::ids::{AccountIndex, AssetId};
 #[cfg(feature = "serde")]
 use lightercurl_types::rest::system::{
-  Announcements, ContractAddress, FeeTiers, Layer1BasicInfo, Status, SystemConfig, TransferFeeInfo,
-  WithdrawalDelay,
+  Announcements, ContractAddress, CurrentHeight, FeeTiers, Layer1BasicInfo, ResultCode, Status,
+  SystemConfig, TransferFeeInfo, WithdrawalDelay,
 };
 use vitrina::View;
 
@@ -264,5 +269,86 @@ impl HttpOperation for GetFeeTiers {
   #[inline]
   fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
     crate::http::decode_lighter_response(status, body)
+  }
+}
+
+/// `GET /api/v1/currentHeight` — Returns the current Lighter L2 rollup block height.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub struct GetCurrentHeight;
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for GetCurrentHeight {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Get;
+  const WEIGHT: u32 = 300;
+  type Output = CurrentHeight;
+
+  #[inline]
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    Ok(EncodedRequest::get(
+      Self::ENDPOINT,
+      "/api/v1/currentHeight",
+      self.weight(),
+    ))
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_enveloped_response(
+      status,
+      body,
+      CurrentHeight::code,
+      CurrentHeight::message,
+    )
+  }
+}
+
+/// `GET /api/v1/faucet` — Creates a test-network account for `l1_address` and pays out test coins.
+///
+/// Despite using HTTP `GET`, this endpoint mutates state once per L1 address. It exists **only** on
+/// Lighter's test network (`Environment::LIGHTER_TESTNET`) and is never called by automated CI
+/// suites.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
+#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
+pub struct GetFaucet {
+  /// Target Ethereum L1 wallet address to create and fund on the test network.
+  #[view(get(by = copy))]
+  l1_address: Address,
+  /// Optional flag controlling whether an L1 transfer is also performed.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  do_l1_transfer: Option<bool>,
+}
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for GetFaucet {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Get;
+  const WEIGHT: u32 = 300;
+  type Output = ResultCode;
+
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    let mut qb = QueryBuilder::new("/api/v1/faucet");
+    let hex = format!("{:#x}", self.l1_address);
+    qb.push_str("l1_address", hex.as_str());
+    if let Some(do_l1_transfer) = self.do_l1_transfer {
+      qb.push_bool("do_l1_transfer", do_l1_transfer);
+    }
+    Ok(EncodedRequest::get(
+      Self::ENDPOINT,
+      qb.finish(),
+      self.weight(),
+    ))
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_enveloped_response(status, body, ResultCode::code, ResultCode::message)
   }
 }
