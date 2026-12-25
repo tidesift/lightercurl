@@ -103,7 +103,10 @@ pub enum WsOutboundKind {
 }
 
 /// Outbound UTF-8 JSON text frame ready to be written to the WebSocket transport.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+///
+/// Redacts the frame payload in [`Debug`](core::fmt::Debug) output (printing only `kind` and
+/// `payload_len`) because `auth` and private `subscribe` frames carry authentication tokens.
+#[derive(Clone, PartialEq, Eq, Hash, View)]
 #[view(get(attrs(inline)))]
 pub struct WsOutboundMessage {
   /// Classification of this outbound frame.
@@ -116,6 +119,15 @@ pub struct WsOutboundMessage {
     into(rename = into_string, attrs(inline))
   )]
   payload: String,
+}
+
+impl core::fmt::Debug for WsOutboundMessage {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    f.debug_struct("WsOutboundMessage")
+      .field("kind", &self.kind)
+      .field("payload_len", &self.payload.len())
+      .finish()
+  }
 }
 
 impl WsOutboundMessage {
