@@ -465,6 +465,45 @@ mod heap_tests {
       wrapped.into_operation(),
       crate::http::system::GetCurrentHeight
     );
+
+    let acc = AccountIndex::new(42);
+    let addr = alloy_primitives::Address::ZERO;
+    let _ = crate::http::account::GetAccountMetadata::by_index(acc).with_cursor("c");
+    let _ = crate::http::account::BuyVolumeQuota::purchase(100, "{}").with_auth("tok");
+    let _ = crate::http::account::BuyVolumeQuota::claim(100, "0x1");
+    let _ = crate::http::account::ChangeAccountTier::new(acc, "plus", "tok");
+    let _ = crate::http::account::GetL1Metadata::new(addr, "tok");
+    let _ = crate::http::account::GetPnlLeaderboard::new().with_limit(10);
+    let _ = crate::http::account::GetMakerOnlyApiKeys::new(acc, "tok");
+    let _ = crate::http::account::SetMakerOnlyApiKeys::new(acc, "[]", "tok");
+    let _ = crate::http::account::SetApiKeyRestrictions::new(
+      acc,
+      ApiKeyIndex::new(4),
+      "0x02",
+      "[]",
+      0,
+      1,
+      "0x1",
+    );
+    let _ = crate::http::account::GetAccountOrderFills::new(
+      acc,
+      lightercurl_types::ids::MarketId::new(0),
+      1,
+      2,
+      10,
+      "tok",
+    );
+    let _ = crate::http::account::GetExport::new(
+      lightercurl_types::enums::ExportRecordType::Trade,
+      "tok",
+    );
+    let _ = crate::http::account::GetHistoricalTradesExport::new(addr, "2026-01-15", "tok");
+    let _ = crate::http::account::SetAccountMetadata::new(acc, acc, ApiKeyIndex::new(4), "{}", "t");
+    let _ = crate::http::market::GetMarketPriceCharts::all();
+    let _ = crate::http::market::GetAggregatedTrades::new(acc);
+    let _ =
+      crate::http::tx::CreateIntentAddress::new("42161", addr, lightercurl_types::Decimal::ONE);
+    let _ = crate::http::tx::GetLatestDeposit::new(addr);
   }
 }
 
@@ -475,7 +514,12 @@ mod serde_proto_tests {
   use alloy_primitives::Address;
   use lightercurl_types::{
     Decimal,
-    enums::{CandleResolution, ErrorCode, MarketKind, TxType},
+    enums::{
+      BridgeDepositStatus, BridgeDepositStep, CandleResolution, ErrorCode, ExportRecordType,
+      ExportSideFilter, ExportTradeTypeFilter, LeaderboardTimeWindow, MarketFilterKind, MarketKind,
+      OrderFillType, PnlLeaderboardSortBy, TradeRole, TradeRoleFilter, TradeType, TxType,
+      VolumeQuotaPurchaseStatus,
+    },
     ids::{AccountIndex, ApiKeyIndex, AssetId, BatchNumber, BlockHeight, MarketId, Nonce},
     rest::tx::ReqSendTx,
     ws::{
@@ -489,10 +533,13 @@ mod serde_proto_tests {
     HttpOperation, RateLimitBudget, RateLimitConfig, SignedTx, Venue,
     http::{
       account::{
-        CreateApiToken, GetAccount, GetAccountActiveOrders, GetAccountInactiveOrders,
-        GetAccountLimits, GetAccountOrders, GetAccountPnL, GetAccountsByL1Address, GetApiKeys,
-        GetApiTokens, GetLiquidations, GetNextNonce, GetPositionFunding, GetPublicPoolsMetadata,
-        RevokeApiToken,
+        AccountLookup, BuyVolumeQuota, ChangeAccountTier, CreateApiToken, GetAccount,
+        GetAccountActiveOrders, GetAccountInactiveOrders, GetAccountLimits, GetAccountMetadata,
+        GetAccountOrderFills, GetAccountOrders, GetAccountPnL, GetAccountsByL1Address, GetApiKeys,
+        GetApiTokens, GetExport, GetHistoricalTradesExport, GetL1Metadata, GetLiquidations,
+        GetMakerOnlyApiKeys, GetNextNonce, GetPnlLeaderboard, GetPositionFunding,
+        GetPublicPoolsMetadata, RevokeApiToken, SetAccountMetadata, SetApiKeyRestrictions,
+        SetMakerOnlyApiKeys,
       },
       decode_enveloped_response, decode_explorer_response, decode_json, decode_lighter_response,
       encode_json,
@@ -501,18 +548,18 @@ mod serde_proto_tests {
         GetExplorerBlocks, GetExplorerLog, GetExplorerMarkets, GetExplorerTotal,
       },
       market::{
-        GetAssetDetails, GetCandles, GetExchangeStats, GetFundingRates, GetFundings,
-        GetMarkPriceCandles, GetOrderBookDetails, GetOrderBookOrders, GetOrderBooks,
-        GetRecentTrades, GetTrades, SortDirection, TradeSortBy,
+        GetAggregatedTrades, GetAssetDetails, GetCandles, GetExchangeStats, GetFundingRates,
+        GetFundings, GetMarkPriceCandles, GetMarketPriceCharts, GetOrderBookDetails,
+        GetOrderBookOrders, GetOrderBooks, GetRecentTrades, GetTrades, SortDirection, TradeSortBy,
       },
       system::{
         GetAnnouncements, GetContractAddress, GetCurrentHeight, GetFaucet, GetFeeTiers,
         GetLayer1BasicInfo, GetStatus, GetSystemConfig, GetTransferFeeInfo, GetWithdrawalDelay,
       },
       tx::{
-        FastWithdraw, GetAccountTxs, GetBridgeSupportedNetworks, GetDepositHistory,
-        GetFastBridgeInfo, GetFastWithdrawalInfo, GetTransferHistory, GetTx, GetTxFromL1TxHash,
-        GetWithdrawHistory, SendTx, SendTxBatch,
+        CreateIntentAddress, FastWithdraw, GetAccountTxs, GetBridgeSupportedNetworks,
+        GetDepositHistory, GetFastBridgeInfo, GetFastWithdrawalInfo, GetLatestDeposit,
+        GetTransferHistory, GetTx, GetTxFromL1TxHash, GetWithdrawHistory, SendTx, SendTxBatch,
       },
     },
     ws::{
@@ -2191,6 +2238,42 @@ mod serde_proto_tests {
     assert_weights(&GetAccountActiveOrders::new(acc, m, "tok"), 100, 100);
     assert_weights(&GetAccountInactiveOrders::new(acc, 10, "tok"), 100, 100);
     assert_weights(&GetAccountOrders::new(acc, 10, "tok"), 100, 100);
+    assert_weights(&GetAccountMetadata::by_index(acc), 300, 300);
+    assert_weights(&BuyVolumeQuota::purchase(100_000, "{}"), 300, 300);
+    assert_weights(&ChangeAccountTier::new(acc, "plus", "tok"), 3_000, 3_000);
+    assert_weights(&GetL1Metadata::new(addr, "tok"), 300, 300);
+    assert_weights(&GetPnlLeaderboard::new(), 300, 300);
+    assert_weights(&GetMakerOnlyApiKeys::new(acc, "tok"), 300, 300);
+    assert_weights(&SetMakerOnlyApiKeys::new(acc, "[]", "tok"), 300, 300);
+    assert_weights(
+      &SetApiKeyRestrictions::new(
+        acc,
+        ApiKeyIndex::new(4),
+        "0x02",
+        "[]",
+        0,
+        1_796_600_000,
+        "0x1",
+      ),
+      300,
+      300,
+    );
+    assert_weights(
+      &GetAccountOrderFills::new(acc, m, 100, 200, 10, "tok"),
+      300,
+      300,
+    );
+    assert_weights(&GetExport::new(ExportRecordType::Trade, "tok"), 300, 300);
+    assert_weights(
+      &GetHistoricalTradesExport::new(addr, "2026-01-15", "tok"),
+      300,
+      300,
+    );
+    assert_weights(
+      &SetAccountMetadata::new(acc, acc, ApiKeyIndex::new(4), "{}", "tok"),
+      3_000,
+      3_000,
+    );
 
     // System operations (10)
     assert_weights(&GetStatus, 300, 300);
@@ -2228,6 +2311,8 @@ mod serde_proto_tests {
     );
     assert_weights(&GetExchangeStats, 300, 300);
     assert_weights(&GetAssetDetails::all(), 300, 300);
+    assert_weights(&GetMarketPriceCharts::all(), 300, 300);
+    assert_weights(&GetAggregatedTrades::new(acc), 300, 300);
 
     // Transaction & bridge operations (12)
     assert_weights(
@@ -2254,6 +2339,12 @@ mod serde_proto_tests {
     assert_weights(&GetFastBridgeInfo, 300, 300);
     assert_weights(&GetFastWithdrawalInfo::new(acc, "tok"), 300, 300);
     assert_weights(&FastWithdraw::new("{}", addr, "tok"), 3_000, 3_000);
+    assert_weights(
+      &CreateIntentAddress::new("42161", addr, Decimal::ONE),
+      3_000,
+      3_000,
+    );
+    assert_weights(&GetLatestDeposit::new(addr), 100, 100);
 
     // Authenticated<Op> forwards both WEIGHT and venue-specific weight_on
     assert_weights(&GetAccount::by_index(acc).authenticated("tok"), 300, 150);
@@ -2593,5 +2684,618 @@ mod serde_proto_tests {
       .unwrap();
     assert_eq!(faucet_resp.code(), ErrorCode::OK);
     assert_eq!(faucet_resp.message(), Some("faucet deposit queued"));
+  }
+
+  #[test]
+  fn pr6_trading_account_and_money_operations() {
+    let acc = AccountIndex::new(42);
+    let sub_acc = AccountIndex::new(281_474_976_710_600);
+    let m = MarketId::new(4096);
+    let addr = Address::from_str("0x0000000000000000000000000000000000000001").unwrap();
+
+    // 1. GET /api/v1/accountMetadata (public & Authenticated<GetAccountMetadata>)
+    let meta_idx = GetAccountMetadata::by_index(acc);
+    assert_eq!(meta_idx.lookup(), AccountLookup::Index(acc));
+    assert_eq!(meta_idx.cursor(), None);
+    let meta_idx_req = meta_idx.encode_request().unwrap();
+    assert_eq!(meta_idx_req.method(), HttpMethod::Get);
+    assert_eq!(
+      meta_idx_req.path_and_query(),
+      "/api/v1/accountMetadata?by=index&value=42"
+    );
+    assert_eq!(meta_idx_req.auth_token(), None);
+
+    let meta_addr = GetAccountMetadata::by_l1_address(addr)
+      .with_cursor("cur-1")
+      .authenticated("ro:meta-secret");
+    assert!(!std::format!("{meta_addr:?}").contains("ro:meta-secret"));
+    let meta_addr_req = meta_addr.encode_request().unwrap();
+    assert_eq!(
+      meta_addr_req.path_and_query(),
+      "/api/v1/accountMetadata?by=l1_address&value=0x0000000000000000000000000000000000000001&cursor=cur-1"
+    );
+    assert_eq!(meta_addr_req.auth_token(), Some("ro:meta-secret"));
+    assert!(matches!(
+      GetAccountMetadata::by_index(acc)
+        .authenticated("")
+        .encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let meta_resp = meta_idx
+      .decode_response(
+        200,
+        br#"{"code":200,"account_metadatas":[{"account_index":42,"name":"Main","description":"","can_invite":true,"referral_points_percentage":"10.0","can_rfq":false,"can_rfq_market_ids":[],"agent_enabled":false,"created_at":1737098583,"metadata":{"color":""}}]}"#,
+      )
+      .unwrap();
+    assert_eq!(meta_resp.account_metadatas().len(), 1);
+    assert_eq!(meta_resp.account_metadatas()[0].name(), "Main");
+
+    // 2. POST /api/v1/buyVolumeQuota (new purchase, pending claim, optional auth & header auth)
+    assert!(
+      BuyVolumeQuota::purchase(0, r#"{"Amount":500}"#)
+        .encode_request()
+        .is_err()
+    );
+    assert!(BuyVolumeQuota::purchase(100, "").encode_request().is_err());
+    assert!(BuyVolumeQuota::claim(100, "").encode_request().is_err());
+    assert!(matches!(
+      BuyVolumeQuota::purchase(100, r#"{"Amount":500}"#)
+        .with_auth("")
+        .encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+
+    let bvq_purchase = BuyVolumeQuota::purchase(1_000_000, r#"{"ToAccountIndex":765210}"#)
+      .with_destination_l1_address(addr)
+      .with_auth("body-secret-tok");
+    assert_eq!(bvq_purchase.quota(), 1_000_000);
+    assert!(bvq_purchase.payment().is_tx_info());
+    assert_eq!(bvq_purchase.destination_l1_address(), Some(addr));
+    assert_eq!(bvq_purchase.auth(), Some("body-secret-tok"));
+    assert!(!std::format!("{bvq_purchase:?}").contains("body-secret-tok"));
+    let bvq_req = bvq_purchase.encode_request().unwrap();
+    assert_eq!(bvq_req.method(), HttpMethod::Post);
+    assert_eq!(bvq_req.path_and_query(), "/api/v1/buyVolumeQuota");
+    assert_eq!(
+      bvq_req.content_type(),
+      Some("application/x-www-form-urlencoded")
+    );
+    assert_eq!(
+      core::str::from_utf8(bvq_req.body_bytes()).unwrap(),
+      "quota=1000000&tx_info=%7B%22ToAccountIndex%22%3A765210%7D&destination_l1_address=0x0000000000000000000000000000000000000001&auth=body-secret-tok"
+    );
+
+    let bvq_claim = BuyVolumeQuota::claim(1_000_000, "0xabc123").authenticated("hdr-secret-tok");
+    let bvq_claim_req = bvq_claim.encode_request().unwrap();
+    assert_eq!(bvq_claim_req.auth_token(), Some("hdr-secret-tok"));
+    assert_eq!(
+      core::str::from_utf8(bvq_claim_req.body_bytes()).unwrap(),
+      "quota=1000000&tx_hash=0xabc123"
+    );
+    let bvq_resp = bvq_claim
+      .decode_response(
+        200,
+        br#"{"code":200,"tx_hash":"0xabc123","l1_address":"0x0000000000000000000000000000000000000001","quota":1000000,"volume_quota_remaining":2500000,"status":"credited"}"#,
+      )
+      .unwrap();
+    assert_eq!(bvq_resp.status(), VolumeQuotaPurchaseStatus::Credited);
+    assert_eq!(bvq_resp.volume_quota_remaining(), Some(2_500_000));
+
+    // 3. POST /api/v1/changeAccountTier
+    assert!(matches!(
+      ChangeAccountTier::new(acc, "plus", "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      ChangeAccountTier::new(acc, "", "tok")
+        .encode_request()
+        .is_err()
+    );
+    let cat = ChangeAccountTier::new(acc, "advanced", "tier-secret");
+    assert_eq!(cat.account_index(), acc);
+    assert_eq!(cat.new_tier(), "advanced");
+    assert_eq!(cat.auth_token(), "tier-secret");
+    assert!(!std::format!("{cat:?}").contains("tier-secret"));
+    let cat_req = cat.encode_request().unwrap();
+    assert_eq!(cat_req.method(), HttpMethod::Post);
+    assert_eq!(cat_req.path_and_query(), "/api/v1/changeAccountTier");
+    assert_eq!(cat_req.auth_token(), Some("tier-secret"));
+    assert_eq!(
+      core::str::from_utf8(cat_req.body_bytes()).unwrap(),
+      "account_index=42&new_tier=advanced"
+    );
+    assert!(
+      cat
+        .decode_response(200, br#"{"code":200,"message":"ok"}"#)
+        .unwrap()
+        .code()
+        .is_ok()
+    );
+
+    // 4. GET /api/v1/l1Metadata
+    assert!(matches!(
+      GetL1Metadata::new(addr, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let l1m = GetL1Metadata::new(addr, "l1-secret");
+    assert_eq!(l1m.l1_address(), addr);
+    assert_eq!(l1m.auth_token(), "l1-secret");
+    assert!(!std::format!("{l1m:?}").contains("l1-secret"));
+    let l1m_req = l1m.encode_request().unwrap();
+    assert_eq!(l1m_req.method(), HttpMethod::Get);
+    assert_eq!(
+      l1m_req.path_and_query(),
+      "/api/v1/l1Metadata?l1_address=0x0000000000000000000000000000000000000001"
+    );
+    assert_eq!(l1m_req.auth_token(), Some("l1-secret"));
+    let l1m_resp = l1m
+      .decode_response(
+        200,
+        br#"{"l1_address":"0x0000000000000000000000000000000000000001","can_invite":true,"referral_points_percentage":"10.0","referral_program_kickback":"5.0","referral_program_kickback_history":[{"date":1796600000,"percentage":"5.0"}],"can_create_guild":true}"#,
+      )
+      .unwrap();
+    assert_eq!(l1m_resp.l1_address(), addr);
+    assert!(l1m_resp.can_invite());
+    assert!(
+      l1m
+        .decode_response(200, br#"{"code":20001,"message":"missing auth"}"#)
+        .unwrap_err()
+        .is_api()
+    );
+
+    // 5. GET /api/v1/pnlLeaderboard
+    assert!(
+      GetPnlLeaderboard::new()
+        .with_limit(0)
+        .encode_request()
+        .is_err()
+    );
+    let lb_default = GetPnlLeaderboard::new();
+    assert_eq!(
+      lb_default.encode_request().unwrap().path_and_query(),
+      "/api/v1/pnlLeaderboard"
+    );
+    let lb_filtered = GetPnlLeaderboard::new()
+      .with_time_window(LeaderboardTimeWindow::SevenDays)
+      .with_sort_by(PnlLeaderboardSortBy::Roi)
+      .with_sort_dir(SortDirection::Desc)
+      .with_limit(25)
+      .with_offset(50)
+      .with_search("alpha")
+      .with_l1_addresses("0x0000000000000000000000000000000000000001")
+      .with_integrator_account_index(AccountIndex::new(9));
+    assert_eq!(
+      lb_filtered.time_window(),
+      Some(LeaderboardTimeWindow::SevenDays)
+    );
+    assert_eq!(lb_filtered.sort_by(), Some(PnlLeaderboardSortBy::Roi));
+    assert_eq!(lb_filtered.sort_dir(), Some(SortDirection::Desc));
+    assert_eq!(lb_filtered.limit(), Some(25));
+    assert_eq!(lb_filtered.offset(), Some(50));
+    assert_eq!(lb_filtered.search(), Some("alpha"));
+    assert_eq!(
+      lb_filtered.integrator_account_index(),
+      Some(AccountIndex::new(9))
+    );
+    assert_eq!(
+      lb_filtered.encode_request().unwrap().path_and_query(),
+      "/api/v1/pnlLeaderboard?time_window=7d&sort_by=roi&sort_dir=desc&limit=25&offset=50&search=alpha&l1_addresses=0x0000000000000000000000000000000000000001&integrator_account_index=9"
+    );
+    let lb_resp = lb_filtered
+      .decode_response(
+        200,
+        br#"{"code":200,"entries":[{"rank":1,"l1_address":"0x0000000000000000000000000000000000000001","account_value":1000.0,"pnl":250.5,"roi":25.05,"volume":5000.0,"streak":2,"longest_streak":5,"net_position":100.0,"biggest_position_value":100.0}],"total":1,"updated_at":1798171200}"#,
+      )
+      .unwrap();
+    assert_eq!(lb_resp.total(), 1);
+    assert_eq!(lb_resp.entries()[0].rank(), 1);
+
+    // 6. GET /api/v1/getMakerOnlyApiKeys
+    assert!(matches!(
+      GetMakerOnlyApiKeys::new(acc, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    let gmo = GetMakerOnlyApiKeys::new(acc, "mo-secret");
+    assert_eq!(gmo.account_index(), acc);
+    assert_eq!(gmo.auth_token(), "mo-secret");
+    assert!(!std::format!("{gmo:?}").contains("mo-secret"));
+    let gmo_req = gmo.encode_request().unwrap();
+    assert_eq!(
+      gmo_req.path_and_query(),
+      "/api/v1/getMakerOnlyApiKeys?account_index=42"
+    );
+    assert_eq!(gmo_req.auth_token(), Some("mo-secret"));
+    let gmo_resp = gmo
+      .decode_response(200, br#"{"code":200,"api_key_indexes":[4,5]}"#)
+      .unwrap();
+    assert_eq!(
+      gmo_resp.api_key_indexes(),
+      &[ApiKeyIndex::new(4), ApiKeyIndex::new(5)]
+    );
+
+    // 7. POST /api/v1/setMakerOnlyApiKeys
+    assert!(matches!(
+      SetMakerOnlyApiKeys::new(acc, "[4]", "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      SetMakerOnlyApiKeys::new(acc, "", "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(SetMakerOnlyApiKeys::from_indexes(acc, &[ApiKeyIndex::NIL], "tok").is_err());
+    let smo = SetMakerOnlyApiKeys::from_indexes(
+      acc,
+      &[ApiKeyIndex::new(4), ApiKeyIndex::new(5)],
+      "smo-secret",
+    )
+    .unwrap();
+    assert_eq!(smo.account_index(), acc);
+    assert_eq!(smo.api_key_indexes(), "[4,5]");
+    assert_eq!(smo.auth_token(), "smo-secret");
+    assert!(!std::format!("{smo:?}").contains("smo-secret"));
+    let smo_req = smo.encode_request().unwrap();
+    assert_eq!(smo_req.method(), HttpMethod::Post);
+    assert_eq!(smo_req.path_and_query(), "/api/v1/setMakerOnlyApiKeys");
+    assert_eq!(smo_req.auth_token(), Some("smo-secret"));
+    assert_eq!(
+      core::str::from_utf8(smo_req.body_bytes()).unwrap(),
+      "account_index=42&api_key_indexes=%5B4%2C5%5D"
+    );
+    assert!(
+      smo
+        .decode_response(200, br#"{"code":200}"#)
+        .unwrap()
+        .code()
+        .is_ok()
+    );
+
+    // 8. POST /api/v1/setApiKeyRestrictions
+    assert!(
+      SetApiKeyRestrictions::new(acc, ApiKeyIndex::NIL, "0x02", "[]", 0, 1, "0x1")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      SetApiKeyRestrictions::new(acc, ApiKeyIndex::new(4), "", "[]", 0, 1, "0x1")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      SetApiKeyRestrictions::new(acc, ApiKeyIndex::new(4), "0x02", "", 0, 1, "0x1")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      SetApiKeyRestrictions::new(acc, ApiKeyIndex::new(4), "0x02", "[]", 0, 1, "")
+        .encode_request()
+        .is_err()
+    );
+    let restr = SetApiKeyRestrictions::new(
+      acc,
+      ApiKeyIndex::new(4),
+      "020000000000000000000000000000000000000000000000000000000000000001",
+      "[0,4096]",
+      1_800_000_000,
+      1_796_600_000,
+      "0xl1sigsecret",
+    )
+    .with_series(r#"[{"creator_account_index":3,"tag":"btc-updown-5m"}]"#)
+    .with_allowed_ips(r#"["203.0.113.7"]"#);
+    assert_eq!(restr.account_index(), acc);
+    assert_eq!(restr.api_key_index(), ApiKeyIndex::new(4));
+    assert_eq!(restr.valid_until(), 1_800_000_000);
+    assert_eq!(restr.timestamp(), 1_796_600_000);
+    assert!(!std::format!("{restr:?}").contains("0xl1sigsecret"));
+    let restr_req = restr.encode_request().unwrap();
+    assert_eq!(restr_req.method(), HttpMethod::Post);
+    assert_eq!(restr_req.path_and_query(), "/api/v1/setApiKeyRestrictions");
+    assert_eq!(restr_req.auth_token(), None);
+    let restr_body = core::str::from_utf8(restr_req.body_bytes()).unwrap();
+    assert!(restr_body.starts_with("account_index=42&api_key_index=4&public_key=02"));
+    assert!(restr_body.contains("&market_ids=%5B0%2C4096%5D&series="));
+    assert!(restr_body.contains("&allowed_ips="));
+    assert!(
+      restr_body.ends_with("&valid_until=1800000000&timestamp=1796600000&signature=0xl1sigsecret")
+    );
+    assert!(
+      restr
+        .decode_response(200, br#"{"code":200,"message":"ok"}"#)
+        .unwrap()
+        .code()
+        .is_ok()
+    );
+
+    // 9. POST /api/v1/createIntentAddress
+    assert!(
+      CreateIntentAddress::new("", addr, Decimal::TEN)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      CreateIntentAddress::new("42161", addr, Decimal::ZERO)
+        .encode_request()
+        .is_err()
+    );
+    let cia = CreateIntentAddress::new("42161", addr, Decimal::from_str("250.50").unwrap())
+      .with_is_external_deposit(true);
+    assert_eq!(cia.chain_id(), "42161");
+    assert_eq!(cia.from_addr(), addr);
+    assert_eq!(cia.amount(), Decimal::from_str("250.50").unwrap());
+    assert_eq!(cia.is_external_deposit(), Some(true));
+    let cia_req = cia.encode_request().unwrap();
+    assert_eq!(cia_req.method(), HttpMethod::Post);
+    assert_eq!(cia_req.path_and_query(), "/api/v1/createIntentAddress");
+    assert_eq!(
+      core::str::from_utf8(cia_req.body_bytes()).unwrap(),
+      "chain_id=42161&from_addr=0x0000000000000000000000000000000000000001&amount=250.50&is_external_deposit=true"
+    );
+    let cia_resp = cia
+      .decode_response(
+        200,
+        br#"{"code":200,"intent_address":"0x0000000000000000000000000000000000000002"}"#,
+      )
+      .unwrap();
+    assert_eq!(
+      cia_resp.intent_address(),
+      Address::from_str("0x0000000000000000000000000000000000000002").unwrap()
+    );
+
+    // 10. GET /api/v1/deposit/latest
+    let dep = GetLatestDeposit::new(addr);
+    assert_eq!(dep.l1_address(), addr);
+    let dep_req = dep.encode_request().unwrap();
+    assert_eq!(dep_req.method(), HttpMethod::Get);
+    assert_eq!(
+      dep_req.path_and_query(),
+      "/api/v1/deposit/latest?l1_address=0x0000000000000000000000000000000000000001"
+    );
+    assert_eq!(dep_req.weight(), 100);
+    let dep_resp = dep
+      .decode_response(
+        200,
+        br#"{"code":200,"source":"Arbitrum One","source_chain_id":"42161","fast_bridge_tx_hash":"","batch_claim_tx_hash":"","cctp_burn_tx_hash":"","amount":"250.50","intent_address":"0x0000000000000000000000000000000000000002","status":"pending","step":"1","description":"Deposited","created_at":1796600000,"updated_at":1796600010,"is_external_deposit":false,"is_next_bridge_fast":true}"#,
+      )
+      .unwrap();
+    assert_eq!(dep_resp.status(), BridgeDepositStatus::Pending);
+    assert_eq!(dep_resp.step(), BridgeDepositStep::Deposited);
+
+    // 11. GET /api/v1/marketPriceCharts
+    assert!(
+      GetMarketPriceCharts::all()
+        .with_market_ids(std::vec![])
+        .encode_request()
+        .is_err()
+    );
+    assert_eq!(
+      GetMarketPriceCharts::all()
+        .encode_request()
+        .unwrap()
+        .path_and_query(),
+      "/api/v1/marketPriceCharts"
+    );
+    let mpc = GetMarketPriceCharts::all().with_market_ids(std::vec![MarketId::new(4095), m]);
+    assert_eq!(mpc.market_ids(), Some(&[MarketId::new(4095), m][..]));
+    assert_eq!(
+      mpc.encode_request().unwrap().path_and_query(),
+      "/api/v1/marketPriceCharts?market_ids=4095%2C4096"
+    );
+    let mpc_resp = mpc
+      .decode_response(
+        200,
+        br#"{"code":200,"resolution":"1h","price_charts":[{"market_id":4095,"prices":["1560.33","1563.91"]}]}"#,
+      )
+      .unwrap();
+    assert_eq!(mpc_resp.resolution(), CandleResolution::OneHour);
+    assert_eq!(mpc_resp.price_charts()[0].prices().len(), 2);
+
+    // 12. GET /api/v1/accountOrderFills
+    assert!(matches!(
+      GetAccountOrderFills::new(acc, m, 100, 200, 10, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      GetAccountOrderFills::new(acc, m, 100, 200, 0, "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetAccountOrderFills::new(acc, m, 200, 200, 10, "tok")
+        .encode_request()
+        .is_err()
+    );
+    let aof = GetAccountOrderFills::new(acc, m, 1_792_627_200, 1_792_713_600, 50, "fills-secret")
+      .with_cursor("fc1");
+    assert_eq!(aof.account_index(), acc);
+    assert_eq!(aof.market_id(), m);
+    assert_eq!(aof.limit(), 50);
+    assert_eq!(aof.cursor(), Some("fc1"));
+    assert!(!std::format!("{aof:?}").contains("fills-secret"));
+    let aof_req = aof.encode_request().unwrap();
+    assert_eq!(
+      aof_req.path_and_query(),
+      "/api/v1/accountOrderFills?account_index=42&market_id=4096&between_timestamps=1792627200-1792713600&cursor=fc1&limit=50"
+    );
+    assert_eq!(aof_req.auth_token(), Some("fills-secret"));
+    let aof_resp = aof
+      .decode_response(
+        200,
+        br#"{"code":200,"market_id":4096,"fills":[{"market_id":4096,"timestamp":1798173967675,"is_ask":true,"base_amount":"0.00023","quote_amount":"11.336148","type":"order","order_id":"1","trade_id":"0"}]}"#,
+      )
+      .unwrap();
+    assert_eq!(aof_resp.fills()[0].fill_type(), OrderFillType::Order);
+
+    // 13. GET /api/v1/aggregatedTrades
+    assert!(
+      GetAggregatedTrades::new(acc)
+        .with_limit(0)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetAggregatedTrades::new(acc)
+        .with_ask_filter(2)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetAggregatedTrades::new(acc)
+        .with_start_timestamp_ms(200)
+        .with_end_timestamp_ms(200)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetAggregatedTrades::new(acc)
+        .with_market_types(std::vec![])
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetAggregatedTrades::new(acc)
+        .with_order_index_str("")
+        .encode_request()
+        .is_err()
+    );
+
+    let agg_basic = GetAggregatedTrades::new(acc);
+    assert_eq!(
+      agg_basic.encode_request().unwrap().path_and_query(),
+      "/api/v1/aggregatedTrades?account_index=42"
+    );
+    let agg_full = GetAggregatedTrades::new(acc)
+      .with_market_id(m)
+      .with_market_types(std::vec![MarketFilterKind::Perp, MarketFilterKind::Spot])
+      .with_order_index_str("562949953722059")
+      .with_cursor("c-agg")
+      .with_ask_filter(1)
+      .with_role(TradeRole::Maker)
+      .with_trade_type(TradeType::MarketSettlement)
+      .with_start_timestamp_ms(1_793_805_000_000)
+      .with_end_timestamp_ms(1_793_808_600_000)
+      .with_limit(100);
+    assert_eq!(
+      agg_full.encode_request().unwrap().path_and_query(),
+      "/api/v1/aggregatedTrades?account_index=42&market_id=4096&market_type=perp%2Cspot&order_index_str=562949953722059&cursor=c-agg&ask_filter=1&role=maker&type=market-settlement&start_timestamp=1793805000000&end_timestamp=1793808600000&limit=100"
+    );
+    let agg_resp = agg_full
+      .decode_response(200, br#"{"code":200,"trades":[]}"#)
+      .unwrap();
+    assert!(agg_resp.trades().is_empty());
+
+    // 14. GET /api/v1/export
+    assert!(matches!(
+      GetExport::new(ExportRecordType::Trade, "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      GetExport::new(ExportRecordType::Trade, "tok")
+        .with_start_timestamp_ms(100)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetExport::new(ExportRecordType::Trade, "tok")
+        .with_start_timestamp_ms(200)
+        .with_end_timestamp_ms(100)
+        .encode_request()
+        .is_err()
+    );
+    let exp = GetExport::new(ExportRecordType::Trade, "exp-secret")
+      .with_account_index(acc)
+      .with_market_id(m)
+      .with_start_timestamp_ms(1_793_805_000_000)
+      .with_end_timestamp_ms(1_793_808_600_000)
+      .with_side(ExportSideFilter::Long)
+      .with_role(TradeRoleFilter::Taker)
+      .with_trade_type(ExportTradeTypeFilter::MarketSettlement)
+      .with_aggregate(true);
+    assert!(!std::format!("{exp:?}").contains("exp-secret"));
+    let exp_req = exp.encode_request().unwrap();
+    assert_eq!(exp_req.auth_token(), Some("exp-secret"));
+    assert_eq!(
+      exp_req.path_and_query(),
+      "/api/v1/export?account_index=42&market_id=4096&type=trade&start_timestamp=1793805000000&end_timestamp=1793808600000&side=long&role=taker&trade_type=market-settlement&aggregate=true"
+    );
+    let exp_resp = exp
+      .decode_response(
+        200,
+        br#"{"code":200,"data_url":"https://exports.lighter.example/data.csv"}"#,
+      )
+      .unwrap();
+    assert_eq!(
+      exp_resp.data_url(),
+      "https://exports.lighter.example/data.csv"
+    );
+
+    // 15. GET /api/v1/export/historicalTrades
+    assert!(matches!(
+      GetHistoricalTradesExport::new(addr, "2026-01-15", "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      GetHistoricalTradesExport::new(addr, "", "tok")
+        .encode_request()
+        .is_err()
+    );
+    let hexp = GetHistoricalTradesExport::new(addr, "2026-01-15", "hexp-secret");
+    assert_eq!(hexp.l1_address(), addr);
+    assert_eq!(hexp.date(), "2026-01-15");
+    assert!(!std::format!("{hexp:?}").contains("hexp-secret"));
+    let hexp_req = hexp.encode_request().unwrap();
+    assert_eq!(hexp_req.auth_token(), Some("hexp-secret"));
+    assert_eq!(
+      hexp_req.path_and_query(),
+      "/api/v1/export/historicalTrades?l1_address=0x0000000000000000000000000000000000000001&date=2026-01-15"
+    );
+    let hexp_resp = hexp
+      .decode_response(
+        200,
+        br#"{"code":200,"data_url":"https://exports.lighter.example/2026-01-15.parquet","expires_at":"2026-12-25T06:00:00Z"}"#,
+      )
+      .unwrap();
+    assert!(hexp_resp.data_url().ends_with(".parquet"));
+
+    // 16. POST /api/v1/setAccountMetadata
+    assert!(matches!(
+      SetAccountMetadata::new(acc, sub_acc, ApiKeyIndex::new(4), "{}", "").encode_request(),
+      Err(EncodeError::MissingAuth)
+    ));
+    assert!(
+      SetAccountMetadata::new(acc, sub_acc, ApiKeyIndex::NIL, "{}", "tok")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      SetAccountMetadata::new(acc, sub_acc, ApiKeyIndex::new(4), "", "tok")
+        .encode_request()
+        .is_err()
+    );
+    let sam = SetAccountMetadata::new(
+      acc,
+      sub_acc,
+      ApiKeyIndex::new(4),
+      r##"{"name":"Sub 1","metadata":{"color":"#112233"}}"##,
+      "sam-secret",
+    );
+    assert_eq!(sam.master_account_index(), acc);
+    assert_eq!(sam.target_account_index(), sub_acc);
+    assert_eq!(sam.api_key_index(), ApiKeyIndex::new(4));
+    assert!(!std::format!("{sam:?}").contains("sam-secret"));
+    let sam_req = sam.encode_request().unwrap();
+    assert_eq!(sam_req.method(), HttpMethod::Post);
+    assert_eq!(sam_req.path_and_query(), "/api/v1/setAccountMetadata");
+    assert_eq!(sam_req.auth_token(), Some("sam-secret"));
+    assert_eq!(
+      core::str::from_utf8(sam_req.body_bytes()).unwrap(),
+      "master_account_index=42&target_account_index=281474976710600&api_key_index=4&metadata=%7B%22name%22%3A%22Sub%201%22%2C%22metadata%22%3A%7B%22color%22%3A%22%23112233%22%7D%7D"
+    );
+    assert!(
+      sam
+        .decode_response(200, br#"{"code":200,"message":"updated"}"#)
+        .unwrap()
+        .code()
+        .is_ok()
+    );
   }
 }
