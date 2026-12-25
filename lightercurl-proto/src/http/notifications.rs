@@ -7,6 +7,7 @@ use lightercurl_types::rest::{notifications::RespGetNotificationHistory, system:
 use lightercurl_types::{Utf8Bytes, enums::NotificationKind, ids::AccountIndex};
 use vitrina::View;
 
+use crate::auth::AuthToken;
 #[cfg(feature = "serde")]
 use crate::{
   error::{DecodeError, EncodeError},
@@ -18,14 +19,14 @@ use crate::{
 /// an account (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct AckNotification {
   /// Target account index.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional identifier of a specific notification to acknowledge.
   #[view(
     new(init(value = None)),
@@ -51,26 +52,15 @@ impl AckNotification {
   pub fn notification(
     account_index: AccountIndex,
     notif_id: impl Into<Utf8Bytes>,
-    auth_token: impl Into<Utf8Bytes>,
+    auth_token: impl Into<AuthToken>,
   ) -> Self {
     Self::new(account_index, auth_token).with_notif_id(notif_id)
   }
 
   /// Constructs a request acknowledging all notifications for `account_index`.
   #[inline]
-  pub fn all(account_index: AccountIndex, auth_token: impl Into<Utf8Bytes>) -> Self {
+  pub fn all(account_index: AccountIndex, auth_token: impl Into<AuthToken>) -> Self {
     Self::new(account_index, auth_token).with_ack_all(true)
-  }
-}
-
-impl core::fmt::Debug for AckNotification {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("AckNotification")
-      .field("account_index", &self.account_index)
-      .field("auth_token", &"[REDACTED]")
-      .field("notif_id", &self.notif_id)
-      .field("ack_all", &self.ack_all)
-      .finish()
   }
 }
 
@@ -83,9 +73,6 @@ impl HttpOperation for AckNotification {
   type Output = ResultCode;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if let Some(notif_id) = self.notif_id.as_ref()
       && notif_id.is_empty()
     {
@@ -101,16 +88,14 @@ impl HttpOperation for AckNotification {
     if let Some(ack_all) = self.ack_all {
       form.push_bool("ack_all", ack_all);
     }
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/notification/ack",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/notification/ack",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -123,14 +108,14 @@ impl HttpOperation for AckNotification {
 /// (Lighter Core, authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetNotificationHistory {
   /// Account index to fetch notifications for.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional list of notification kinds to return, encoded as comma-separated values.
   #[view(
     new(init(value = None)),
@@ -158,18 +143,6 @@ pub struct GetNotificationHistory {
   limit: Option<u32>,
 }
 
-impl core::fmt::Debug for GetNotificationHistory {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetNotificationHistory")
-      .field("account_index", &self.account_index)
-      .field("auth_token", &"[REDACTED]")
-      .field("kinds", &self.kinds)
-      .field("cursor", &self.cursor)
-      .field("limit", &self.limit)
-      .finish()
-  }
-}
-
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 impl HttpOperation for GetNotificationHistory {
@@ -179,9 +152,6 @@ impl HttpOperation for GetNotificationHistory {
   type Output = RespGetNotificationHistory<serde_json::Value>;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.limit == Some(0) {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
@@ -204,10 +174,8 @@ impl HttpOperation for GetNotificationHistory {
     }
     qb.push_opt_str("cursor", self.cursor.as_deref());
     qb.push_opt_display("limit", self.limit);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]

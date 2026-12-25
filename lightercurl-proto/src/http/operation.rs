@@ -3,10 +3,10 @@
 
 use std::string::String;
 
-use lightercurl_types::Utf8Bytes;
 use vitrina::View;
 
 use crate::{
+  auth::AuthToken,
   endpoints::Endpoints,
   error::{DecodeError, EncodeError},
   http::EncodedBody,
@@ -41,8 +41,7 @@ pub struct EncodedRequest {
   /// Optional `Content-Type` header value (present on body-carrying `POST` requests).
   content_type: Option<&'static str>,
   /// Optional Lighter authentication token to send in the `Authorization` header.
-  #[view(get(const = false))]
-  auth_token: Option<Utf8Bytes>,
+  auth_token: Option<AuthToken>,
   /// Encoded request body bytes (`EncodedBody::Empty` for `GET`).
   #[view(
     get(name = body_bytes, type = &[u8], fn = EncodedBody::as_bytes, attrs(inline)),
@@ -88,20 +87,31 @@ impl EncodedRequest {
     }
   }
 
-  /// Attaches an `Authorization` token to this request.
-  #[must_use]
+  /// Validates and attaches an `Authorization` token to this request.
+  ///
+  /// Returns [`EncodeError::MissingAuth`] if `token` is empty, or [`EncodeError::InvalidInput`]
+  /// if it contains whitespace or control characters.
   #[inline]
-  pub fn with_auth_token(mut self, token: impl Into<Utf8Bytes>) -> Self {
-    self.auth_token = Some(token.into());
-    self
+  pub fn with_auth_token(mut self, token: impl Into<AuthToken>) -> Result<Self, EncodeError> {
+    let token = token.into();
+    token.validate_for_request()?;
+    self.auth_token = Some(token);
+    Ok(self)
   }
 
-  /// Attaches an optional `Authorization` token to this request.
-  #[must_use]
+  /// Validates and attaches an optional `Authorization` token to this request.
+  ///
+  /// Passing `None` clears any previously attached token. When `Some`, applies the same validation
+  /// rules as [`Self::with_auth_token`].
   #[inline]
-  pub fn with_opt_auth_token(mut self, token: Option<Utf8Bytes>) -> Self {
-    self.auth_token = token;
-    self
+  pub fn with_opt_auth_token(mut self, token: Option<AuthToken>) -> Result<Self, EncodeError> {
+    match token {
+      Some(token) => self.with_auth_token(token),
+      None => {
+        self.auth_token = None;
+        Ok(self)
+      }
+    }
   }
 
   /// Returns the full official URL for this request on `environment`.
@@ -160,10 +170,11 @@ pub trait HttpOperation {
   /// Wraps this operation in [`Authenticated`] so [`encode_request`](Self::encode_request) sends
   /// `auth_token` in the HTTP `Authorization` header.
   ///
-  /// Encoding fails with [`EncodeError::MissingAuth`] if `auth_token` is empty.
+  /// Encoding fails with [`EncodeError::MissingAuth`] if `auth_token` is empty, or
+  /// [`EncodeError::InvalidInput`] if it contains whitespace or control characters.
   #[must_use]
   #[inline]
-  fn authenticated(self, auth_token: impl Into<Utf8Bytes>) -> Authenticated<Self>
+  fn authenticated(self, auth_token: impl Into<AuthToken>) -> Authenticated<Self>
   where
     Self: Sized,
   {
@@ -177,16 +188,16 @@ pub trait HttpOperation {
 /// a token to any public read operation via [`HttpOperation::authenticated`].
 ///
 /// Redacts the authentication token in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Authenticated<Op> {
   operation: Op,
-  auth_token: Utf8Bytes,
+  auth_token: AuthToken,
 }
 
 impl<Op> Authenticated<Op> {
   /// Wraps `operation` with `auth_token` to send in the `Authorization` header.
   #[inline]
-  pub fn new(operation: Op, auth_token: impl Into<Utf8Bytes>) -> Self {
+  pub fn new(operation: Op, auth_token: impl Into<AuthToken>) -> Self {
     Self {
       operation,
       auth_token: auth_token.into(),
@@ -199,25 +210,16 @@ impl<Op> Authenticated<Op> {
     &self.operation
   }
 
-  /// Returns the configured authentication token string.
+  /// Returns the configured authentication token.
   #[inline]
-  pub fn auth_token(&self) -> &str {
-    self.auth_token.as_str()
+  pub const fn auth_token(&self) -> &AuthToken {
+    &self.auth_token
   }
 
   /// Unwraps and returns the inner operation.
   #[inline]
   pub fn into_operation(self) -> Op {
     self.operation
-  }
-}
-
-impl<Op: core::fmt::Debug> core::fmt::Debug for Authenticated<Op> {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("Authenticated")
-      .field("operation", &self.operation)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
   }
 }
 
@@ -238,15 +240,10 @@ impl<Op: HttpOperation> HttpOperation for Authenticated<Op> {
   }
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
-    Ok(
-      self
-        .operation
-        .encode_request()?
-        .with_auth_token(self.auth_token.clone()),
-    )
+    self
+      .operation
+      .encode_request()?
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]

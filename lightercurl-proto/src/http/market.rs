@@ -16,6 +16,7 @@ use lightercurl_types::{
 };
 use vitrina::View;
 
+use crate::auth::AuthToken;
 #[cfg(feature = "serde")]
 use crate::{
   error::{DecodeError, EncodeError},
@@ -280,10 +281,9 @@ pub struct GetTrades {
     new(init(value = None)),
     option,
     skip(ref, ref_mut),
-    get(const = false),
     with(into, attrs(inline))
   )]
-  auth_token: Option<Utf8Bytes>,
+  auth_token: Option<AuthToken>,
 }
 
 #[cfg(feature = "serde")]
@@ -316,10 +316,8 @@ impl HttpOperation for GetTrades {
     qb.push_opt_display("market_id", self.market_id);
     qb.push_opt_display("account_index", self.account_index);
     qb.push_opt_str("cursor", self.cursor.as_deref());
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_opt_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_opt_auth_token(self.auth_token.clone())
   }
 
   #[inline]

@@ -27,7 +27,7 @@ use lightercurl_types::{
 };
 use vitrina::View;
 
-use crate::http::market::SortDirection;
+use crate::{auth::AuthToken, http::market::SortDirection};
 #[cfg(feature = "serde")]
 use crate::{
   error::{DecodeError, EncodeError},
@@ -208,8 +208,8 @@ pub struct GetApiTokens {
   /// Owning account index.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -221,15 +221,10 @@ impl HttpOperation for GetApiTokens {
   type Output = RespGetApiTokens;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut qb = QueryBuilder::new("/api/v1/tokens");
     qb.push_display("account_index", self.account_index);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -259,8 +254,8 @@ pub struct CreateApiToken {
   /// Whether the token grants read access to sub-accounts as well.
   sub_account_access: bool,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional read-only scope string (for example `"read.*"`).
   #[view(
     new(init(value = None)),
@@ -289,9 +284,6 @@ impl HttpOperation for CreateApiToken {
   }
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut form = FormBuilder::new();
     form.push_str("name", self.name.as_str());
     form.push_display("account_index", self.account_index);
@@ -300,16 +292,14 @@ impl HttpOperation for CreateApiToken {
     if let Some(scopes) = self.scopes.as_ref() {
       form.push_str("scopes", scopes.as_str());
     }
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/tokens/create",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/tokens/create",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -332,8 +322,8 @@ pub struct RevokeApiToken {
   /// Identifier of the read-only token to revoke.
   token_id: i64,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -345,22 +335,17 @@ impl HttpOperation for RevokeApiToken {
   type Output = RespRevokeApiToken;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut form = FormBuilder::new();
     form.push_display("token_id", self.token_id);
     form.push_display("account_index", self.account_index);
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/tokens/revoke",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/tokens/revoke",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -421,8 +406,8 @@ pub struct GetAccountLimits {
   /// Owning account index.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -434,15 +419,10 @@ impl HttpOperation for GetAccountLimits {
   type Output = AccountLimits;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut qb = QueryBuilder::new("/api/v1/accountLimits");
     qb.push_display("account_index", self.account_index);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -471,8 +451,8 @@ pub struct GetAccountPnL {
   /// Maximum number of samples to return.
   count_back: u32,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional flag to ignore transfers in PnL calculation.
   #[view(
     new(init(value = None)),
@@ -492,9 +472,6 @@ impl HttpOperation for GetAccountPnL {
   type Output = AccountPnL;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.count_back == 0 {
       return Err(EncodeError::InvalidInput(
         "count_back must be greater than zero",
@@ -515,10 +492,8 @@ impl HttpOperation for GetAccountPnL {
     if let Some(ignore) = self.ignore_transfers {
       qb.push_bool("ignore_transfers", ignore);
     }
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -536,8 +511,8 @@ pub struct GetPositionFunding {
   /// Maximum number of funding records to return (`1..=100`).
   limit: u32,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional market ID filter.
   #[view(
     new(init(value = None)),
@@ -575,9 +550,6 @@ impl HttpOperation for GetPositionFunding {
   type Output = PositionFundings;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.limit == 0 {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
@@ -587,10 +559,8 @@ impl HttpOperation for GetPositionFunding {
     qb.push_opt_display("market_id", self.market_id);
     qb.push_opt_str("cursor", self.cursor.as_deref());
     qb.push_opt_str("side", self.side.as_deref());
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -613,8 +583,8 @@ pub struct GetLiquidations {
   /// Maximum number of records to return (`1..=100`).
   limit: u32,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional market ID filter.
   #[view(
     new(init(value = None)),
@@ -643,9 +613,6 @@ impl HttpOperation for GetLiquidations {
   type Output = LiquidationInfos;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.limit == 0 {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
@@ -654,10 +621,8 @@ impl HttpOperation for GetLiquidations {
     qb.push_display("limit", self.limit);
     qb.push_opt_display("market_id", self.market_id);
     qb.push_opt_str("cursor", self.cursor.as_deref());
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -742,8 +707,8 @@ pub struct GetAccountActiveOrders {
   /// Target market ID.
   market_id: MarketId,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -755,16 +720,11 @@ impl HttpOperation for GetAccountActiveOrders {
   type Output = Orders;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut qb = QueryBuilder::new("/api/v1/accountActiveOrders");
     qb.push_display("account_index", self.account_index);
     qb.push_display("market_id", self.market_id);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -782,8 +742,8 @@ pub struct GetAccountInactiveOrders {
   /// Maximum number of orders to return (`1..=100`).
   limit: u32,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional market ID filter.
   #[view(
     new(init(value = None)),
@@ -828,9 +788,6 @@ impl HttpOperation for GetAccountInactiveOrders {
   type Output = Orders;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.limit == 0 {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
@@ -846,10 +803,8 @@ impl HttpOperation for GetAccountInactiveOrders {
       let range = format!("{start}-{end}");
       qb.push_str("between_timestamps", range.as_str());
     }
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -867,8 +822,8 @@ pub struct GetAccountOrders {
   /// Maximum number of orders to return (`1..=100`).
   limit: u32,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional market ID filter.
   #[view(
     new(init(value = None)),
@@ -897,9 +852,6 @@ impl HttpOperation for GetAccountOrders {
   type Output = Orders;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.limit == 0 {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
@@ -908,10 +860,8 @@ impl HttpOperation for GetAccountOrders {
     qb.push_display("limit", self.limit);
     qb.push_opt_display("market_id", self.market_id);
     qb.push_opt_str("cursor", self.cursor.as_deref());
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -1017,7 +967,7 @@ pub enum VolumeQuotaPayment {
 /// An authentication token may be supplied via [`HttpOperation::authenticated`] (sending the
 /// `Authorization` header) or via [`with_auth`](Self::with_auth) (sending the `auth` form field);
 /// [`Debug`](core::fmt::Debug) redacts `auth`.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct BuyVolumeQuota {
   /// Volume quota to buy, in transactions (`1..=15_000_000`).
@@ -1039,10 +989,9 @@ pub struct BuyVolumeQuota {
     new(init(value = None)),
     option,
     skip(ref, ref_mut),
-    get(const = false),
     with(into, attrs(inline))
   )]
-  auth: Option<Utf8Bytes>,
+  auth: Option<AuthToken>,
 }
 
 impl BuyVolumeQuota {
@@ -1059,17 +1008,6 @@ impl BuyVolumeQuota {
   }
 }
 
-impl core::fmt::Debug for BuyVolumeQuota {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("BuyVolumeQuota")
-      .field("quota", &self.quota)
-      .field("payment", &self.payment)
-      .field("destination_l1_address", &self.destination_l1_address)
-      .field("auth", &self.auth.as_ref().map(|_| "[REDACTED]"))
-      .finish()
-  }
-}
-
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 impl HttpOperation for BuyVolumeQuota {
@@ -1082,10 +1020,8 @@ impl HttpOperation for BuyVolumeQuota {
     if self.quota <= 0 {
       return Err(EncodeError::InvalidInput("quota must be greater than zero"));
     }
-    if let Some(auth) = self.auth.as_ref()
-      && auth.is_empty()
-    {
-      return Err(EncodeError::MissingAuth);
+    if let Some(auth) = self.auth.as_ref() {
+      auth.validate_for_request()?;
     }
     let mut form = FormBuilder::new();
     form.push_display("quota", self.quota);
@@ -1134,7 +1070,7 @@ impl HttpOperation for BuyVolumeQuota {
 /// `plus`, `advanced` / `premium`) (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct ChangeAccountTier {
   /// Target account index.
@@ -1143,18 +1079,8 @@ pub struct ChangeAccountTier {
   #[view(new(into), get(const = false))]
   new_tier: Utf8Bytes,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for ChangeAccountTier {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("ChangeAccountTier")
-      .field("account_index", &self.account_index)
-      .field("new_tier", &self.new_tier)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -1166,25 +1092,20 @@ impl HttpOperation for ChangeAccountTier {
   type Output = RespChangeAccountTier;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.new_tier.is_empty() {
       return Err(EncodeError::InvalidInput("new_tier must not be empty"));
     }
     let mut form = FormBuilder::new();
     form.push_display("account_index", self.account_index);
     form.push_str("new_tier", self.new_tier.as_str());
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/changeAccountTier",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/changeAccountTier",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -1202,24 +1123,15 @@ impl HttpOperation for ChangeAccountTier {
 /// (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetL1Metadata {
   /// Target Ethereum L1 wallet address.
   #[view(get(by = copy))]
   l1_address: Address,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for GetL1Metadata {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetL1Metadata")
-      .field("l1_address", &self.l1_address)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -1231,16 +1143,11 @@ impl HttpOperation for GetL1Metadata {
   type Output = L1Metadata;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut qb = QueryBuilder::new("/api/v1/l1Metadata");
     let hex = format!("{:#x}", self.l1_address);
     qb.push_str("l1_address", hex.as_str());
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -1358,23 +1265,14 @@ impl HttpOperation for GetPnlLeaderboard {
 /// account (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetMakerOnlyApiKeys {
   /// Owning account index.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for GetMakerOnlyApiKeys {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetMakerOnlyApiKeys")
-      .field("account_index", &self.account_index)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -1386,15 +1284,10 @@ impl HttpOperation for GetMakerOnlyApiKeys {
   type Output = RespGetMakerOnlyApiKeys;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     let mut qb = QueryBuilder::new("/api/v1/getMakerOnlyApiKeys");
     qb.push_display("account_index", self.account_index);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -1412,7 +1305,7 @@ impl HttpOperation for GetMakerOnlyApiKeys {
 /// account (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct SetMakerOnlyApiKeys {
   /// Owning account index.
@@ -1421,8 +1314,8 @@ pub struct SetMakerOnlyApiKeys {
   #[view(new(into), get(const = false))]
   api_key_indexes: String,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 impl SetMakerOnlyApiKeys {
@@ -1433,7 +1326,7 @@ impl SetMakerOnlyApiKeys {
   pub fn from_indexes(
     account_index: AccountIndex,
     indexes: &[ApiKeyIndex],
-    auth_token: impl Into<Utf8Bytes>,
+    auth_token: impl Into<AuthToken>,
   ) -> Result<Self, EncodeError> {
     for idx in indexes {
       if idx.is_nil() {
@@ -1447,16 +1340,6 @@ impl SetMakerOnlyApiKeys {
   }
 }
 
-impl core::fmt::Debug for SetMakerOnlyApiKeys {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("SetMakerOnlyApiKeys")
-      .field("account_index", &self.account_index)
-      .field("api_key_indexes", &self.api_key_indexes)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
-}
-
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 impl HttpOperation for SetMakerOnlyApiKeys {
@@ -1466,9 +1349,6 @@ impl HttpOperation for SetMakerOnlyApiKeys {
   type Output = RespSetMakerOnlyApiKeys;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.api_key_indexes.is_empty() {
       return Err(EncodeError::InvalidInput(
         "api_key_indexes must not be empty (use \"[]\" to clear)",
@@ -1477,16 +1357,14 @@ impl HttpOperation for SetMakerOnlyApiKeys {
     let mut form = FormBuilder::new();
     form.push_display("account_index", self.account_index);
     form.push_str("api_key_indexes", self.api_key_indexes.as_str());
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/setMakerOnlyApiKeys",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/setMakerOnlyApiKeys",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -1618,7 +1496,7 @@ impl HttpOperation for SetApiKeyRestrictions {
 /// fills for an account in one market and Unix-second window (Lighter Core, authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetAccountOrderFills {
   /// Owning account index.
@@ -1632,8 +1510,8 @@ pub struct GetAccountOrderFills {
   /// Maximum number of filled orders to return (`1..=1000`).
   limit: u32,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional pagination cursor returned by the previous response.
   #[view(
     new(init(value = None)),
@@ -1645,20 +1523,6 @@ pub struct GetAccountOrderFills {
   cursor: Option<String>,
 }
 
-impl core::fmt::Debug for GetAccountOrderFills {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetAccountOrderFills")
-      .field("account_index", &self.account_index)
-      .field("market_id", &self.market_id)
-      .field("start_timestamp_sec", &self.start_timestamp_sec)
-      .field("end_timestamp_sec", &self.end_timestamp_sec)
-      .field("limit", &self.limit)
-      .field("auth_token", &"[REDACTED]")
-      .field("cursor", &self.cursor)
-      .finish()
-  }
-}
-
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 impl HttpOperation for GetAccountOrderFills {
@@ -1668,9 +1532,6 @@ impl HttpOperation for GetAccountOrderFills {
   type Output = OrderFills;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.limit == 0 {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
@@ -1686,10 +1547,8 @@ impl HttpOperation for GetAccountOrderFills {
     qb.push_str("between_timestamps", between.as_str());
     qb.push_opt_str("cursor", self.cursor.as_deref());
     qb.push_display("limit", self.limit);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -1702,14 +1561,14 @@ impl HttpOperation for GetAccountOrderFills {
 /// history (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetExport {
   /// Export record category (`funding` or `trade`).
   record_type: ExportRecordType,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional account index filter (defaults to the authenticated token's account).
   #[view(
     new(init(value = None)),
@@ -1776,23 +1635,6 @@ pub struct GetExport {
   aggregate: Option<bool>,
 }
 
-impl core::fmt::Debug for GetExport {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetExport")
-      .field("record_type", &self.record_type)
-      .field("auth_token", &"[REDACTED]")
-      .field("account_index", &self.account_index)
-      .field("market_id", &self.market_id)
-      .field("start_timestamp_ms", &self.start_timestamp_ms)
-      .field("end_timestamp_ms", &self.end_timestamp_ms)
-      .field("side", &self.side)
-      .field("role", &self.role)
-      .field("trade_type", &self.trade_type)
-      .field("aggregate", &self.aggregate)
-      .finish()
-  }
-}
-
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 impl HttpOperation for GetExport {
@@ -1802,9 +1644,6 @@ impl HttpOperation for GetExport {
   type Output = ExportData;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     match (self.start_timestamp_ms, self.end_timestamp_ms) {
       (Some(start), Some(end)) if start >= end => {
         return Err(EncodeError::InvalidInput(
@@ -1833,10 +1672,8 @@ impl HttpOperation for GetExport {
     if let Some(aggregate) = self.aggregate {
       qb.push_bool("aggregate", aggregate);
     }
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -1849,7 +1686,7 @@ impl HttpOperation for GetExport {
 /// historical trades (legacy endpoint, authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetHistoricalTradesExport {
   /// Owning Ethereum L1 wallet address.
@@ -1859,18 +1696,8 @@ pub struct GetHistoricalTradesExport {
   #[view(new(into), get(const = false))]
   date: Utf8Bytes,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for GetHistoricalTradesExport {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetHistoricalTradesExport")
-      .field("l1_address", &self.l1_address)
-      .field("date", &self.date)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -1882,9 +1709,6 @@ impl HttpOperation for GetHistoricalTradesExport {
   type Output = HistoricalTradesExportData;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.date.is_empty() {
       return Err(EncodeError::InvalidInput("date must not be empty"));
     }
@@ -1892,10 +1716,8 @@ impl HttpOperation for GetHistoricalTradesExport {
     let hex = format!("{:#x}", self.l1_address);
     qb.push_str("l1_address", hex.as_str());
     qb.push_str("date", self.date.as_str());
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -1913,7 +1735,7 @@ impl HttpOperation for GetHistoricalTradesExport {
 /// `metadata.color`) on a target account under the same L1 wallet (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct SetAccountMetadata {
   /// Master account index under the owning L1 address.
@@ -1926,20 +1748,8 @@ pub struct SetAccountMetadata {
   #[view(new(into), get(const = false))]
   metadata: String,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for SetAccountMetadata {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("SetAccountMetadata")
-      .field("master_account_index", &self.master_account_index)
-      .field("target_account_index", &self.target_account_index)
-      .field("api_key_index", &self.api_key_index)
-      .field("metadata", &self.metadata)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -1951,9 +1761,6 @@ impl HttpOperation for SetAccountMetadata {
   type Output = ResultCode;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.api_key_index.is_nil() {
       return Err(EncodeError::InvalidInput(
         "setAccountMetadata requires a concrete api_key_index in 0..=254",
@@ -1967,16 +1774,14 @@ impl HttpOperation for SetAccountMetadata {
     form.push_display("target_account_index", self.target_account_index);
     form.push_display("api_key_index", self.api_key_index);
     form.push_str("metadata", self.metadata.as_str());
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/setAccountMetadata",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/setAccountMetadata",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
