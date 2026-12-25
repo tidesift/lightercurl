@@ -2,14 +2,15 @@
 
 use std::string::String;
 
+use lightercurl_types::ids::AccountIndex;
 #[cfg(feature = "serde")]
 use lightercurl_types::rest::{
   fee_credits::{RespGetLeaseOptions, RespGetLeases},
   tx::TxHash,
 };
-use lightercurl_types::{Utf8Bytes, ids::AccountIndex};
 use vitrina::View;
 
+use crate::auth::AuthToken;
 #[cfg(feature = "serde")]
 use crate::{
   error::{DecodeError, EncodeError},
@@ -54,14 +55,14 @@ impl HttpOperation for GetLeaseOptions {
 /// (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetLeases {
   /// Account index to fetch leases for.
   account_index: AccountIndex,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
+  #[view(new(into))]
+  auth_token: AuthToken,
   /// Optional pagination cursor from a previous response.
   #[view(
     new(init(value = None)),
@@ -81,17 +82,6 @@ pub struct GetLeases {
   limit: Option<u32>,
 }
 
-impl core::fmt::Debug for GetLeases {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("GetLeases")
-      .field("account_index", &self.account_index)
-      .field("auth_token", &"[REDACTED]")
-      .field("cursor", &self.cursor)
-      .field("limit", &self.limit)
-      .finish()
-  }
-}
-
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 impl HttpOperation for GetLeases {
@@ -101,9 +91,6 @@ impl HttpOperation for GetLeases {
   type Output = RespGetLeases;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.limit == Some(0) {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
@@ -111,10 +98,8 @@ impl HttpOperation for GetLeases {
     qb.push_display("account_index", self.account_index);
     qb.push_opt_str("cursor", self.cursor.as_deref());
     qb.push_opt_display("limit", self.limit);
-    Ok(
-      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
-        .with_auth_token(self.auth_token.clone()),
-    )
+    EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+      .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
@@ -131,7 +116,7 @@ impl HttpOperation for GetLeases {
 /// `POST /api/v1/litLease` — Submits a signed LIT lease transfer (authenticated).
 ///
 /// Redacts [`auth_token`](Self::auth_token) in [`Debug`](core::fmt::Debug) output.
-#[derive(Clone, PartialEq, Eq, Hash, View)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct LitLease {
   /// Signed transaction info JSON string.
@@ -142,19 +127,8 @@ pub struct LitLease {
   /// Lease duration in days (must match an option returned by [`GetLeaseOptions`]).
   duration_days: i32,
   /// Lighter authentication token sent in the `Authorization` header.
-  #[view(new(into), get(const = false))]
-  auth_token: Utf8Bytes,
-}
-
-impl core::fmt::Debug for LitLease {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.debug_struct("LitLease")
-      .field("tx_info", &self.tx_info)
-      .field("lease_amount", &self.lease_amount)
-      .field("duration_days", &self.duration_days)
-      .field("auth_token", &"[REDACTED]")
-      .finish()
-  }
+  #[view(new(into))]
+  auth_token: AuthToken,
 }
 
 #[cfg(feature = "serde")]
@@ -166,9 +140,6 @@ impl HttpOperation for LitLease {
   type Output = TxHash;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.auth_token.is_empty() {
-      return Err(EncodeError::MissingAuth);
-    }
     if self.tx_info.is_empty() {
       return Err(EncodeError::InvalidInput("tx_info must not be empty"));
     }
@@ -186,16 +157,14 @@ impl HttpOperation for LitLease {
     form.push_str("tx_info", self.tx_info.as_str());
     form.push_display("lease_amount", self.lease_amount);
     form.push_display("duration_days", self.duration_days);
-    Ok(
-      EncodedRequest::post(
-        Self::ENDPOINT,
-        "/api/v1/litLease",
-        FORM_CONTENT_TYPE,
-        form.finish(),
-        self.weight(),
-      )
-      .with_auth_token(self.auth_token.clone()),
+    EncodedRequest::post(
+      Self::ENDPOINT,
+      "/api/v1/litLease",
+      FORM_CONTENT_TYPE,
+      form.finish(),
+      self.weight(),
     )
+    .with_auth_token(self.auth_token.clone())
   }
 
   #[inline]
