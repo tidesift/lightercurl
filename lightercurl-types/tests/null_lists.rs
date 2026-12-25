@@ -17,8 +17,9 @@ use lightercurl_types::{
       RespRegisterEventOrderBook,
     },
     explorer::{
-      ExplorerBatch, ExplorerBlock, ExplorerLog, ExplorerMarket, ExplorerTotalValues,
-      ExplorerTradePubDataEnvelope,
+      ExplorerAccountAssets, ExplorerAccountPositions, ExplorerBatch, ExplorerBlock, ExplorerLog,
+      ExplorerMarket, ExplorerMarketLog, ExplorerSearchResult, ExplorerTotalValues,
+      ExplorerTradePubDataEnvelope, ExplorerTxStats,
     },
     fee_credits::{RespGetLeaseOptions, RespGetLeases},
     guilds::{
@@ -126,25 +127,34 @@ fn is_opaque_json_subtree(fixture: &str, key: &str) -> bool {
     (fixture, key),
     ("events.json" | "guild.json", "metadata")
       | ("documented_notification_history.json", "content")
+      | (
+        "explorer_market_logs.json"
+          | "explorer_search_account.json"
+          | "explorer_search_block.json"
+          | "explorer_search_block_unbatched.json"
+          | "explorer_search_log.json",
+        "pubdata"
+      )
   )
 }
 
-/// Returns `true` when the top-level field `key` in `fixture` is intentionally typed as
+/// Returns `true` when the field at `path` in `fixture` is intentionally typed as
 /// `Option<Vec<...>>` or `Option<BTreeMap<...>>`, where JSON `null` decodes to `None` (matching an
 /// omitted key) rather than `Some(empty)`.
 fn is_optional_collection_path(fixture: &str, path: &[Step]) -> bool {
-  if path.len() != 1 {
-    return false;
+  match path {
+    [Step::Key(key)] => matches!(
+      (fixture, key.as_str()),
+      ("guild.json", "positions")
+        | ("partner_stats.json", "daily_stats")
+        | ("ws_subscribed_account_all.json", "assets")
+    ),
+    [Step::Index(_), Step::Key(key)] => matches!(
+      (fixture, key.as_str()),
+      ("explorer_search_account.json", "account_logs")
+    ),
+    _ => false,
   }
-  let Step::Key(key) = &path[0] else {
-    return false;
-  };
-  matches!(
-    (fixture, key.as_str()),
-    ("guild.json", "positions")
-      | ("partner_stats.json", "daily_stats")
-      | ("ws_subscribed_account_all.json", "assets")
-  )
 }
 
 fn collect_targets(
@@ -284,22 +294,22 @@ where
       }
       TargetKind::OptionalNull => {
         stats.optionals += 1;
-        let Step::Key(key) = &target_path[0] else {
-          unreachable!("optional collection targets are top-level keys");
+        let Some((Step::Key(key), parent_path)) = target_path.split_last() else {
+          unreachable!("optional collection targets end with an object key");
         };
         let saved = {
           let slot = value_at_mut(&mut root, &target_path);
           std::mem::replace(slot, Value::Null)
         };
         let decoded_null: T = decode_value(&root, fixture, &format!("{path_label} = null"));
-        let _ = root
+        let _ = value_at_mut(&mut root, parent_path)
           .as_object_mut()
-          .expect("root object")
+          .expect("parent object")
           .remove(key.as_str());
         let decoded_omitted: T = decode_value(&root, fixture, &format!("{path_label} omitted"));
-        root
+        value_at_mut(&mut root, parent_path)
           .as_object_mut()
-          .expect("root object")
+          .expect("parent object")
           .insert(key.clone(), saved);
         assert_eq!(
           decoded_null, decoded_omitted,
@@ -411,18 +421,47 @@ fn all_fixtures_accept_null_for_every_list_and_map() {
     ("documented_update_event.json", ResultCode),
     ("documented_update_rfq.json", RespUpdateRfq),
     ("documented_user_referrals.json", UserReferrals),
+    (
+      "documented_ws_subscribed_account_aggregated_trades.json",
+      WsMessage
+    ),
+    (
+      "documented_ws_update_account_aggregated_trades.json",
+      WsMessage
+    ),
     ("error_invalid_param.json", ApiError),
     ("events.json", RespGetEvents<Value>),
     ("exchange_metrics.json", RespGetExchangeMetrics),
     ("exchange_stats.json", ExchangeStats),
     ("execute_stats.json", RespGetExecuteStats),
+    ("explorer_account_assets.json", ExplorerAccountAssets),
+    ("explorer_account_positions.json", ExplorerAccountPositions),
     ("explorer_batches.json", Vec<ExplorerBatch>),
     ("explorer_blocks.json", Vec<ExplorerBlock>),
     (
       "explorer_log_by_hash.json",
       ExplorerLog<ExplorerTradePubDataEnvelope>
     ),
+    ("explorer_market_logs.json", Vec<ExplorerMarketLog<Value>>),
     ("explorer_markets.json", Vec<ExplorerMarket>),
+    (
+      "explorer_search_account.json",
+      Vec<ExplorerSearchResult<Value>>
+    ),
+    (
+      "explorer_search_batch.json",
+      Vec<ExplorerSearchResult<Value>>
+    ),
+    (
+      "explorer_search_block.json",
+      Vec<ExplorerSearchResult<Value>>
+    ),
+    (
+      "explorer_search_block_unbatched.json",
+      Vec<ExplorerSearchResult<Value>>
+    ),
+    ("explorer_search_log.json", Vec<ExplorerSearchResult<Value>>),
+    ("explorer_stats_tx.json", ExplorerTxStats),
     ("explorer_total.json", ExplorerTotalValues),
     ("fastbridge_info.json", RespGetFastBridgeInfo),
     ("fee_tiers.json", FeeTiers),
@@ -482,18 +521,18 @@ fn all_fixtures_accept_null_for_every_list_and_map() {
     ("ws_update_order_book.json", WsMessage),
   );
 
-  assert_eq!(stats.fixtures, 123);
+  assert_eq!(stats.fixtures, 134);
   assert!(
-    stats.arrays >= 130,
-    "expected at least 130 substituted arrays, got {}",
+    stats.arrays >= 145,
+    "expected at least 145 substituted arrays, got {}",
     stats.arrays
   );
   assert!(
-    stats.maps >= 12,
-    "expected at least 12 substituted maps, got {}",
+    stats.maps >= 16,
+    "expected at least 16 substituted maps, got {}",
     stats.maps
   );
-  assert_eq!(stats.optionals, 3);
+  assert_eq!(stats.optionals, 4);
 
   // Verify every `*.json` file in `tests/fixtures/` is covered above.
   #[cfg(all(feature = "std", not(miri)))]
@@ -770,6 +809,27 @@ fn null_lists_and_maps_preserve_missing_key_and_serialization() {
   let from_null: PerpsOrderBookDetail =
     serde_json::from_str(&serde_json::to_string(&val).unwrap()).unwrap();
   assert!(from_null.daily_chart().is_empty());
+
+  // Nested Vec<Vec<i64>> (`ExplorerTxStatsChart::data`): both outer `null` and inner `[null]`
+  // decode identically to `[]` and `[[]]`, while missing `data` remains an error.
+  let tx_stats_outer_null: ExplorerTxStats =
+    serde_json::from_str(r#"{"data":{"chart":{"types":null,"data":null}}}"#).unwrap();
+  let tx_stats_outer_empty: ExplorerTxStats =
+    serde_json::from_str(r#"{"data":{"chart":{"types":[],"data":[]}}}"#).unwrap();
+  assert_eq!(tx_stats_outer_null, tx_stats_outer_empty);
+  assert!(
+    serde_json::to_string(&tx_stats_outer_null)
+      .unwrap()
+      .contains(r#""data":[]"#)
+  );
+  let tx_stats_inner_null: ExplorerTxStats =
+    serde_json::from_str(r#"{"data":{"chart":{"types":["timestamp"],"data":[null,[1,2],null]}}}"#)
+      .unwrap();
+  let tx_stats_inner_empty: ExplorerTxStats =
+    serde_json::from_str(r#"{"data":{"chart":{"types":["timestamp"],"data":[[],[1,2],[]]}}}"#)
+      .unwrap();
+  assert_eq!(tx_stats_inner_null, tx_stats_inner_empty);
+  assert!(serde_json::from_str::<ExplorerTxStats>(r#"{"data":{"chart":{"types":[]}}}"#).is_err());
 }
 
 #[cfg(all(feature = "std", not(miri)))]
@@ -1084,7 +1144,26 @@ fn source_guard_all_response_lists_and_maps_accept_null() {
           .split_once('<')
           .and_then(|(_, rest)| rest.strip_suffix('>'))
           .unwrap_or("");
-        if inner.contains("Vec<") || inner.contains("BTreeMap<") {
+        let is_vec_of_vecs = inner.starts_with("Vec<")
+          || inner.starts_with("std::vec::Vec<")
+          || inner.starts_with("alloc::vec::Vec<");
+        if is_vec_of_vecs {
+          let inner2 = inner
+            .split_once('<')
+            .and_then(|(_, rest)| rest.strip_suffix('>'))
+            .unwrap_or("");
+          if inner2.contains("Vec<") || inner2.contains("BTreeMap<") {
+            self.violations.push(format!(
+              "{rel}: {item}::{field} (`{ty_ws}`) has nested collection deeper than `Vec<Vec<_>>` without dedicated null-safe reader"
+            ));
+          } else if !attrs_ws.contains(
+            r#"deserialize_with="crate::utils::serde_helpers::null_as_empty_vec_of_vecs""#,
+          ) {
+            self.violations.push(format!(
+              "{rel}: {item}::{field} (`{ty_ws}`) is missing `null_as_empty_vec_of_vecs`"
+            ));
+          }
+        } else if inner.contains("Vec<") || inner.contains("BTreeMap<") {
           self.violations.push(format!(
             "{rel}: {item}::{field} (`{ty_ws}`) has nested collection inside `Vec` without dedicated null-safe reader"
           ));
