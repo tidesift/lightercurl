@@ -2920,9 +2920,9 @@ mod serde_proto_tests {
     assert_weights(&LeaveGuild::new(acc, "tok"), 300, 300);
 
     // Explorer operations (13)
-    assert_weights(&GetExplorerBlocks::default(), 1, 1);
+    assert_weights(&GetExplorerBlocks, 1, 1);
     assert_weights(&GetExplorerBlock::new(BlockHeight::new(1)), 5, 1);
-    assert_weights(&GetExplorerBatches::default(), 1, 1);
+    assert_weights(&GetExplorerBatches, 1, 1);
     assert_weights(&GetExplorerBatch::new(BatchNumber::new(1)), 1, 1);
     assert_weights(&GetExplorerMarkets, 1, 1);
     assert_weights(&GetExplorerTotal, 1, 1);
