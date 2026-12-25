@@ -1,0 +1,41 @@
+{
+  "code": 200,
+  "rfqs": [
+    {
+      "id": 5002,
+      "account_index": 42,
+      "market_index": 1,
+      "direction": -1,
+      "base_amount": "",
+      "quote_amount": "50000.00",
+      "status": "opened",
+      "metadata": {
+        "mark_price": "50000.00"
+      },
+      "responses": [
+        {
+          "account_index": 102,
+          "status": "not_interested",
+          "responded_at": 1798170020000,
+          "updated_at": 1798170020000
+        }
+      ],
+      "created_at": 1798170015000,
+      "updated_at": 1798170020000
+    },
+    {
+      "id": 5001,
+      "account_index": 42,
+      "market_index": 0,
+      "direction": 0,
+      "base_amount": "10.50",
+      "quote_amount": "",
+      "status": "closed",
+      "metadata": {},
+      "responses": [],
+      "created_at": 1798170000000,
+      "updated_at": 1798170060000
+    }
+  ],
+  "next_cursor": "cursor-rfq-2"
+}

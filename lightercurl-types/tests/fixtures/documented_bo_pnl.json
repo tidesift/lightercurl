@@ -1,0 +1,32 @@
+{
+  "code": 200,
+  "events": [
+    {
+      "event_id": 1001,
+      "event_title": "BTC Up or Down",
+      "event_description": "Up if BTC ends above the start price.",
+      "total_pnl": "42.50",
+      "outcomes": [
+        {
+          "market_id": 4116,
+          "symbol": "BTC-UPDOWN-5M-1798170600",
+          "outcome": 2,
+          "end_timestamp": 1798170900000,
+          "settlement_pnl": "50.00",
+          "last_trade_id": 900123,
+          "total_pnl": "50.00"
+        },
+        {
+          "market_id": 4117,
+          "symbol": "BTC-UPDOWN-5M-1798170900",
+          "outcome": 0,
+          "end_timestamp": 1798171200000,
+          "settlement_pnl": null,
+          "last_trade_id": 900150,
+          "total_pnl": "-7.50"
+        }
+      ]
+    }
+  ],
+  "next_cursor": 1000
+}
