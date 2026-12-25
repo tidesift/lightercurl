@@ -3475,7 +3475,8 @@ fn explorer_remaining_endpoints_and_ws_aggregated_trades_fixtures() {
   let mlogs: std::vec::Vec<ExplorerMarketLog<serde_json::Value>> =
     decode(include_str!("fixtures/explorer_market_logs.json"));
   assert_eq!(mlogs.len(), 2);
-  assert_eq!(mlogs[0].pubdata_type(), "TradeWithFunding");
+  assert_eq!(mlogs[0].pubdata_type(), "Trade");
+  assert_eq!(mlogs[1].pubdata_type(), "TradeWithFunding");
   assert!(!mlogs[0].hash().is_empty());
   assert_eq!(
     decode::<std::vec::Vec<ExplorerMarketLog<serde_json::Value>>>(
@@ -3502,7 +3503,7 @@ fn explorer_remaining_endpoints_and_ws_aggregated_trades_fixtures() {
   assert_eq!(s_blk.len(), 1);
   assert_eq!(s_blk[0].result_type(), ExplorerSearchResultType::Block);
   let blk = s_blk[0].block().expect("block payload");
-  assert_eq!(blk.batch_status(), Some(BatchStatus::Committed));
+  assert_eq!(blk.batch_status(), Some(BatchStatus::NothingToExecute));
   assert!(blk.batch_status_time().is_some());
   assert!(blk.batch_number().is_some());
   assert!(!blk.logs().is_empty());
@@ -3524,10 +3525,14 @@ fn explorer_remaining_endpoints_and_ws_aggregated_trades_fixtures() {
   assert_eq!(s_bat[0].result_type(), ExplorerSearchResultType::Batch);
   let bat = s_bat[0].batch().expect("batch payload");
   assert!(!bat.blocks().is_empty());
-  assert_eq!(bat.status_changes().len(), 1);
+  assert_eq!(bat.status_changes().len(), 2);
   assert_eq!(
     bat.status_changes()[0].batch_status(),
     BatchStatus::Committed
+  );
+  assert_eq!(
+    bat.status_changes()[1].batch_status(),
+    BatchStatus::NothingToExecute
   );
 
   let s_log: std::vec::Vec<ExplorerSearchResult<serde_json::Value>> =
