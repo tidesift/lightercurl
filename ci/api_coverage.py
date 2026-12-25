@@ -4,7 +4,7 @@
 Checks four surfaces against https://docs.lighter.xyz:
   1. REST and Explorer HTTP endpoints (method + normalized path)
   2. HTTP operation parameters (path, query, form, and header)
-  3. WebSocket channel prefixes
+  3. WebSocket channels (whole names for parameterless channels, prefixes for parameterized ones)
   4. Numeric API error codes and messages
 
 Intended to run weekly and on demand via GitHub Actions (never on pull requests).
@@ -320,22 +320,42 @@ def parse_code_endpoints(repo_root: Path) -> Dict[Tuple[str, str, str], str]:
     return {k: op.struct_name for k, op in parse_code_operations(repo_root).items()}
 
 
-def parse_code_ws_channels(repo_root: Path) -> Set[str]:
-    """Extract WebSocket channel prefixes from Subscription::channel_name()."""
-    sub_file = repo_root / "lightercurl-types" / "src" / "ws" / "subscription.rs"
-    text = sub_file.read_text(encoding="utf-8")
+def normalize_doc_ws_channel(raw: str) -> str:
+    """Normalize a documented WebSocket channel name.
+
+    Parameterless channels (such as `trade/all`, `market_stats/all`,
+    `spot_market_stats/all`, `bo_market_stats/all`, `height`, `rfq`) keep
+    their whole `/`-delimited name; parameterized channels collapse to their
+    leading prefix.
+    """
+    parts = re.split(r"[/:]", raw)
+    if len(parts) == 1:
+        return parts[0]
+    if all(re.fullmatch(r"[a-z][a-z_]*", part) for part in parts):
+        return "/".join(parts)
+    return parts[0]
+
+
+def parse_code_ws_channels_from_source(text: str, source: str = "<string>") -> Set[str]:
+    """Extract WebSocket channel names from Rust source containing Subscription::channel_name()."""
     block_m = re.search(
         r"pub fn channel_name\(&self\) -> String \{(.*?)\n  \}",
         text,
         re.DOTALL,
     )
     if not block_m:
-        raise RuntimeError(f"could not locate Subscription::channel_name in {sub_file}")
+        raise RuntimeError(f"could not locate Subscription::channel_name in {source}")
     channels: Set[str] = set()
     for match in re.finditer(r'(?:format!|String::from)\(\s*"([^"]+)"', block_m.group(1)):
         raw = match.group(1)
-        channels.add(raw.split("/", 1)[0])
+        channels.add(raw.split("/", 1)[0] if "{" in raw else raw)
     return channels
+
+
+def parse_code_ws_channels(repo_root: Path) -> Set[str]:
+    """Extract WebSocket channel names from Subscription::channel_name()."""
+    sub_file = repo_root / "lightercurl-types" / "src" / "ws" / "subscription.rs"
+    return parse_code_ws_channels_from_source(sub_file.read_text(encoding="utf-8"), str(sub_file))
 
 
 def parse_code_error_codes(repo_root: Path) -> Dict[int, Tuple[str, str]]:
@@ -623,21 +643,53 @@ def compare_operation_params(
 
 
 def parse_doc_ws_channels(ws_md: str) -> Set[str]:
-    """Extract WebSocket channel prefixes from docs.lighter.xyz/api/websocket.md."""
+    """Extract WebSocket channel names from docs.lighter.xyz/api/websocket.md."""
     channels: Set[str] = set()
-    # Match `"channel": "<name>..."` in JSON subscribe frames.
-    for match in re.finditer(r'"channel"\s*:\s*"([a-z][a-z0-9_]*)(?:[/:][^"]*)?"', ws_md):
-        channels.add(match.group(1))
+    # Match `"channel": "<name>..."` in JSON subscribe and update frames.
+    for match in re.finditer(r'"channel"\s*:\s*"([a-z][a-z0-9_]*(?:[/:][^"]*)?)"', ws_md):
+        channels.add(normalize_doc_ws_channel(match.group(1)))
     # Match `"type": "subscribed/<name>"` or `"update/<name>"` frames.
     for match in re.finditer(r'"type"\s*:\s*"(?:subscribed|update)/([a-z][a-z0-9_]*)"', ws_md):
         channels.add(match.group(1))
     # Match GitBook interactive console embeds (`channel="bo\_market\_stats/all"`).
     for match in re.finditer(
-        r'@lighter-ws-console/console\s+channel="([a-z][a-z0-9_\\]*)(?:[/:][^"]*)?"',
+        r'@lighter-ws-console/console\s+channel="([a-z][a-z0-9_\\]*(?:[/:][^"]*)?)"',
         ws_md,
     ):
-        channels.add(match.group(1).replace("\\_", "_"))
+        channels.add(normalize_doc_ws_channel(match.group(1).replace("\\_", "_")))
+    # Match backtick parameterized channel templates such as `bo_market_stats/{MARKET_INDEX}`.
+    for match in re.finditer(r"`([a-z][a-z0-9_]*)/\{[^`}]+\}`", ws_md):
+        channels.add(match.group(1))
     return channels
+
+
+def compare_ws_channels(doc_ws: Set[str], code_ws: Set[str]) -> Tuple[List[str], List[str]]:
+    """Return (missing_from_code, extra_in_code) WebSocket channel names."""
+    doc_ws_eff = doc_ws - set(IGNORED_DOC_WS_CHANNELS.keys())
+    code_ws_eff = code_ws - set(EXTRA_CODE_WS_CHANNELS.keys())
+    return sorted(doc_ws_eff - code_ws_eff), sorted(code_ws_eff - doc_ws_eff)
+
+
+def coverage_finds_a_missing_all_channel() -> None:
+    """Verify a doc page with `trade/all` reports it missing when code only has `trade/{m}`."""
+    page_md = (
+        '{"type":"subscribe","channel":"trade/0"}\n'
+        '{"type":"subscribe","channel":"trade/all"}\n'
+    )
+    code_src = (
+        "impl Subscription {\n"
+        "  pub fn channel_name(&self) -> String {\n"
+        "    match self {\n"
+        '      Self::Trade(m) => format!("trade/{m}"),\n'
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+    doc_ws = parse_doc_ws_channels(page_md)
+    code_ws = parse_code_ws_channels_from_source(code_src)
+    new_ws, gone_ws = compare_ws_channels(doc_ws, code_ws)
+    assert new_ws == ["trade/all"], f"expected ['trade/all'] missing, got {new_ws}"
+    assert gone_ws == [], f"expected no gone channels, got {gone_ws}"
 
 
 def parse_doc_error_codes(errors_md: str) -> Dict[int, Tuple[str, str]]:
@@ -818,11 +870,25 @@ def run_self_test(repo_root: Path) -> int:
     assert cmp_missing_req.opt_missing == [("form", "opt_b"), ("query", "opt_q")]
     assert cmp_missing_req.extra == [("query", "extra_q")]
 
+    assert {
+        "trade/all",
+        "market_stats/all",
+        "spot_market_stats/all",
+        "bo_market_stats/all",
+    }.issubset(code_ws), f"expected all-market channels in code_ws: {sorted(code_ws)}"
+
     sample_ws = (
         '{"type":"subscribe","channel":"account_aggregated_trades/{ACCOUNT_ID}"}\n'
+        "Subscribe to `bo_market_stats/{MARKET_INDEX}` or\n"
         '{% @lighter-ws-console/console channel="bo\\_market\\_stats/all" %}'
     )
-    assert parse_doc_ws_channels(sample_ws) == {"account_aggregated_trades", "bo_market_stats"}
+    assert parse_doc_ws_channels(sample_ws) == {
+        "account_aggregated_trades",
+        "bo_market_stats",
+        "bo_market_stats/all",
+    }
+    coverage_finds_a_missing_all_channel()
+    print("test coverage_finds_a_missing_all_channel ... ok")
     sample_err = 'AppErrInvalidParam = NewBusinessError(20001, "invalid param ")'
     assert parse_doc_error_codes(sample_err) == {20001: ("AppErrInvalidParam", "invalid param ")}
 
@@ -942,10 +1008,7 @@ def run_live_check(repo_root: Path, warn_only: bool) -> int:
             print(f"    ? {sname} ({format_ep(ep)}): {formatted}")
 
     # --- 3. WebSocket Channels ---
-    doc_ws_eff = doc_ws - set(IGNORED_DOC_WS_CHANNELS.keys())
-    code_ws_eff = code_ws - set(EXTRA_CODE_WS_CHANNELS.keys())
-    new_ws = sorted(doc_ws_eff - code_ws_eff)
-    gone_ws = sorted(code_ws_eff - doc_ws_eff)
+    new_ws, gone_ws = compare_ws_channels(doc_ws, code_ws)
 
     print(f"WebSocket channels: {len(doc_ws)} documented, {len(code_ws)} in code")
     if new_ws:
