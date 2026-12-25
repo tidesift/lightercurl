@@ -448,7 +448,8 @@ mod transport_tests {
     );
     let height = auth_read_client
       .execute(&GetCurrentHeight.authenticated("secret-ro-token"))
-      .unwrap();
+      .unwrap()
+      .into_body();
     assert_eq!(height.height().get(), 4575);
     let auth_read_reqs = auth_read_client.transport().take_requests();
     assert_eq!(auth_read_reqs.len(), 1);
