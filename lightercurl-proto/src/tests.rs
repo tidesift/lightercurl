@@ -676,14 +676,18 @@ mod serde_proto_tests {
       BatchStatus, BridgeDepositStatus, BridgeDepositStep, CandleResolution, ErrorCode, EventKind,
       EventSortBy, ExchangeMetricFilter, ExchangeMetricKind, ExchangeMetricPeriod,
       ExecuteStatsPeriod, ExplorerSearchResultType, ExplorerStatsPeriod, ExportRecordType,
-      ExportSideFilter, ExportTradeTypeFilter, GuildDuelListStatus, GuildDuelMetric,
+      ExportSideFilter, ExportTradeTypeFilter, FeeTierFilter, GuildDuelListStatus, GuildDuelMetric,
       GuildDuelStatus, LeaderboardTimeWindow, LeaseStatus, MarketFilterKind, MarketKind,
       MyGuildDuelsStatus, NotificationKind, OrderFillType, PartnerStatsPeriod,
       PnlLeaderboardSortBy, PointsLeaderboardType, RfqDirection, RfqResponseStatus, RfqStatus,
       RfqUpdateStatus, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole,
-      TradeRoleFilter, TradeType, TxType, UpDownCandleResolution, VolumeQuotaPurchaseStatus,
+      TradeRoleFilter, TradeType, TransferHistoryType, TxType, UpDownCandleResolution,
+      VolumeQuotaPurchaseStatus,
     },
-    ids::{AccountIndex, ApiKeyIndex, AssetId, BatchNumber, BlockHeight, MarketId, Nonce},
+    ids::{
+      AccountIndex, ApiKeyIndex, AssetId, BatchNumber, BlockHeight, ClientOrderIndex, MarketId,
+      Nonce, OrderIndex,
+    },
     rest::{rfq::RfqMetadata, tx::ReqSendTx},
     ws::{
       AccountMarketSubscription, AuthRequest, CandleSubscription, SubscribeRequest, Subscription,
@@ -1308,12 +1312,10 @@ mod serde_proto_tests {
         .seconds(),
       600
     );
-    let tf = GetTransferFeeInfo::new(acc)
-      .with_to_account_index(AccountIndex::new(99))
-      .with_asset_id(AssetId::new(3));
+    let tf = GetTransferFeeInfo::new(acc).with_to_account_index(AccountIndex::new(99));
     assert_eq!(
       tf.encode_request().unwrap().path_and_query(),
-      "/api/v1/transferFeeInfo?account_index=42&to_account_index=99&asset_id=3"
+      "/api/v1/transferFeeInfo?account_index=42&to_account_index=99"
     );
     assert_eq!(
       tf.decode_response(200, br#"{"code":200,"transfer_fee_usdc":0}"#)
@@ -1332,12 +1334,32 @@ mod serde_proto_tests {
         .announcements()
         .is_empty()
     );
+    assert_eq!(GetFeeTiers::new(), GetFeeTiers::default());
     assert_eq!(
-      GetFeeTiers.encode_request().unwrap().path_and_query(),
+      GetFeeTiers::new()
+        .encode_request()
+        .unwrap()
+        .path_and_query(),
       "/api/v1/feeTiers"
     );
+    assert_eq!(
+      GetFeeTiers::new()
+        .with_filter(FeeTierFilter::Perps)
+        .encode_request()
+        .unwrap()
+        .path_and_query(),
+      "/api/v1/feeTiers?filter=perps"
+    );
+    assert_eq!(
+      GetFeeTiers::new()
+        .with_filter(FeeTierFilter::Bo)
+        .encode_request()
+        .unwrap()
+        .path_and_query(),
+      "/api/v1/feeTiers?filter=bo"
+    );
     assert!(
-      GetFeeTiers
+      GetFeeTiers::new()
         .decode_response(
           200,
           br#"{"user_tiers":[],"bo_tiers":[],"staking_tiers":[]}"#
@@ -1371,6 +1393,45 @@ mod serde_proto_tests {
     );
     assert!(
       GetOrderBookOrders::new(m, 5)
+        .with_n_sig_figs(1)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetOrderBookOrders::new(m, 5)
+        .with_n_sig_figs(7)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetOrderBookOrders::new(m, 5)
+        .with_mantissa(2)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetOrderBookOrders::new(m, 5)
+        .with_n_sig_figs(4)
+        .with_mantissa(2)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetOrderBookOrders::new(m, 5)
+        .with_n_sig_figs(5)
+        .with_mantissa(3)
+        .encode_request()
+        .is_err()
+    );
+    let obo = GetOrderBookOrders::new(m, 5)
+      .with_n_sig_figs(5)
+      .with_mantissa(2);
+    assert_eq!(
+      obo.encode_request().unwrap().path_and_query(),
+      "/api/v1/orderBookOrders?market_id=0&limit=5&n_sig_figs=5&mantissa=2"
+    );
+    assert!(
+      obo
         .decode_response(
           200,
           br#"{"code":200,"total_asks":0,"asks":[],"total_bids":0,"bids":[]}"#
@@ -1396,16 +1457,57 @@ mod serde_proto_tests {
         .encode_request()
         .is_err()
     );
+    assert!(
+      GetTrades::new(TradeSortBy::Timestamp, 10)
+        .with_market_type("")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetTrades::new(TradeSortBy::Timestamp, 10)
+        .with_order_index_str("")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetTrades::new(TradeSortBy::Timestamp, 10)
+        .with_ask_filter(2)
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetTrades::new(TradeSortBy::Timestamp, 10)
+        .with_skip_ask_order_id("")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetTrades::new(TradeSortBy::Timestamp, 10)
+        .with_skip_bid_order_id("")
+        .encode_request()
+        .is_err()
+    );
     let trades = GetTrades::new(TradeSortBy::BlockHeight, 25)
       .with_sort_dir(SortDirection::Asc)
       .with_market_id(m)
+      .with_market_type("perp,spot")
       .with_account_index(acc)
+      .with_order_index(OrderIndex::new(77))
+      .with_order_index_str("77")
       .with_cursor("c1")
+      .with_from(1_700_000_000_000)
+      .with_ask_filter(1)
+      .with_role(TradeRoleFilter::Maker)
+      .with_trade_type(ExportTradeTypeFilter::MarketSettlement)
+      .with_aggregate(true)
+      .with_skip_ask_order_id("101")
+      .with_skip_bid_order_id("202")
+      .with_integrator_account_index(AccountIndex::new(99))
       .with_auth_token("tok");
     let tr_req = trades.encode_request().unwrap();
     assert_eq!(
       tr_req.path_and_query(),
-      "/api/v1/trades?sort_by=block_height&limit=25&sort_dir=asc&market_id=0&account_index=42&cursor=c1"
+      "/api/v1/trades?sort_by=block_height&limit=25&sort_dir=asc&market_id=0&market_type=perp%2Cspot&account_index=42&order_index=77&order_index_str=77&cursor=c1&from=1700000000000&ask_filter=1&role=maker&type=market-settlement&aggregate=true&skip_ask_order_id=101&skip_bid_order_id=202&integrator_account_index=99"
     );
     assert_eq!(tr_req.auth_token().map(AuthToken::as_str), Some("tok"));
     assert!(
@@ -1420,14 +1522,19 @@ mod serde_proto_tests {
         .encode_request()
         .is_err()
     );
-    let candles =
-      GetCandles::new(m, CandleResolution::OneMinute, 100, 200, 5).with_set_timestamp_to_end(true);
+    let candles = GetCandles::new(m, CandleResolution::OneMinute, 100, 200, 5)
+      .with_set_timestamp_to_end(true)
+      .with_merge_mark_price(true);
+    let candles_pq = candles.encode_request().unwrap();
     assert!(
-      candles
-        .encode_request()
-        .unwrap()
+      candles_pq
         .path_and_query()
         .contains("set_timestamp_to_end=true")
+    );
+    assert!(
+      candles_pq
+        .path_and_query()
+        .contains("merge_mark_price=true")
     );
     assert!(
       candles
@@ -1446,14 +1553,11 @@ mod serde_proto_tests {
         .encode_request()
         .is_err()
     );
-    let mpc = GetMarkPriceCandles::new(m, CandleResolution::OneHour, 100, 200, 5)
-      .with_set_timestamp_to_end(false);
-    assert!(
-      mpc
-        .encode_request()
-        .unwrap()
-        .path_and_query()
-        .contains("set_timestamp_to_end=false")
+    let mpc =
+      GetMarkPriceCandles::new(m, CandleResolution::OneHour, 100, 200, 5).with_connect_opens(true);
+    assert_eq!(
+      mpc.encode_request().unwrap().path_and_query(),
+      "/api/v1/markPriceCandles?market_id=0&resolution=1h&start_timestamp=100&end_timestamp=200&count_back=5&connect_opens=true"
     );
     assert!(
       mpc
@@ -1518,21 +1622,28 @@ mod serde_proto_tests {
     );
 
     // Account ops
+    let get_acc = GetAccount::by_index(acc)
+      .with_active_only(true)
+      .with_cursor("c0");
+    assert_eq!(
+      get_acc.encode_request().unwrap().path_and_query(),
+      "/api/v1/account?by=index&value=42&active_only=true&cursor=c0"
+    );
     assert!(
-      GetAccount::by_index(acc)
+      get_acc
         .decode_response(200, br#"{"code":200,"total":0,"accounts":[]}"#)
         .unwrap()
         .accounts()
         .is_empty()
     );
-    let by_l1 = GetAccountsByL1Address::new(addr);
+    let by_l1 = GetAccountsByL1Address::new(addr).with_cursor("c1");
+    let by_l1_pq = by_l1.encode_request().unwrap();
     assert!(
-      by_l1
-        .encode_request()
-        .unwrap()
+      by_l1_pq
         .path_and_query()
         .starts_with("/api/v1/accountsByL1Address?l1_address=0x")
     );
+    assert!(by_l1_pq.path_and_query().ends_with("&cursor=c1"));
     assert!(
       by_l1
         .decode_response(
@@ -1606,15 +1717,29 @@ mod serde_proto_tests {
         .encode_request()
         .is_err()
     );
+    assert!(
+      GetPositionFunding::new(acc, 10, "tok")
+        .with_market_ids(std::vec::Vec::new())
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetPositionFunding::new(acc, 10, "tok")
+        .with_start_timestamp_ms(200)
+        .with_end_timestamp_ms(100)
+        .encode_request()
+        .is_err()
+    );
     let pf = GetPositionFunding::new(acc, 10, "tok")
       .with_market_id(m)
+      .with_market_ids(std::vec![MarketId::new(0), MarketId::new(1)])
       .with_cursor("c")
-      .with_side("long");
-    assert!(
-      pf.encode_request()
-        .unwrap()
-        .path_and_query()
-        .contains("side=long")
+      .with_side("long")
+      .with_start_timestamp_ms(1_700_000_000_000)
+      .with_end_timestamp_ms(1_700_003_600_000);
+    assert_eq!(
+      pf.encode_request().unwrap().path_and_query(),
+      "/api/v1/positionFunding?account_index=42&limit=10&market_id=0&market_ids=0%2C1&cursor=c&side=long&start_timestamp=1700000000000&end_timestamp=1700003600000"
     );
     assert!(
       pf.decode_response(200, br#"{"code":200,"position_fundings":[]}"#)
@@ -1672,6 +1797,17 @@ mod serde_proto_tests {
     ));
     assert!(
       GetAccountActiveOrders::new(acc, m, "tok")
+        .with_market_type("")
+        .encode_request()
+        .is_err()
+    );
+    let active_ord = GetAccountActiveOrders::new(acc, m, "tok").with_market_type("perp,spot");
+    assert_eq!(
+      active_ord.encode_request().unwrap().path_and_query(),
+      "/api/v1/accountActiveOrders?account_index=42&market_id=0&market_type=perp%2Cspot"
+    );
+    assert!(
+      active_ord
         .decode_response(200, br#"{"code":200,"orders":[]}"#)
         .unwrap()
         .orders()
@@ -1686,17 +1822,28 @@ mod serde_proto_tests {
         .encode_request()
         .is_err()
     );
+    assert!(
+      GetAccountInactiveOrders::new(acc, 5, "tok")
+        .with_market_type("")
+        .encode_request()
+        .is_err()
+    );
+    assert!(
+      GetAccountInactiveOrders::new(acc, 5, "tok")
+        .with_ask_filter(2)
+        .encode_request()
+        .is_err()
+    );
     let inact = GetAccountInactiveOrders::new(acc, 5, "tok")
       .with_market_id(m)
+      .with_market_type("bo")
+      .with_ask_filter(0)
       .with_cursor("c")
       .with_between_timestamps_start_sec(10)
       .with_between_timestamps_end_sec(20);
-    assert!(
-      inact
-        .encode_request()
-        .unwrap()
-        .path_and_query()
-        .contains("between_timestamps=10-20")
+    assert_eq!(
+      inact.encode_request().unwrap().path_and_query(),
+      "/api/v1/accountInactiveOrders?account_index=42&limit=5&market_id=0&market_type=bo&ask_filter=0&cursor=c&between_timestamps=10-20"
     );
     assert!(
       inact
@@ -1706,22 +1853,36 @@ mod serde_proto_tests {
         .is_empty()
     );
     assert!(matches!(
-      GetAccountOrders::new(acc, 5, "").encode_request(),
+      GetAccountOrders::new(std::vec![ClientOrderIndex::new(1)], "").encode_request(),
       Err(EncodeError::MissingAuth)
     ));
+    assert!(matches!(
+      GetAccountOrders::new(std::vec::Vec::new(), "tok").encode_request(),
+      Err(EncodeError::InvalidInput(_))
+    ));
+    let twenty_one: std::vec::Vec<ClientOrderIndex> = (1..=21).map(ClientOrderIndex::new).collect();
+    assert!(matches!(
+      GetAccountOrders::new(twenty_one, "tok").encode_request(),
+      Err(EncodeError::InvalidInput(_))
+    ));
+    let twenty: std::vec::Vec<ClientOrderIndex> = (1..=20).map(ClientOrderIndex::new).collect();
     assert!(
-      GetAccountOrders::new(acc, 0, "tok")
+      GetAccountOrders::new(twenty, "tok")
         .encode_request()
-        .is_err()
+        .is_ok()
     );
-    let ao = GetAccountOrders::new(acc, 5, "tok")
-      .with_market_id(m)
-      .with_cursor("c");
-    assert!(
-      ao.encode_request()
-        .unwrap()
-        .path_and_query()
-        .starts_with("/api/v1/accountOrders?")
+    let ao_default_acc = GetAccountOrders::new(
+      std::vec![ClientOrderIndex::new(123), ClientOrderIndex::new(456)],
+      "tok",
+    );
+    assert_eq!(
+      ao_default_acc.encode_request().unwrap().path_and_query(),
+      "/api/v1/accountOrders?client_order_indexes=123%2C456"
+    );
+    let ao = ao_default_acc.with_account_index(acc);
+    assert_eq!(
+      ao.encode_request().unwrap().path_and_query(),
+      "/api/v1/accountOrders?account_index=42&client_order_indexes=123%2C456"
     );
     assert!(
       ao.decode_response(200, br#"{"code":200,"orders":[]}"#)
@@ -1828,12 +1989,21 @@ mod serde_proto_tests {
       GetTransferHistory::new(acc, "").encode_request(),
       Err(EncodeError::MissingAuth)
     ));
-    let th = GetTransferHistory::new(acc, "tok").with_cursor("c");
     assert!(
-      th.encode_request()
-        .unwrap()
-        .path_and_query()
-        .contains("cursor=c")
+      GetTransferHistory::new(acc, "tok")
+        .with_transfer_types(std::vec::Vec::new())
+        .encode_request()
+        .is_err()
+    );
+    let th = GetTransferHistory::new(acc, "tok")
+      .with_cursor("c")
+      .with_transfer_types(std::vec![
+        TransferHistoryType::L2Transfer,
+        TransferHistoryType::L2MintShares,
+      ]);
+    assert_eq!(
+      th.encode_request().unwrap().path_and_query(),
+      "/api/v1/transfer/history?account_index=42&cursor=c&type=L2Transfer&type=L2MintShares"
     );
     assert!(
       th.decode_response(200, br#"{"code":200,"transfers":[]}"#)
@@ -1887,10 +2057,10 @@ mod serde_proto_tests {
     );
 
     // Explorer ops
-    let e_blocks = GetExplorerBlocks::default().with_limit(5).with_offset(1);
+    let e_blocks = GetExplorerBlocks;
     assert_eq!(
       e_blocks.encode_request().unwrap().path_and_query(),
-      "/blocks?limit=5&offset=1"
+      "/blocks"
     );
     assert!(e_blocks.decode_response(200, br#"[]"#).unwrap().is_empty());
     assert_eq!(
@@ -1903,10 +2073,10 @@ mod serde_proto_tests {
         .block_number(),
       BlockHeight::new(1)
     );
-    let e_batches = GetExplorerBatches::default().with_limit(5).with_offset(2);
+    let e_batches = GetExplorerBatches;
     assert_eq!(
       e_batches.encode_request().unwrap().path_and_query(),
-      "/batches?limit=5&offset=2"
+      "/batches"
     );
     assert!(e_batches.decode_response(200, br#"[]"#).unwrap().is_empty());
     assert_eq!(
@@ -2530,7 +2700,11 @@ mod serde_proto_tests {
     assert_weights(&GetNextNonce::new(acc, ApiKeyIndex::new(4)), 6, 6);
     assert_weights(&GetAccountActiveOrders::new(acc, m, "tok"), 100, 100);
     assert_weights(&GetAccountInactiveOrders::new(acc, 10, "tok"), 100, 100);
-    assert_weights(&GetAccountOrders::new(acc, 10, "tok"), 100, 100);
+    assert_weights(
+      &GetAccountOrders::new(std::vec![ClientOrderIndex::new(1)], "tok"),
+      100,
+      100,
+    );
     assert_weights(&GetAccountMetadata::by_index(acc), 300, 300);
     assert_weights(&BuyVolumeQuota::purchase(100_000, "{}"), 300, 300);
     assert_weights(&ChangeAccountTier::new(acc, "plus", "tok"), 3_000, 3_000);
@@ -2578,7 +2752,7 @@ mod serde_proto_tests {
     assert_weights(&GetWithdrawalDelay, 300, 300);
     assert_weights(&GetTransferFeeInfo::new(acc), 500, 500);
     assert_weights(&GetAnnouncements, 300, 300);
-    assert_weights(&GetFeeTiers, 300, 300);
+    assert_weights(&GetFeeTiers::new(), 300, 300);
 
     // Market operations (11)
     assert_weights(&GetOrderBooks::all(), 300, 300);
@@ -2746,9 +2920,9 @@ mod serde_proto_tests {
     assert_weights(&LeaveGuild::new(acc, "tok"), 300, 300);
 
     // Explorer operations (13)
-    assert_weights(&GetExplorerBlocks::default(), 1, 1);
+    assert_weights(&GetExplorerBlocks, 1, 1);
     assert_weights(&GetExplorerBlock::new(BlockHeight::new(1)), 5, 1);
-    assert_weights(&GetExplorerBatches::default(), 1, 1);
+    assert_weights(&GetExplorerBatches, 1, 1);
     assert_weights(&GetExplorerBatch::new(BatchNumber::new(1)), 1, 1);
     assert_weights(&GetExplorerMarkets, 1, 1);
     assert_weights(&GetExplorerTotal, 1, 1);
@@ -5622,7 +5796,7 @@ mod serde_proto_tests {
     );
     check_op(
       "GetAccountOrders",
-      GetAccountOrders::new(acc, 10, SECRET),
+      GetAccountOrders::new(std::vec![ClientOrderIndex::new(1)], SECRET),
       SECRET,
       &mut checked,
     );

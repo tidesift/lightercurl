@@ -2,12 +2,12 @@
 //! operations.
 
 use alloy_primitives::Address;
-use lightercurl_types::ids::{AccountIndex, AssetId};
 #[cfg(feature = "serde")]
 use lightercurl_types::rest::system::{
   Announcements, ContractAddress, CurrentHeight, FeeTiers, Layer1BasicInfo, ResultCode, Status,
   SystemConfig, TransferFeeInfo, WithdrawalDelay,
 };
+use lightercurl_types::{enums::FeeTierFilter, ids::AccountIndex};
 use vitrina::View;
 
 #[cfg(feature = "serde")]
@@ -155,7 +155,7 @@ impl HttpOperation for GetWithdrawalDelay {
   }
 }
 
-/// `GET /api/v1/transferFeeInfo` — Queries the transfer fee for an account and optional destination/asset.
+/// `GET /api/v1/transferFeeInfo` — Queries the transfer fee for an account and optional destination.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
 #[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
 pub struct GetTransferFeeInfo {
@@ -169,14 +169,6 @@ pub struct GetTransferFeeInfo {
     with(const, attrs(inline))
   )]
   to_account_index: Option<AccountIndex>,
-  /// Optional asset ID.
-  #[view(
-    new(init(value = None)),
-    option,
-    skip(ref, ref_mut),
-    with(const, attrs(inline))
-  )]
-  asset_id: Option<AssetId>,
 }
 
 #[cfg(feature = "serde")]
@@ -191,7 +183,6 @@ impl HttpOperation for GetTransferFeeInfo {
     let mut qb = QueryBuilder::new("/api/v1/transferFeeInfo");
     qb.push_display("account_index", self.account_index);
     qb.push_opt_display("to_account_index", self.to_account_index);
-    qb.push_opt_display("asset_id", self.asset_id);
     Ok(EncodedRequest::get(
       Self::ENDPOINT,
       qb.finish(),
@@ -243,8 +234,21 @@ impl HttpOperation for GetAnnouncements {
 }
 
 /// `GET /api/v1/feeTiers` — Returns Lighter user, binary-options, and staking fee tiers.
-#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
-pub struct GetFeeTiers;
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash, View)]
+#[view(view = copy, get(const, attrs(inline)))]
+pub struct GetFeeTiers {
+  /// Optional tier category filter (`all`, `bo`, `perps`, or `spot`; server default `all`).
+  #[view(option, skip(ref, ref_mut), with(const, attrs(inline)))]
+  filter: Option<FeeTierFilter>,
+}
+
+impl GetFeeTiers {
+  /// Queries all available fee tiers without filters.
+  #[inline]
+  pub const fn new() -> Self {
+    Self { filter: None }
+  }
+}
 
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
@@ -254,11 +258,12 @@ impl HttpOperation for GetFeeTiers {
   const WEIGHT: u32 = 300;
   type Output = FeeTiers;
 
-  #[inline]
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    let mut qb = QueryBuilder::new("/api/v1/feeTiers");
+    qb.push_opt_str("filter", self.filter.as_ref().map(FeeTierFilter::as_str));
     Ok(EncodedRequest::get(
       Self::ENDPOINT,
-      "/api/v1/feeTiers",
+      qb.finish(),
       self.weight(),
     ))
   }

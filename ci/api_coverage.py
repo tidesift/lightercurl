@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Compare Lighter's live API reference pages against lightercurl's codebase.
 
-Checks three surfaces against https://docs.lighter.xyz:
+Checks four surfaces against https://docs.lighter.xyz:
   1. REST and Explorer HTTP endpoints (method + normalized path)
-  2. WebSocket channel prefixes
-  3. Numeric API error codes and messages
+  2. HTTP operation parameters (path, query, form, and header)
+  3. WebSocket channel prefixes
+  4. Numeric API error codes and messages
 
 Intended to run weekly and on demand via GitHub Actions (never on pull requests).
 Uses only the Python 3 standard library.
@@ -15,14 +16,14 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
-import os
 import re
 import sys
 import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Set, Tuple
+from typing import Any, Dict, Iterable, List, Set, Tuple
 
 DOCS_INDEX_URL = "https://docs.lighter.xyz/llms.txt"
 WS_DOCS_URL = "https://docs.lighter.xyz/api/websocket.md"
@@ -72,6 +73,18 @@ IGNORED_DOC_ENDPOINTS: Dict[Tuple[str, str, str], str] = {
     ): "Named only in Lighter's rate-limit weight table; no public API reference schema.",
 }
 
+# Parameters sent by lightercurl that are not listed in the endpoint's OpenAPI parameter table,
+# keyed by (kind, METHOD, normalized_path, location, name).
+EXTRA_CODE_PARAMS: Dict[Tuple[str, str, str, str, str], str] = {
+    (
+        "rest",
+        "GET",
+        "/api/v1/positionFunding",
+        "header",
+        "authorization",
+    ): "GetPositionFunding sends the Authorization header; server accepts it optionally.",
+}
+
 # Non-error status constants defined on ErrorCode alongside documented business error codes.
 EXTRA_CODE_ERROR_CODES: Dict[int, str] = {
     0: "ErrorCode::ZERO — nested account item default code, not an error.",
@@ -86,6 +99,35 @@ IGNORED_DOC_WS_CHANNELS: Dict[str, str] = {}
 
 # Extra WebSocket channels in code not listed on docs.lighter.xyz/api/websocket.md (if any).
 EXTRA_CODE_WS_CHANNELS: Dict[str, str] = {}
+
+
+@dataclass(frozen=True)
+class CodeOperation:
+    """Parsed HTTP operation metadata and wire parameters from lightercurl-proto."""
+
+    struct_name: str
+    path_param_count: int
+    has_path_interpolation: bool
+    params: Set[Tuple[str, str]] = field(default_factory=set)
+
+
+@dataclass
+class DocOperation:
+    """Parsed OpenAPI endpoint metadata and parameters from docs.lighter.xyz."""
+
+    page_url: str
+    description: str
+    path_params: Dict[str, bool] = field(default_factory=dict)
+    params: Dict[Tuple[str, str], bool] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ParamComparison:
+    """Parameter comparison result for a single matched HTTP operation."""
+
+    req_missing: List[Tuple[str, str]]
+    opt_missing: List[Tuple[str, str]]
+    extra: List[Tuple[str, str]]
 
 
 def normalize_path(path: str) -> str:
@@ -113,13 +155,78 @@ def fetch_text(url: str) -> str:
     raise RuntimeError(f"failed to fetch {url}: {last_err}")
 
 
-def parse_code_endpoints(repo_root: Path) -> Dict[Tuple[str, str, str], str]:
-    """Extract (kind, METHOD, normalized_path) -> StructName from lightercurl-proto/src/http/*.rs."""
+def strip_rust_comments(src: str) -> str:
+    """Remove Rust line and nested block comments while preserving string literals."""
+    out: List[str] = []
+    i = 0
+    n = len(src)
+    while i < n:
+        ch = src[i]
+        # Line comment
+        if ch == "/" and i + 1 < n and src[i + 1] == "/":
+            i += 2
+            while i < n and src[i] != "\n":
+                i += 1
+            continue
+        # Nested block comment
+        if ch == "/" and i + 1 < n and src[i + 1] == "*":
+            depth = 1
+            i += 2
+            while i < n and depth > 0:
+                if src[i] == "/" and i + 1 < n and src[i + 1] == "*":
+                    depth += 1
+                    i += 2
+                elif src[i] == "*" and i + 1 < n and src[i + 1] == "/":
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            out.append(" ")
+            continue
+        # Raw string literal: r"...", r#"..."#, br#"..."#, cr#"..."#
+        if ch in ("r", "b", "c"):
+            r_pos = i if ch == "r" else (i + 1 if i + 1 < n and src[i + 1] == "r" else -1)
+            if r_pos != -1:
+                j = r_pos + 1
+                while j < n and src[j] == "#":
+                    j += 1
+                if j < n and src[j] == '"':
+                    hashes = j - (r_pos + 1)
+                    end_delim = '"' + ("#" * hashes)
+                    end_idx = src.find(end_delim, j + 1)
+                    if end_idx == -1:
+                        out.append(src[i:])
+                        break
+                    end_pos = end_idx + len(end_delim)
+                    out.append(src[i:end_pos])
+                    i = end_pos
+                    continue
+        # Normal quoted string literal
+        if ch == '"':
+            j = i + 1
+            while j < n:
+                if src[j] == "\\":
+                    j += 2
+                    continue
+                if src[j] == '"':
+                    j += 1
+                    break
+                j += 1
+            out.append(src[i:j])
+            i = j
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def parse_code_operations(repo_root: Path) -> Dict[Tuple[str, str, str], CodeOperation]:
+    """Extract (kind, METHOD, normalized_path) -> CodeOperation from lightercurl-proto/src/http."""
     http_dir = repo_root / "lightercurl-proto" / "src" / "http"
-    endpoints: Dict[Tuple[str, str, str], str] = {}
+    operations: Dict[Tuple[str, str, str], CodeOperation] = {}
     skip_files = {"mod.rs", "body.rs", "codec.rs", "operation.rs"}
 
-    for path in sorted(http_dir.glob("*.rs")):
+    for path in sorted(http_dir.rglob("*.rs")):
         if path.name in skip_files:
             continue
         text = path.read_text(encoding="utf-8")
@@ -159,14 +266,58 @@ def parse_code_endpoints(repo_root: Path) -> Dict[Tuple[str, str, str], str]:
                 raise RuntimeError(
                     f"method mismatch on {struct_name} in {path}: doc={doc_method}, impl={method}"
                 )
-            key = (kind, method, doc_path)
-            if key in endpoints:
-                raise RuntimeError(
-                    f"duplicate endpoint {key} for {endpoints[key]} and {struct_name}"
-                )
-            endpoints[key] = struct_name
 
-    return endpoints
+            clean_body = strip_rust_comments(body)
+            params: Set[Tuple[str, str]] = set()
+
+            qb_vars = set(
+                re.findall(r"\blet\s+(?:mut\s+)?(\w+)\s*=\s*QueryBuilder::new\b", clean_body)
+            ) or {"qb"}
+            for var in qb_vars:
+                for qm in re.finditer(
+                    rf"\b{re.escape(var)}\.push_(?:opt_)?(?:str|display|bool)\(\s*\"([^\"]+)\"",
+                    clean_body,
+                ):
+                    params.add(("query", qm.group(1)))
+
+            form_vars = set(
+                re.findall(r"\blet\s+(?:mut\s+)?(\w+)\s*=\s*FormBuilder::new\b", clean_body)
+            ) or {"form"}
+            for var in form_vars:
+                for fm in re.finditer(
+                    rf"\b{re.escape(var)}\.push_(?:opt_)?(?:str|display|bool)\(\s*\"([^\"]+)\"",
+                    clean_body,
+                ):
+                    params.add(("form", fm.group(1)))
+
+            if re.search(r"\.with_(?:opt_)?auth_token\s*\(", clean_body):
+                params.add(("header", "authorization"))
+
+            has_path_interp = bool(
+                re.search(
+                    r"(?:\bformat!|\bencode_path_segment\b|\bpush_percent_encoded\b)",
+                    clean_body,
+                )
+            )
+
+            key = (kind, method, doc_path)
+            if key in operations:
+                raise RuntimeError(
+                    f"duplicate endpoint {key} for {operations[key].struct_name} and {struct_name}"
+                )
+            operations[key] = CodeOperation(
+                struct_name=struct_name,
+                path_param_count=doc_path.count("{}"),
+                has_path_interpolation=has_path_interp,
+                params=params,
+            )
+
+    return operations
+
+
+def parse_code_endpoints(repo_root: Path) -> Dict[Tuple[str, str, str], str]:
+    """Extract (kind, METHOD, normalized_path) -> StructName from lightercurl-proto/src/http."""
+    return {k: op.struct_name for k, op in parse_code_operations(repo_root).items()}
 
 
 def parse_code_ws_channels(repo_root: Path) -> Set[str]:
@@ -220,16 +371,14 @@ def discover_api_doc_urls(llms_txt: str) -> List[str]:
         url = match.group(0)
         if url in skip_exact or url in seen:
             continue
-        # Category index pages sit directly at /api/<category>.md or /api/explorer-api/<cat>.md
-        # and have no OpenAPI block; fetching them is harmless, or we only keep leaf pages.
         seen.add(url)
         urls.append(url)
     return urls
 
 
-def extract_openapi_endpoints(md_text: str, page_url: str) -> List[Tuple[str, str, str]]:
-    """Extract (kind, METHOD, normalized_path) triples from OpenAPI JSON fences in a doc page."""
-    found: List[Tuple[str, str, str]] = []
+def extract_openapi_specs(md_text: str) -> List[Dict[str, Any]]:
+    """Parse all OpenAPI JSON code fences embedded in a markdown documentation page."""
+    specs: List[Dict[str, Any]] = []
     for match in re.finditer(r"```json\s*\n(.*?)\n```", md_text, re.DOTALL):
         blob = match.group(1).strip()
         if '"openapi"' not in blob:
@@ -238,46 +387,239 @@ def extract_openapi_endpoints(md_text: str, page_url: str) -> List[Tuple[str, st
             spec = json.loads(blob)
         except json.JSONDecodeError:
             continue
-        if not isinstance(spec, dict) or "paths" not in spec:
+        if isinstance(spec, dict) and "paths" in spec:
+            specs.append(spec)
+    return specs
+
+
+def resolve_schema_fields(
+    schema: Any,
+    local_schemas: Dict[str, Any],
+    global_schemas: Dict[str, Any],
+    seen_refs: Set[str] | None = None,
+) -> Tuple[Set[str], Set[str]]:
+    """Return (all_field_names, required_field_names) from an OpenAPI schema object."""
+    if not isinstance(schema, dict):
+        return set(), set()
+    seen = set() if seen_refs is None else seen_refs
+
+    if "$ref" in schema and isinstance(schema["$ref"], str):
+        ref = schema["$ref"]
+        if ref in seen:
+            return set(), set()
+        name = ref.rsplit("/", 1)[-1]
+        target = local_schemas.get(name) or global_schemas.get(name)
+        if isinstance(target, dict):
+            return resolve_schema_fields(target, local_schemas, global_schemas, seen | {ref})
+        return set(), set()
+
+    fields: Set[str] = set()
+    required: Set[str] = set()
+
+    props = schema.get("properties")
+    if isinstance(props, dict):
+        fields.update(str(k) for k in props.keys())
+    req_list = schema.get("required")
+    if isinstance(req_list, list):
+        required.update(str(k) for k in req_list)
+
+    all_of = schema.get("allOf")
+    if isinstance(all_of, list):
+        for sub in all_of:
+            sub_f, sub_r = resolve_schema_fields(sub, local_schemas, global_schemas, seen)
+            fields.update(sub_f)
+            required.update(sub_r)
+
+    for comb_key in ("oneOf", "anyOf"):
+        comb = schema.get(comb_key)
+        if isinstance(comb, list) and comb:
+            branch_reqs: List[Set[str]] = []
+            for sub in comb:
+                sub_f, sub_r = resolve_schema_fields(sub, local_schemas, global_schemas, seen)
+                fields.update(sub_f)
+                branch_reqs.append(sub_r)
+            if branch_reqs:
+                required.update(set.intersection(*branch_reqs))
+
+    return fields, required
+
+
+def extract_openapi_operations_from_spec(
+    spec: Dict[str, Any],
+    page_url: str,
+    global_schemas: Dict[str, Any] | None = None,
+) -> Dict[Tuple[str, str, str], DocOperation]:
+    """Extract (kind, METHOD, normalized_path) -> DocOperation from one parsed OpenAPI spec."""
+    components = spec.get("components") if isinstance(spec.get("components"), dict) else {}
+    local_schemas = components.get("schemas") if isinstance(components.get("schemas"), dict) else {}
+    local_params = (
+        components.get("parameters") if isinstance(components.get("parameters"), dict) else {}
+    )
+    g_schemas = global_schemas or {}
+
+    servers = spec.get("servers") or []
+    server_urls = " ".join(
+        str(s.get("url", "")) for s in servers if isinstance(s, dict)
+    ).lower()
+    is_explorer = "explorer" in server_urls or "/api/explorer-api/" in page_url
+    kind = "explorer" if is_explorer else "rest"
+
+    def resolve_param_obj(raw: Any) -> Dict[str, Any] | None:
+        if not isinstance(raw, dict):
+            return None
+        if "$ref" in raw and isinstance(raw["$ref"], str):
+            pname = raw["$ref"].rsplit("/", 1)[-1]
+            target = local_params.get(pname)
+            return target if isinstance(target, dict) else None
+        return raw
+
+    found: Dict[Tuple[str, str, str], DocOperation] = {}
+    for raw_path, path_item in (spec.get("paths") or {}).items():
+        if not isinstance(path_item, dict):
             continue
-        servers = spec.get("servers") or []
-        server_urls = " ".join(
-            str(s.get("url", "")) for s in servers if isinstance(s, dict)
-        ).lower()
-        is_explorer = "explorer" in server_urls or "/api/explorer-api/" in page_url
-        kind = "explorer" if is_explorer else "rest"
-        for raw_path, path_item in (spec.get("paths") or {}).items():
-            if not isinstance(path_item, dict):
+        norm = normalize_path(raw_path)
+        item_params = path_item.get("parameters") or []
+        for method, op_obj in path_item.items():
+            m_upper = method.upper()
+            if m_upper not in {"GET", "POST", "PUT", "DELETE", "PATCH"}:
                 continue
-            norm = normalize_path(raw_path)
-            for method in path_item:
-                m_upper = method.upper()
-                if m_upper in {"GET", "POST", "PUT", "DELETE", "PATCH"}:
-                    found.append((kind, m_upper, norm))
+            if not isinstance(op_obj, dict):
+                continue
+
+            merged_params: Dict[Tuple[str, str], bool] = {}
+            path_params: Dict[str, bool] = {}
+            for raw_p in list(item_params) + list(op_obj.get("parameters") or []):
+                p = resolve_param_obj(raw_p)
+                if not p or "name" not in p:
+                    continue
+                loc = str(p.get("in", "query")).lower()
+                name = str(p["name"])
+                req = bool(p.get("required", loc == "path"))
+                if loc == "path":
+                    path_params[name] = req
+                elif loc == "header":
+                    merged_params[("header", name.lower())] = req
+                elif loc == "query":
+                    merged_params[("query", name)] = req
+
+            rb = op_obj.get("requestBody")
+            if isinstance(rb, dict):
+                content = rb.get("content") or {}
+                if isinstance(content, dict):
+                    form_media = (
+                        content.get("application/x-www-form-urlencoded")
+                        or content.get("multipart/form-data")
+                    )
+                    if isinstance(form_media, dict) and "schema" in form_media:
+                        fields, req_fields = resolve_schema_fields(
+                            form_media["schema"], local_schemas, g_schemas
+                        )
+                        body_required = bool(rb.get("required", False))
+                        for fname in fields:
+                            merged_params[("form", fname)] = body_required and (fname in req_fields)
+
+            desc = str(op_obj.get("description") or "")
+            found[(kind, m_upper, norm)] = DocOperation(
+                page_url=page_url,
+                description=desc,
+                path_params=path_params,
+                params=merged_params,
+            )
+
     return found
 
 
-def fetch_doc_endpoints() -> Dict[Tuple[str, str, str], str]:
-    """Fetch all REST and Explorer endpoints from docs.lighter.xyz."""
+def extract_openapi_endpoints(md_text: str, page_url: str) -> List[Tuple[str, str, str]]:
+    """Extract (kind, METHOD, normalized_path) triples from OpenAPI JSON fences in a doc page."""
+    found: List[Tuple[str, str, str]] = []
+    for spec in extract_openapi_specs(md_text):
+        found.extend(extract_openapi_operations_from_spec(spec, page_url).keys())
+    return found
+
+
+def fetch_doc_operations() -> Dict[Tuple[str, str, str], DocOperation]:
+    """Fetch all REST and Explorer endpoints and their OpenAPI parameters from docs.lighter.xyz."""
     llms_txt = fetch_text(DOCS_INDEX_URL)
     urls = discover_api_doc_urls(llms_txt)
     if not urls:
         raise RuntimeError(f"no API doc URLs discovered from {DOCS_INDEX_URL}")
 
-    endpoints: Dict[Tuple[str, str, str], str] = {}
+    fetched_specs: List[Tuple[str, List[Dict[str, Any]]]] = []
+    global_schemas: Dict[str, Any] = {}
 
-    def worker(url: str) -> Tuple[str, List[Tuple[str, str, str]]]:
+    def worker(url: str) -> Tuple[str, List[Dict[str, Any]]]:
         body = fetch_text(url)
-        return url, extract_openapi_endpoints(body, url)
+        return url, extract_openapi_specs(body)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
         futures = [pool.submit(worker, url) for url in urls]
         for fut in concurrent.futures.as_completed(futures):
-            url, items = fut.result()
-            for ep in items:
-                endpoints.setdefault(ep, url)
+            url, specs = fut.result()
+            fetched_specs.append((url, specs))
+            for spec in specs:
+                comps = spec.get("components")
+                if isinstance(comps, dict) and isinstance(comps.get("schemas"), dict):
+                    global_schemas.update(comps["schemas"])
 
-    return endpoints
+    operations: Dict[Tuple[str, str, str], DocOperation] = {}
+    for url, specs in fetched_specs:
+        for spec in specs:
+            for ep, doc_op in extract_openapi_operations_from_spec(
+                spec, url, global_schemas=global_schemas
+            ).items():
+                operations.setdefault(ep, doc_op)
+
+    return operations
+
+
+def compare_operation_params(
+    ep: Tuple[str, str, str],
+    doc_op: DocOperation,
+    code_op: CodeOperation,
+) -> ParamComparison:
+    """Compare one matched endpoint's documented parameters against what lightercurl encodes."""
+    kind, method, path = ep
+    desc_lower = doc_op.description.lower()
+    mentions_auth_header = "authorization header" in desc_lower
+
+    req_missing: List[Tuple[str, str]] = []
+    opt_missing: List[Tuple[str, str]] = []
+    extra: List[Tuple[str, str]] = []
+
+    req_path_params = [name for name, req in sorted(doc_op.path_params.items()) if req]
+    if req_path_params and (
+        code_op.path_param_count < len(req_path_params) or not code_op.has_path_interpolation
+    ):
+        for pname in req_path_params:
+            req_missing.append(("path", pname))
+
+    for (loc, name), required in sorted(doc_op.params.items()):
+        if (loc, name) in code_op.params:
+            continue
+        if required:
+            req_missing.append((loc, name))
+        else:
+            if (loc, name) == ("header", "authorization"):
+                # Every HttpOperation supports optional Authorization via `.authenticated(token)`.
+                continue
+            if (
+                (loc, name) == ("form", "auth")
+                and ("header", "authorization") in code_op.params
+                and mentions_auth_header
+            ):
+                continue
+            opt_missing.append((loc, name))
+
+    for loc, name in sorted(code_op.params):
+        if (loc, name) in doc_op.params:
+            continue
+        if (loc, name) == ("header", "authorization") and mentions_auth_header:
+            continue
+        if (kind, method, path, loc, name) in EXTRA_CODE_PARAMS:
+            continue
+        extra.append((loc, name))
+
+    return ParamComparison(req_missing=req_missing, opt_missing=opt_missing, extra=extra)
 
 
 def parse_doc_ws_channels(ws_md: str) -> Set[str]:
@@ -317,14 +659,19 @@ def format_ep(ep: Tuple[str, str, str]) -> str:
     return f"{kind} {method} {path}"
 
 
+def format_param(param: Tuple[str, str]) -> str:
+    loc, name = param
+    return f"{loc}:{name}"
+
+
 def run_self_test(repo_root: Path) -> int:
-    """Offline verification of local source parsers and OpenAPI/WS/error parser helpers."""
-    code_eps = parse_code_endpoints(repo_root)
+    """Offline verification of local source parsers and OpenAPI/param/WS/error helpers."""
+    code_ops = parse_code_operations(repo_root)
     code_ws = parse_code_ws_channels(repo_root)
     code_errs = parse_code_error_codes(repo_root)
 
-    if len(code_eps) < 100:
-        print(f"ERROR: expected >= 100 HttpOperation impls, found {len(code_eps)}", file=sys.stderr)
+    if len(code_ops) < 100:
+        print(f"ERROR: expected >= 100 HttpOperation impls, found {len(code_ops)}", file=sys.stderr)
         return 1
     if len(code_ws) < 25:
         print(f"ERROR: expected >= 25 WS channels, found {len(code_ws)}", file=sys.stderr)
@@ -335,24 +682,142 @@ def run_self_test(repo_root: Path) -> int:
 
     # Verify documented EXTRA_CODE_* entries exist in code.
     for ep in EXTRA_CODE_ENDPOINTS:
-        if ep not in code_eps:
-            print(f"ERROR: EXTRA_CODE_ENDPOINTS entry missing from code: {format_ep(ep)}", file=sys.stderr)
+        if ep not in code_ops:
+            print(
+                f"ERROR: EXTRA_CODE_ENDPOINTS entry missing from code: {format_ep(ep)}",
+                file=sys.stderr,
+            )
+            return 1
+    for kind, method, path, loc, pname in EXTRA_CODE_PARAMS:
+        ep = (kind, method, path)
+        if ep not in code_ops or (loc, pname) not in code_ops[ep].params:
+            print(
+                f"ERROR: EXTRA_CODE_PARAMS entry missing from code: "
+                f"{format_ep(ep)} {loc}:{pname}",
+                file=sys.stderr,
+            )
             return 1
     for code in EXTRA_CODE_ERROR_CODES:
         if code not in code_errs:
-            print(f"ERROR: EXTRA_CODE_ERROR_CODES entry missing from code: {code}", file=sys.stderr)
+            print(
+                f"ERROR: EXTRA_CODE_ERROR_CODES entry missing from code: {code}",
+                file=sys.stderr,
+            )
             return 1
 
-    # Verify sample OpenAPI, WS, and error-code extraction helpers.
+    # Verify parsed parameter sets on key operations.
+    acc_orders = code_ops[("rest", "GET", "/api/v1/accountOrders")]
+    assert acc_orders.params == {
+        ("header", "authorization"),
+        ("query", "account_index"),
+        ("query", "client_order_indexes"),
+    }, f"unexpected GetAccountOrders params: {acc_orders.params}"
+
+    assert code_ops[("explorer", "GET", "/blocks")].params == set()
+    assert code_ops[("explorer", "GET", "/batches")].params == set()
+    assert code_ops[("explorer", "GET", "/blocks/{}")].has_path_interpolation
+    assert code_ops[("explorer", "GET", "/batches/{}")].has_path_interpolation
+    assert code_ops[("explorer", "GET", "/logs/{}")].has_path_interpolation
+    assert ("query", "connect_opens") in code_ops[("rest", "GET", "/api/v1/markPriceCandles")].params
+    assert (
+        "query",
+        "set_timestamp_to_end",
+    ) not in code_ops[("rest", "GET", "/api/v1/markPriceCandles")].params
+    assert ("query", "asset_id") not in code_ops[("rest", "GET", "/api/v1/transferFeeInfo")].params
+    assert ("query", "filter") in code_ops[("rest", "GET", "/api/v1/feeTiers")].params
+    assert ("query", "type") in code_ops[("rest", "GET", "/api/v1/transfer/history")].params
+    assert {
+        ("query", "aggregate"),
+        ("query", "ask_filter"),
+        ("query", "from"),
+        ("query", "integrator_account_index"),
+        ("query", "market_type"),
+        ("query", "order_index"),
+        ("query", "order_index_str"),
+        ("query", "role"),
+        ("query", "skip_ask_order_id"),
+        ("query", "skip_bid_order_id"),
+        ("query", "type"),
+    }.issubset(code_ops[("rest", "GET", "/api/v1/trades")].params)
+
+    # Verify sample OpenAPI, parameter, allOf, WS, and error-code extraction helpers.
     sample_md = (
-        '# Sample\n```json\n'
+        "# Sample\n```json\n"
         '{"openapi":"3.0.0","servers":[{"url":"https://explorer.elliot.ai/api"}],'
-        '"paths":{"/accounts/{param}/assets":{"get":{}}}}\n'
-        '```\n'
+        '"paths":{"/accounts/{param}/assets":{"get":{"parameters":['
+        '{"name":"param","in":"path","required":true,"schema":{"type":"string"}}'
+        "]}}}}\n```\n"
     )
-    assert extract_openapi_endpoints(sample_md, "https://docs.lighter.xyz/api/explorer-api/x.md") == [
-        ("explorer", "GET", "/accounts/{}/assets")
-    ]
+    assert extract_openapi_endpoints(
+        sample_md, "https://docs.lighter.xyz/api/explorer-api/x.md"
+    ) == [("explorer", "GET", "/accounts/{}/assets")]
+
+    sample_form_spec = {
+        "openapi": "3.0.0",
+        "servers": [{"url": "https://mainnet.zklighter.elliot.ai"}],
+        "paths": {
+            "/api/v1/sample": {
+                "post": {
+                    "parameters": [
+                        {"name": "authorization", "in": "header", "required": True},
+                        {"name": "opt_q", "in": "query", "required": False},
+                    ],
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/x-www-form-urlencoded": {
+                                "schema": {"$ref": "#/components/schemas/Child"}
+                            }
+                        },
+                    },
+                }
+            }
+        },
+        "components": {
+            "schemas": {
+                "Base": {
+                    "type": "object",
+                    "required": ["req_a"],
+                    "properties": {"req_a": {"type": "string"}, "opt_b": {"type": "string"}},
+                },
+                "Child": {
+                    "allOf": [
+                        {"$ref": "#/components/schemas/Base"},
+                        {
+                            "type": "object",
+                            "required": ["req_c"],
+                            "properties": {"req_c": {"type": "integer"}},
+                        },
+                    ]
+                },
+            }
+        },
+    }
+    parsed_form = extract_openapi_operations_from_spec(
+        sample_form_spec, "https://docs.lighter.xyz/api/sample.md"
+    )
+    doc_sample = parsed_form[("rest", "POST", "/api/v1/sample")]
+    assert doc_sample.params == {
+        ("header", "authorization"): True,
+        ("query", "opt_q"): False,
+        ("form", "req_a"): True,
+        ("form", "opt_b"): False,
+        ("form", "req_c"): True,
+    }
+    cmp_missing_req = compare_operation_params(
+        ("rest", "POST", "/api/v1/sample"),
+        doc_sample,
+        CodeOperation(
+            struct_name="Sample",
+            path_param_count=0,
+            has_path_interpolation=False,
+            params={("header", "authorization"), ("form", "req_a"), ("query", "extra_q")},
+        ),
+    )
+    assert cmp_missing_req.req_missing == [("form", "req_c")]
+    assert cmp_missing_req.opt_missing == [("form", "opt_b"), ("query", "opt_q")]
+    assert cmp_missing_req.extra == [("query", "extra_q")]
+
     sample_ws = (
         '{"type":"subscribe","channel":"account_aggregated_trades/{ACCOUNT_ID}"}\n'
         '{% @lighter-ws-console/console channel="bo\\_market\\_stats/all" %}'
@@ -361,11 +826,12 @@ def run_self_test(repo_root: Path) -> int:
     sample_err = 'AppErrInvalidParam = NewBusinessError(20001, "invalid param ")'
     assert parse_doc_error_codes(sample_err) == {20001: ("AppErrInvalidParam", "invalid param ")}
 
-    rest_count = sum(1 for k, _, _ in code_eps if k == "rest")
-    exp_count = sum(1 for k, _, _ in code_eps if k == "explorer")
+    rest_count = sum(1 for k, _, _ in code_ops if k == "rest")
+    exp_count = sum(1 for k, _, _ in code_ops if k == "explorer")
+    total_params = sum(len(op.params) for op in code_ops.values())
     print(
-        f"Self-test OK: {len(code_eps)} HTTP operations "
-        f"({rest_count} REST, {exp_count} Explorer), "
+        f"Self-test OK: {len(code_ops)} HTTP operations "
+        f"({rest_count} REST, {exp_count} Explorer, {total_params} encoded params), "
         f"{len(code_ws)} WebSocket channels, "
         f"{len(code_errs)} ErrorCode constants."
     )
@@ -373,17 +839,17 @@ def run_self_test(repo_root: Path) -> int:
 
 
 def run_live_check(repo_root: Path, warn_only: bool) -> int:
-    code_eps = parse_code_endpoints(repo_root)
+    code_ops = parse_code_operations(repo_root)
     code_ws = parse_code_ws_channels(repo_root)
     code_errs = parse_code_error_codes(repo_root)
 
-    doc_eps = fetch_doc_endpoints()
+    doc_ops = fetch_doc_operations()
     doc_ws = parse_doc_ws_channels(fetch_text(WS_DOCS_URL))
     doc_errs = parse_doc_error_codes(fetch_text(ERRORS_DOCS_URL))
 
-    if not doc_eps or not doc_ws or not doc_errs:
+    if not doc_ops or not doc_ws or not doc_errs:
         print(
-            f"ERROR: incomplete upstream scrape (endpoints={len(doc_eps)}, "
+            f"ERROR: incomplete upstream scrape (endpoints={len(doc_ops)}, "
             f"ws={len(doc_ws)}, errors={len(doc_errs)})",
             file=sys.stderr,
         )
@@ -392,8 +858,8 @@ def run_live_check(repo_root: Path, warn_only: bool) -> int:
     drift = False
 
     # --- 1. HTTP Endpoints (REST + Explorer) ---
-    doc_ep_keys = set(doc_eps.keys()) - set(IGNORED_DOC_ENDPOINTS.keys())
-    code_ep_keys = set(code_eps.keys()) - set(EXTRA_CODE_ENDPOINTS.keys())
+    doc_ep_keys = set(doc_ops.keys()) - set(IGNORED_DOC_ENDPOINTS.keys())
+    code_ep_keys = set(code_ops.keys()) - set(EXTRA_CODE_ENDPOINTS.keys())
 
     new_eps = sorted(doc_ep_keys - code_ep_keys)
     gone_eps = sorted(code_ep_keys - doc_ep_keys)
@@ -411,19 +877,19 @@ def run_live_check(repo_root: Path, warn_only: bool) -> int:
     pure_gone_eps = [ep for ep in gone_eps if (ep[0], ep[2]) not in changed_path_set]
 
     print(
-        f"Endpoints: {len(doc_eps)} documented, {len(code_eps)} in code "
+        f"Endpoints: {len(doc_ops)} documented, {len(code_ops)} in code "
         f"({len(EXTRA_CODE_ENDPOINTS)} documented extras, {len(IGNORED_DOC_ENDPOINTS)} documented exclusions)"
     )
     if pure_new_eps:
         drift = True
         print("  NEW in docs (missing from lightercurl):")
         for ep in pure_new_eps:
-            print(f"    + {format_ep(ep)}  ({doc_eps[ep]})")
+            print(f"    + {format_ep(ep)}  ({doc_ops[ep].page_url})")
     if pure_gone_eps:
         drift = True
         print("  GONE from docs (present in lightercurl):")
         for ep in pure_gone_eps:
-            print(f"    - {format_ep(ep)}  ({code_eps[ep]})")
+            print(f"    - {format_ep(ep)}  ({code_ops[ep].struct_name})")
     if changed_paths:
         drift = True
         print("  CHANGED HTTP method:")
@@ -433,7 +899,49 @@ def run_live_check(repo_root: Path, warn_only: bool) -> int:
                 f"docs={new_by_path[(kind, path)]}"
             )
 
-    # --- 2. WebSocket Channels ---
+    # --- 2. HTTP Operation Parameters ---
+    matched_eps = sorted(doc_ep_keys & code_ep_keys)
+    req_missing_by_op: List[Tuple[Tuple[str, str, str], str, List[Tuple[str, str]]]] = []
+    opt_missing_by_op: List[Tuple[Tuple[str, str, str], str, List[Tuple[str, str]]]] = []
+    extra_params_by_op: List[Tuple[Tuple[str, str, str], str, List[Tuple[str, str]]]] = []
+
+    for ep in matched_eps:
+        cmp_res = compare_operation_params(ep, doc_ops[ep], code_ops[ep])
+        sname = code_ops[ep].struct_name
+        if cmp_res.req_missing:
+            req_missing_by_op.append((ep, sname, cmp_res.req_missing))
+        if cmp_res.opt_missing:
+            opt_missing_by_op.append((ep, sname, cmp_res.opt_missing))
+        if cmp_res.extra:
+            extra_params_by_op.append((ep, sname, cmp_res.extra))
+
+    req_missing_total = sum(len(items) for _, _, items in req_missing_by_op)
+    opt_missing_total = sum(len(items) for _, _, items in opt_missing_by_op)
+    extra_params_total = sum(len(items) for _, _, items in extra_params_by_op)
+    print(
+        f"Operation parameters ({len(matched_eps)} matched operations): "
+        f"{req_missing_total} missing required, "
+        f"{opt_missing_total} missing optional, "
+        f"{extra_params_total} undocumented extra"
+    )
+    if req_missing_by_op:
+        drift = True
+        print("  ERROR — REQUIRED parameters in docs never sent by lightercurl:")
+        for ep, sname, items in req_missing_by_op:
+            formatted = ", ".join(format_param(p) for p in items)
+            print(f"    ! {sname} ({format_ep(ep)}): {formatted}")
+    if opt_missing_by_op:
+        print("  Optional parameters in docs not yet sent by lightercurl:")
+        for ep, sname, items in opt_missing_by_op:
+            formatted = ", ".join(format_param(p) for p in items)
+            print(f"    ~ {sname} ({format_ep(ep)}): {formatted}")
+    if extra_params_by_op:
+        print("  Extra parameters sent by lightercurl not named in docs:")
+        for ep, sname, items in extra_params_by_op:
+            formatted = ", ".join(format_param(p) for p in items)
+            print(f"    ? {sname} ({format_ep(ep)}): {formatted}")
+
+    # --- 3. WebSocket Channels ---
     doc_ws_eff = doc_ws - set(IGNORED_DOC_WS_CHANNELS.keys())
     code_ws_eff = code_ws - set(EXTRA_CODE_WS_CHANNELS.keys())
     new_ws = sorted(doc_ws_eff - code_ws_eff)
@@ -451,7 +959,7 @@ def run_live_check(repo_root: Path, warn_only: bool) -> int:
         for ch in gone_ws:
             print(f"    - {ch}")
 
-    # --- 3. Error Codes ---
+    # --- 4. Error Codes ---
     doc_err_eff = set(doc_errs.keys()) - set(IGNORED_DOC_ERROR_CODES.keys())
     code_err_eff = set(code_errs.keys()) - set(EXTRA_CODE_ERROR_CODES.keys())
     new_errs = sorted(doc_err_eff - code_err_eff)
@@ -480,6 +988,8 @@ def run_live_check(repo_root: Path, warn_only: bool) -> int:
         print(f"  [extra endpoint] {format_ep(ep)} — {reason}")
     for ep, reason in sorted(IGNORED_DOC_ENDPOINTS.items()):
         print(f"  [excluded endpoint] {format_ep(ep)} — {reason}")
+    for (kind, method, path, loc, pname), reason in sorted(EXTRA_CODE_PARAMS.items()):
+        print(f"  [extra param] {format_ep((kind, method, path))} {loc}:{pname} — {reason}")
     for code, reason in sorted(EXTRA_CODE_ERROR_CODES.items()):
         print(f"  [extra status code] {code} — {reason}")
 

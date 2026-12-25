@@ -25,6 +25,12 @@ pub struct ReferralCode {
   #[view(get(const = false))]
   #[cfg_attr(feature = "serde", serde(default))]
   referral_code: Utf8Bytes,
+  /// Whether the account has already customized its referral code, if reported.
+  #[cfg_attr(
+    feature = "serde",
+    serde(default, skip_serializing_if = "Option::is_none")
+  )]
+  code_updated: Option<bool>,
 }
 
 /// Response envelope returned by `POST /api/v1/referral/kickback/update`.

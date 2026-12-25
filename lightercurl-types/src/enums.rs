@@ -3478,3 +3478,114 @@ impl FromStr for ExplorerStatsPeriod {
     }
   }
 }
+
+/// Fee tier category filter accepted by `GET /api/v1/feeTiers` (`filter` query parameter).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(
+  view = copy,
+  as_str(attrs(inline)),
+  display,
+  rename_all = "lowercase",
+  is(attrs(inline))
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+pub enum FeeTierFilter {
+  /// All available fee tiers (`"all"`, default).
+  #[default]
+  All,
+  /// Binary-options volume and LIT staking fee tiers (`"bo"`).
+  Bo,
+  /// Perpetual futures fee tiers (`"perps"`).
+  Perps,
+  /// Spot market fee tiers (`"spot"`).
+  Spot,
+}
+
+impl FromStr for FeeTierFilter {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "all" => Ok(Self::All),
+      "bo" => Ok(Self::Bo),
+      "perps" => Ok(Self::Perps),
+      "spot" => Ok(Self::Spot),
+      _ => Err(ParseEnumError::new("FeeTierFilter")),
+    }
+  }
+}
+
+/// Transfer history record filter accepted by `GET /api/v1/transfer/history` (`type` query
+/// parameter).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, View)]
+#[view(view = copy, as_str(attrs(inline)), display, is(attrs(inline)))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum TransferHistoryType {
+  /// All transfer history types (`"all"`, default).
+  #[default]
+  #[view(str = "all")]
+  #[cfg_attr(feature = "serde", serde(rename = "all"))]
+  All,
+  /// Internal L2 asset transfer (`"L2Transfer"`).
+  #[view(str = "L2Transfer")]
+  #[cfg_attr(feature = "serde", serde(rename = "L2Transfer"))]
+  L2Transfer,
+  /// Public pool share mint (`"L2MintShares"`).
+  #[view(str = "L2MintShares")]
+  #[cfg_attr(feature = "serde", serde(rename = "L2MintShares"))]
+  L2MintShares,
+  /// Public pool share burn (`"L2BurnShares"`).
+  #[view(str = "L2BurnShares")]
+  #[cfg_attr(feature = "serde", serde(rename = "L2BurnShares"))]
+  L2BurnShares,
+  /// Staking pool deposit (`"L2StakeAssets"`).
+  #[view(str = "L2StakeAssets")]
+  #[cfg_attr(feature = "serde", serde(rename = "L2StakeAssets"))]
+  L2StakeAssets,
+  /// Staking pool unstake (`"L2UnstakeAssets"`).
+  #[view(str = "L2UnstakeAssets")]
+  #[cfg_attr(feature = "serde", serde(rename = "L2UnstakeAssets"))]
+  L2UnstakeAssets,
+  /// Public pool creation (`"L2CreatePublicPool"`).
+  #[view(str = "L2CreatePublicPool")]
+  #[cfg_attr(feature = "serde", serde(rename = "L2CreatePublicPool"))]
+  L2CreatePublicPool,
+  /// Staking pool creation (`"L2CreateStakingPool"`).
+  #[view(str = "L2CreateStakingPool")]
+  #[cfg_attr(feature = "serde", serde(rename = "L2CreateStakingPool"))]
+  L2CreateStakingPool,
+  /// L1-initiated pool share burn (`"L1BurnShares"`).
+  #[view(str = "L1BurnShares")]
+  #[cfg_attr(feature = "serde", serde(rename = "L1BurnShares"))]
+  L1BurnShares,
+  /// L1-initiated unstake (`"L1UnstakeAssets"`).
+  #[view(str = "L1UnstakeAssets")]
+  #[cfg_attr(feature = "serde", serde(rename = "L1UnstakeAssets"))]
+  L1UnstakeAssets,
+  /// Referral program payout (`"ReferralProgramPayout"`).
+  #[view(str = "ReferralProgramPayout")]
+  #[cfg_attr(feature = "serde", serde(rename = "ReferralProgramPayout"))]
+  ReferralProgramPayout,
+}
+
+impl FromStr for TransferHistoryType {
+  type Err = ParseEnumError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "all" => Ok(Self::All),
+      "L2Transfer" => Ok(Self::L2Transfer),
+      "L2MintShares" => Ok(Self::L2MintShares),
+      "L2BurnShares" => Ok(Self::L2BurnShares),
+      "L2StakeAssets" => Ok(Self::L2StakeAssets),
+      "L2UnstakeAssets" => Ok(Self::L2UnstakeAssets),
+      "L2CreatePublicPool" => Ok(Self::L2CreatePublicPool),
+      "L2CreateStakingPool" => Ok(Self::L2CreateStakingPool),
+      "L1BurnShares" => Ok(Self::L1BurnShares),
+      "L1UnstakeAssets" => Ok(Self::L1UnstakeAssets),
+      "ReferralProgramPayout" => Ok(Self::ReferralProgramPayout),
+      _ => Err(ParseEnumError::new("TransferHistoryType")),
+    }
+  }
+}

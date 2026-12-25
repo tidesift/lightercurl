@@ -14,6 +14,7 @@
 
 use std::{
   collections::BTreeSet,
+  fmt::Write as _,
   thread,
   time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -79,7 +80,7 @@ use lightercurl::{
       PartnerStatsPeriod, PointsLeaderboardType, TokenAssetType, TokenMarketKind, TxType,
       UpDownCandleResolution,
     },
-    ids::{AccountIndex, ApiKeyIndex, MarketId},
+    ids::{AccountIndex, ApiKeyIndex, ClientOrderIndex, MarketId},
     ws::Subscription,
   },
 };
@@ -107,24 +108,32 @@ fn live_http_client(env: Environment) -> UreqHttpClient {
     .expect("official Lighter endpoint options are valid")
 }
 
-fn pick_active_perp_market_with_symbol(client: &UreqHttpClient) -> (MarketId, String) {
+fn pick_active_perp_market_with_symbol(
+  client: &UreqHttpClient,
+) -> Result<(MarketId, String), String> {
   let books = client
     .execute(&GetOrderBooks::all())
-    .expect("GET /api/v1/orderBooks failed")
+    .map_err(|err| format!("GET /api/v1/orderBooks failed: {err:?}"))?
     .into_body();
-  assert!(books.code().is_ok(), "orderBooks code != OK");
-  assert!(!books.order_books().is_empty(), "orderBooks list is empty");
+  if !books.code().is_ok() {
+    return Err(format!("orderBooks code != OK ({:?})", books.code()));
+  }
+  if books.order_books().is_empty() {
+    return Err(String::from("orderBooks list is empty"));
+  }
   let book = books
     .order_books()
     .iter()
     .find(|b| b.status() == MarketStatus::Active && b.market_type() == MarketType::Perp)
     .or_else(|| books.order_books().first())
-    .expect("at least one market");
-  (book.market_id(), book.symbol().to_owned())
+    .ok_or_else(|| String::from("orderBooks list is empty"))?;
+  Ok((book.market_id(), book.symbol().to_owned()))
 }
 
 fn pick_active_perp_market(client: &UreqHttpClient) -> MarketId {
-  pick_active_perp_market_with_symbol(client).0
+  pick_active_perp_market_with_symbol(client)
+    .expect("GET /api/v1/orderBooks failed")
+    .0
 }
 
 fn now_unix_sec() -> i64 {
@@ -165,10 +174,50 @@ fn api_error_code<E>(err: &HttpClientError<E>) -> Option<ErrorCode> {
   }
 }
 
-/// Unwraps `Ok(val)` or accepts only explicitly listed Lighter JSON `ErrorCode` values.
+fn record_failure(failures: &mut Vec<String>, label: &str, detail: impl std::fmt::Display) {
+  let entry = format!("{label}: {detail}");
+  eprintln!("FAIL {entry}");
+  failures.push(entry);
+}
+
+fn check_cond(failures: &mut Vec<String>, label: &str, cond: bool, detail: &str) {
+  if !cond {
+    record_failure(failures, label, detail);
+  }
+}
+
+fn finish_live_failures(suite: &str, failures: &[String]) {
+  if !failures.is_empty() {
+    let mut msg = format!("{suite} recorded {} failure(s):\n", failures.len());
+    for (idx, failure) in failures.iter().enumerate() {
+      let _ = writeln!(msg, "  {}. {failure}", idx + 1);
+    }
+    panic!("{msg}");
+  }
+}
+
+/// Returns `Some(val)` on success, or records `<label>: <err>` into `failures` and returns `None`.
+fn run_call<T, E: std::fmt::Debug>(
+  failures: &mut Vec<String>,
+  label: &str,
+  result: Result<T, HttpClientError<E>>,
+) -> Option<T> {
+  match result {
+    Ok(val) => Some(val),
+    Err(err) => {
+      record_failure(failures, label, format!("{err:?}"));
+      None
+    }
+  }
+}
+
+/// Returns `Some(val)` on success, `None` quietly on an explicitly allowed Lighter JSON
+/// `ErrorCode`, and otherwise records the unexpected error into `failures` and returns `None`.
 ///
-/// Transport errors, HTML/WAF blocks, and JSON / `strict-serde` decoding errors always panic.
-fn assert_ok_or_api_codes<T, E: std::fmt::Debug>(
+/// Transport errors, HTML/WAF blocks, and JSON / `strict-serde` decoding errors are always
+/// recorded as failures.
+fn run_call_or_api_codes<T, E: std::fmt::Debug>(
+  failures: &mut Vec<String>,
   label: &str,
   result: Result<T, HttpClientError<E>>,
   allowed: &[ErrorCode],
@@ -181,7 +230,8 @@ fn assert_ok_or_api_codes<T, E: std::fmt::Debug>(
       {
         return None;
       }
-      panic!("{label} failed unexpectedly: {err:?}");
+      record_failure(failures, label, format!("{err:?}"));
+      None
     }
   }
 }
@@ -199,116 +249,227 @@ fn pace_explorer() {
 }
 
 /// Exercises all 13 public Explorer API operations using identifiers derived from live answers,
+/// recording any failure into `failures` while continuing through all remaining calls, and
 /// returning `(discovered_log_hash, discovered_l1_commit_tx_hash)` for downstream REST lookups.
 fn tier0_explorer_reads(
   client: &UreqHttpClient,
   account_index: AccountIndex,
-  perp_symbol: &str,
+  perp_symbol: Option<&str>,
   fallback_tx_hash: Option<&str>,
-) -> (String, Option<String>) {
-  let exp_blocks = client
-    .execute(&GetExplorerBlocks::default().with_limit(5))
-    .expect("Explorer GET /blocks failed")
-    .into_body();
-  assert!(!exp_blocks.is_empty(), "Explorer /blocks returned empty");
-  let block_height = exp_blocks[0].block_height();
+  failures: &mut Vec<String>,
+) -> (Option<String>, Option<String>) {
+  let block_height = if let Some(resp) = run_call(
+    failures,
+    "GetExplorerBlocks (Explorer GET /blocks)",
+    client.execute(&GetExplorerBlocks),
+  ) {
+    let exp_blocks = resp.into_body();
+    check_cond(
+      failures,
+      "GetExplorerBlocks (Explorer GET /blocks)",
+      !exp_blocks.is_empty(),
+      "returned empty list",
+    );
+    exp_blocks.first().map(|b| b.block_height())
+  } else {
+    None
+  };
   pace_explorer();
 
-  let exp_block = client
-    .execute(&GetExplorerBlock::new(block_height))
-    .expect("Explorer GET /blocks/{blockId} failed")
-    .into_body();
-  assert_eq!(exp_block.block_number(), block_height);
+  if let Some(height) = block_height {
+    if let Some(resp) = run_call(
+      failures,
+      "GetExplorerBlock (Explorer GET /blocks/{blockId})",
+      client.execute(&GetExplorerBlock::new(height)),
+    ) {
+      let exp_block = resp.into_body();
+      check_cond(
+        failures,
+        "GetExplorerBlock (Explorer GET /blocks/{blockId})",
+        exp_block.block_number() == height,
+        "returned block_number did not match requested block height",
+      );
+    }
+    pace_explorer();
+  } else {
+    record_failure(
+      failures,
+      "GetExplorerBlock (Explorer GET /blocks/{blockId})",
+      "skipped: GetExplorerBlocks did not yield a block height",
+    );
+  }
+
+  let (batch_number, l1_commit_tx) = if let Some(resp) = run_call(
+    failures,
+    "GetExplorerBatches (Explorer GET /batches)",
+    client.execute(&GetExplorerBatches),
+  ) {
+    let exp_batches = resp.into_body();
+    check_cond(
+      failures,
+      "GetExplorerBatches (Explorer GET /batches)",
+      !exp_batches.is_empty(),
+      "returned empty list",
+    );
+    let bn = exp_batches.first().map(|b| b.batch_number());
+    let l1_tx = exp_batches
+      .iter()
+      .filter_map(|b| b.batch_details().and_then(|d| d.commit_tx_hash()))
+      .next()
+      .map(str::to_owned);
+    (bn, l1_tx)
+  } else {
+    (None, None)
+  };
   pace_explorer();
 
-  let exp_batches = client
-    .execute(&GetExplorerBatches::default().with_limit(5))
-    .expect("Explorer GET /batches failed")
-    .into_body();
-  assert!(!exp_batches.is_empty(), "Explorer /batches returned empty");
-  let batch_number = exp_batches[0].batch_number();
-  let l1_commit_tx = exp_batches
-    .iter()
-    .filter_map(|b| b.batch_details().and_then(|d| d.commit_tx_hash()))
-    .next()
-    .map(str::to_owned);
+  if let Some(bn) = batch_number {
+    if let Some(resp) = run_call(
+      failures,
+      "GetExplorerBatch (Explorer GET /batches/{batchId})",
+      client.execute(&GetExplorerBatch::new(bn)),
+    ) {
+      let exp_batch = resp.into_body();
+      check_cond(
+        failures,
+        "GetExplorerBatch (Explorer GET /batches/{batchId})",
+        exp_batch.batch_number() == bn,
+        "returned batch_number did not match requested batch number",
+      );
+    }
+    pace_explorer();
+  } else {
+    record_failure(
+      failures,
+      "GetExplorerBatch (Explorer GET /batches/{batchId})",
+      "skipped: GetExplorerBatches did not yield a batch number",
+    );
+  }
+
+  if let Some(resp) = run_call(
+    failures,
+    "GetExplorerMarkets (Explorer GET /markets)",
+    client.execute(&GetExplorerMarkets),
+  ) {
+    check_cond(
+      failures,
+      "GetExplorerMarkets (Explorer GET /markets)",
+      !resp.into_body().is_empty(),
+      "returned empty list",
+    );
+  }
   pace_explorer();
 
-  let exp_batch = client
-    .execute(&GetExplorerBatch::new(batch_number))
-    .expect("Explorer GET /batches/{batchId} failed")
-    .into_body();
-  assert_eq!(exp_batch.batch_number(), batch_number);
-  pace_explorer();
-
-  let exp_markets = client
-    .execute(&GetExplorerMarkets)
-    .expect("Explorer GET /markets failed")
-    .into_body();
-  assert!(!exp_markets.is_empty(), "Explorer /markets returned empty");
-  pace_explorer();
-
-  let exp_total = client
-    .execute(&GetExplorerTotal)
-    .expect("Explorer GET /total failed")
-    .into_body();
-  assert!(exp_total.blocks() > 0, "Explorer /total blocks <= 0");
+  if let Some(resp) = run_call(
+    failures,
+    "GetExplorerTotal (Explorer GET /total)",
+    client.execute(&GetExplorerTotal),
+  ) {
+    check_cond(
+      failures,
+      "GetExplorerTotal (Explorer GET /total)",
+      resp.into_body().blocks() > 0,
+      "blocks <= 0",
+    );
+  }
   pace_explorer();
 
   let account_param = account_index.to_string();
-  let exp_acc_logs = client
-    .execute(&GetExplorerAccountLogs::new(account_param.clone()).with_limit(5))
-    .expect("Explorer GET /accounts/{param}/logs failed")
-    .into_body();
+  let exp_acc_log_hash = run_call(
+    failures,
+    "GetExplorerAccountLogs (Explorer GET /accounts/{param}/logs)",
+    client.execute(&GetExplorerAccountLogs::new(account_param.clone()).with_limit(5)),
+  )
+  .and_then(|resp| resp.into_body().first().map(|l| l.hash().to_owned()));
   pace_explorer();
 
-  let _exp_acc_assets = client
-    .execute(&GetExplorerAccountAssets::new(account_param.clone()))
-    .expect("Explorer GET /accounts/{param}/assets failed")
-    .into_body();
-  pace_explorer();
-
-  let _exp_acc_positions = client
-    .execute(&GetExplorerAccountPositions::new(account_param))
-    .expect("Explorer GET /accounts/{param}/positions failed")
-    .into_body();
-  pace_explorer();
-
-  let exp_mkt_logs = client
-    .execute(&GetExplorerMarketLogs::new(perp_symbol.to_owned()).with_limit(5))
-    .expect("Explorer GET /markets/{symbol}/logs failed")
-    .into_body();
-  pace_explorer();
-
-  let log_hash = exp_acc_logs
-    .first()
-    .map(|l| l.hash().to_owned())
-    .or_else(|| exp_mkt_logs.first().map(|l| l.hash().to_owned()))
-    .or_else(|| fallback_tx_hash.map(str::to_owned))
-    .expect("expected at least one live Explorer or trade tx hash");
-
-  let exp_log = client
-    .execute(&GetExplorerLog::new(log_hash.clone()))
-    .expect("Explorer GET /logs/{hash} failed")
-    .into_body();
-  assert_eq!(exp_log.hash(), log_hash.as_str());
-  pace_explorer();
-
-  let exp_search = client
-    .execute(&SearchExplorer::new(block_height.to_string()))
-    .expect("Explorer GET /search failed")
-    .into_body();
-  assert!(!exp_search.is_empty(), "Explorer /search returned empty");
-  pace_explorer();
-
-  let exp_tx_stats = client
-    .execute(&GetExplorerTxStats::new(ExplorerStatsPeriod::OneHour))
-    .expect("Explorer GET /stats/tx failed")
-    .into_body();
-  assert!(
-    !exp_tx_stats.data().chart().types().is_empty(),
-    "Explorer /stats/tx chart types empty"
+  let _ = run_call(
+    failures,
+    "GetExplorerAccountAssets (Explorer GET /accounts/{param}/assets)",
+    client.execute(&GetExplorerAccountAssets::new(account_param.clone())),
   );
+  pace_explorer();
+
+  let _ = run_call(
+    failures,
+    "GetExplorerAccountPositions (Explorer GET /accounts/{param}/positions)",
+    client.execute(&GetExplorerAccountPositions::new(account_param)),
+  );
+  pace_explorer();
+
+  let exp_mkt_log_hash = if let Some(sym) = perp_symbol {
+    let hash = run_call(
+      failures,
+      "GetExplorerMarketLogs (Explorer GET /markets/{symbol}/logs)",
+      client.execute(&GetExplorerMarketLogs::new(sym.to_owned()).with_limit(5)),
+    )
+    .and_then(|resp| resp.into_body().first().map(|l| l.hash().to_owned()));
+    pace_explorer();
+    hash
+  } else {
+    record_failure(
+      failures,
+      "GetExplorerMarketLogs (Explorer GET /markets/{symbol}/logs)",
+      "skipped: active perp market symbol unavailable from GetOrderBooks",
+    );
+    None
+  };
+
+  let log_hash = exp_acc_log_hash
+    .or(exp_mkt_log_hash)
+    .or_else(|| fallback_tx_hash.map(str::to_owned));
+
+  if let Some(ref hash) = log_hash {
+    if let Some(resp) = run_call(
+      failures,
+      "GetExplorerLog (Explorer GET /logs/{hash})",
+      client.execute(&GetExplorerLog::new(hash.clone())),
+    ) {
+      check_cond(
+        failures,
+        "GetExplorerLog (Explorer GET /logs/{hash})",
+        resp.into_body().hash() == hash.as_str(),
+        "returned hash did not match requested hash",
+      );
+    }
+    pace_explorer();
+  } else {
+    record_failure(
+      failures,
+      "GetExplorerLog (Explorer GET /logs/{hash})",
+      "skipped: no live Explorer or trade tx hash available",
+    );
+  }
+
+  let search_query = block_height
+    .map(|h| h.to_string())
+    .unwrap_or_else(|| account_index.to_string());
+  if let Some(resp) = run_call(
+    failures,
+    "SearchExplorer (Explorer GET /search)",
+    client.execute(&SearchExplorer::new(search_query)),
+  ) {
+    check_cond(
+      failures,
+      "SearchExplorer (Explorer GET /search)",
+      !resp.into_body().is_empty(),
+      "returned empty list",
+    );
+  }
+  pace_explorer();
+
+  if let Some(resp) = run_call(
+    failures,
+    "GetExplorerTxStats (Explorer GET /stats/tx)",
+    client.execute(&GetExplorerTxStats::new(ExplorerStatsPeriod::OneHour)),
+  ) {
+    check_cond(
+      failures,
+      "GetExplorerTxStats (Explorer GET /stats/tx)",
+      !resp.into_body().data().chart().types().is_empty(),
+      "chart types empty",
+    );
+  }
 
   (log_hash, l1_commit_tx)
 }
@@ -320,259 +481,512 @@ fn tier0_public_rest_strict_serde() {
   // HTTP GET, it mutates testnet state by creating accounts and dispensing test funds.
   let env = target_environment();
   let client = live_http_client(env);
+  let mut failures = Vec::new();
 
-  let status_resp = client.execute(&GetStatus).expect("GET / failed");
-  assert_eq!(status_resp.status().as_u16(), 200);
-  assert_eq!(status_resp.into_body().status(), 200);
+  if let Some(status_resp) = run_call(
+    &mut failures,
+    "GetStatus (GET /)",
+    client.execute(&GetStatus),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetStatus (GET /)",
+      status_resp.status().as_u16() == 200,
+      "HTTP status != 200",
+    );
+    check_cond(
+      &mut failures,
+      "GetStatus (GET /)",
+      status_resp.into_body().status() == 200,
+      "body status != 200",
+    );
+  }
   pace();
 
-  let contract = client
-    .execute(&GetContractAddress)
-    .expect("GET /info failed")
-    .into_body();
-  assert!(!contract.contract_address().is_zero());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetContractAddress (GET /info)",
+    client.execute(&GetContractAddress),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetContractAddress (GET /info)",
+      !resp.into_body().contract_address().is_zero(),
+      "contract_address is zero",
+    );
+  }
   pace();
 
-  let sys_cfg = client
-    .execute(&GetSystemConfig)
-    .expect("GET /api/v1/systemConfig failed")
-    .into_body();
-  assert!(sys_cfg.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetSystemConfig (GET /api/v1/systemConfig)",
+    client.execute(&GetSystemConfig),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetSystemConfig (GET /api/v1/systemConfig)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let l1 = client
-    .execute(&GetLayer1BasicInfo)
-    .expect("GET /api/v1/layer1BasicInfo failed")
-    .into_body();
-  assert!(l1.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetLayer1BasicInfo (GET /api/v1/layer1BasicInfo)",
+    client.execute(&GetLayer1BasicInfo),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetLayer1BasicInfo (GET /api/v1/layer1BasicInfo)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let delay = client
-    .execute(&GetWithdrawalDelay)
-    .expect("GET /api/v1/withdrawalDelay failed")
-    .into_body();
-  assert!(delay.seconds() >= 0);
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetWithdrawalDelay (GET /api/v1/withdrawalDelay)",
+    client.execute(&GetWithdrawalDelay),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetWithdrawalDelay (GET /api/v1/withdrawalDelay)",
+      resp.into_body().seconds() >= 0,
+      "seconds < 0",
+    );
+  }
   pace();
 
-  let ann = client
-    .execute(&GetAnnouncements)
-    .expect("GET /api/v1/announcement failed")
-    .into_body();
-  assert!(ann.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetAnnouncements (GET /api/v1/announcement)",
+    client.execute(&GetAnnouncements),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetAnnouncements (GET /api/v1/announcement)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let tiers = client
-    .execute(&GetFeeTiers)
-    .expect("GET /api/v1/feeTiers failed")
-    .into_body();
-  assert!(!tiers.user_tiers().is_empty());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetFeeTiers (GET /api/v1/feeTiers)",
+    client.execute(&GetFeeTiers::new()),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetFeeTiers (GET /api/v1/feeTiers)",
+      !resp.into_body().user_tiers().is_empty(),
+      "user_tiers is empty",
+    );
+  }
   pace();
 
   // `GET /api/v1/currentHeight` is served on Testnet (`HTTP 200 {"code":200,"height":...}`),
   // whereas Mainnet CloudFront blocks this path (`HTTP 403 Forbidden`,
   // `X-Cache: Error from cloudfront`, HTML "Request blocked").
   if env == Environment::LIGHTER_TESTNET {
-    let height = client
-      .execute(&GetCurrentHeight)
-      .expect("GET /api/v1/currentHeight failed")
-      .into_body();
-    assert!(height.code().is_ok());
-    assert!(height.height().get() > 0);
+    if let Some(resp) = run_call(
+      &mut failures,
+      "GetCurrentHeight (GET /api/v1/currentHeight)",
+      client.execute(&GetCurrentHeight),
+    ) {
+      let height = resp.into_body();
+      check_cond(
+        &mut failures,
+        "GetCurrentHeight (GET /api/v1/currentHeight)",
+        height.code().is_ok() && height.height().get() > 0,
+        "code != OK or height <= 0",
+      );
+    }
     pace();
   }
 
-  let (market_id, market_symbol) = pick_active_perp_market_with_symbol(&client);
+  let (market_id, market_symbol) = match pick_active_perp_market_with_symbol(&client) {
+    Ok((mid, sym)) => (Some(mid), Some(sym)),
+    Err(err) => {
+      record_failure(&mut failures, "GetOrderBooks (GET /api/v1/orderBooks)", err);
+      (None, None)
+    }
+  };
   pace();
 
-  let details = client
-    .execute(&GetOrderBookDetails::all())
-    .expect("GET /api/v1/orderBookDetails failed")
-    .into_body();
-  assert!(details.code().is_ok());
-  pace();
-
-  let orders = client
-    .execute(&GetOrderBookOrders::new(market_id, 10))
-    .expect("GET /api/v1/orderBookOrders failed")
-    .into_body();
-  assert!(orders.code().is_ok());
-  pace();
-
-  let recent = client
-    .execute(&GetRecentTrades::new(market_id, 5))
-    .expect("GET /api/v1/recentTrades failed")
-    .into_body();
-  assert!(recent.code().is_ok());
-  let recent_account = recent
-    .trades()
-    .first()
-    .map(|t| t.ask_account_id())
-    .unwrap_or(AccountIndex::LLP);
-  let recent_tx_hash = recent.trades().first().map(|t| t.tx_hash().to_owned());
-  pace();
-
-  // `GET /api/v1/trades` works without an auth token on both Mainnet and Testnet for market
-  // history; its authenticated account-filtered path is also covered in Tier 1.
-  let trades = client
-    .execute(&GetTrades::new(TradeSortBy::Timestamp, 5).with_market_id(market_id))
-    .expect("GET /api/v1/trades failed")
-    .into_body();
-  assert!(trades.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetOrderBookDetails (GET /api/v1/orderBookDetails)",
+    client.execute(&GetOrderBookDetails::all()),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetOrderBookDetails (GET /api/v1/orderBookDetails)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
   let now_sec = now_unix_sec();
   let now_ms = now_sec * 1_000;
-  let candles = client
-    .execute(&GetCandles::new(
-      market_id,
-      CandleResolution::OneHour,
-      now_ms - 86_400_000,
-      now_ms,
-      5,
-    ))
-    .expect("GET /api/v1/candles failed")
-    .into_body();
-  assert!(candles.code().is_ok());
+  let mut recent_account = AccountIndex::LLP;
+  let mut recent_tx_hash = None;
+
+  if let Some(mid) = market_id {
+    if let Some(resp) = run_call(
+      &mut failures,
+      "GetOrderBookOrders (GET /api/v1/orderBookOrders)",
+      client.execute(&GetOrderBookOrders::new(mid, 10)),
+    ) {
+      check_cond(
+        &mut failures,
+        "GetOrderBookOrders (GET /api/v1/orderBookOrders)",
+        resp.into_body().code().is_ok(),
+        "code != OK",
+      );
+    }
+    pace();
+
+    if let Some(resp) = run_call(
+      &mut failures,
+      "GetRecentTrades (GET /api/v1/recentTrades)",
+      client.execute(&GetRecentTrades::new(mid, 5)),
+    ) {
+      let recent = resp.into_body();
+      check_cond(
+        &mut failures,
+        "GetRecentTrades (GET /api/v1/recentTrades)",
+        recent.code().is_ok(),
+        "code != OK",
+      );
+      if let Some(first) = recent.trades().first() {
+        recent_account = first.ask_account_id();
+        recent_tx_hash = Some(first.tx_hash().to_owned());
+      }
+    }
+    pace();
+
+    // `GET /api/v1/trades` works without an auth token on both Mainnet and Testnet for market
+    // history; its authenticated account-filtered path is also covered in Tier 1.
+    if let Some(resp) = run_call(
+      &mut failures,
+      "GetTrades (GET /api/v1/trades)",
+      client.execute(&GetTrades::new(TradeSortBy::Timestamp, 5).with_market_id(mid)),
+    ) {
+      check_cond(
+        &mut failures,
+        "GetTrades (GET /api/v1/trades)",
+        resp.into_body().code().is_ok(),
+        "code != OK",
+      );
+    }
+    pace();
+
+    if let Some(resp) = run_call(
+      &mut failures,
+      "GetCandles (GET /api/v1/candles)",
+      client.execute(&GetCandles::new(
+        mid,
+        CandleResolution::OneHour,
+        now_ms - 86_400_000,
+        now_ms,
+        5,
+      )),
+    ) {
+      check_cond(
+        &mut failures,
+        "GetCandles (GET /api/v1/candles)",
+        resp.into_body().code().is_ok(),
+        "code != OK",
+      );
+    }
+    pace();
+
+    if let Some(resp) = run_call(
+      &mut failures,
+      "GetMarkPriceCandles (GET /api/v1/markPriceCandles)",
+      client.execute(&GetMarkPriceCandles::new(
+        mid,
+        CandleResolution::OneHour,
+        now_ms - 86_400_000,
+        now_ms,
+        5,
+      )),
+    ) {
+      check_cond(
+        &mut failures,
+        "GetMarkPriceCandles (GET /api/v1/markPriceCandles)",
+        resp.into_body().code().is_ok(),
+        "code != OK",
+      );
+    }
+    pace();
+  } else {
+    for skipped in [
+      "GetOrderBookOrders (GET /api/v1/orderBookOrders)",
+      "GetRecentTrades (GET /api/v1/recentTrades)",
+      "GetTrades (GET /api/v1/trades)",
+      "GetCandles (GET /api/v1/candles)",
+      "GetMarkPriceCandles (GET /api/v1/markPriceCandles)",
+    ] {
+      record_failure(
+        &mut failures,
+        skipped,
+        "skipped: active market_id unavailable from GetOrderBooks",
+      );
+    }
+  }
+
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetFundingRates (GET /api/v1/funding-rates)",
+    client.execute(&GetFundingRates),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetFundingRates (GET /api/v1/funding-rates)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let mark_candles = client
-    .execute(&GetMarkPriceCandles::new(
-      market_id,
-      CandleResolution::OneHour,
-      now_ms - 86_400_000,
-      now_ms,
-      5,
-    ))
-    .expect("GET /api/v1/markPriceCandles failed")
-    .into_body();
-  assert!(mark_candles.code().is_ok());
+  if let Some(mid) = market_id {
+    if let Some(resp) = run_call(
+      &mut failures,
+      "GetFundings (GET /api/v1/fundings)",
+      client.execute(&GetFundings::new(
+        mid,
+        CandleResolution::OneHour,
+        now_sec - 86_400,
+        now_sec,
+        5,
+      )),
+    ) {
+      check_cond(
+        &mut failures,
+        "GetFundings (GET /api/v1/fundings)",
+        resp.into_body().code().is_ok(),
+        "code != OK",
+      );
+    }
+    pace();
+  } else {
+    record_failure(
+      &mut failures,
+      "GetFundings (GET /api/v1/fundings)",
+      "skipped: active market_id unavailable from GetOrderBooks",
+    );
+  }
+
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetExchangeStats (GET /api/v1/exchangeStats)",
+    client.execute(&GetExchangeStats),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetExchangeStats (GET /api/v1/exchangeStats)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let fr = client
-    .execute(&GetFundingRates)
-    .expect("GET /api/v1/funding-rates failed")
-    .into_body();
-  assert!(fr.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetAssetDetails (GET /api/v1/assetDetails)",
+    client.execute(&GetAssetDetails::all()),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetAssetDetails (GET /api/v1/assetDetails)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let fundings = client
-    .execute(&GetFundings::new(
-      market_id,
-      CandleResolution::OneHour,
-      now_sec - 86_400,
-      now_sec,
-      5,
-    ))
-    .expect("GET /api/v1/fundings failed")
-    .into_body();
-  assert!(fundings.code().is_ok());
+  let charts_op = match market_id {
+    Some(mid) => GetMarketPriceCharts::all().with_market_ids(vec![mid]),
+    None => GetMarketPriceCharts::all(),
+  };
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetMarketPriceCharts (GET /api/v1/marketPriceCharts)",
+    client.execute(&charts_op),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetMarketPriceCharts (GET /api/v1/marketPriceCharts)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let stats = client
-    .execute(&GetExchangeStats)
-    .expect("GET /api/v1/exchangeStats failed")
-    .into_body();
-  assert!(stats.code().is_ok());
-  pace();
-
-  let assets = client
-    .execute(&GetAssetDetails::all())
-    .expect("GET /api/v1/assetDetails failed")
-    .into_body();
-  assert!(assets.code().is_ok());
-  pace();
-
-  let charts = client
-    .execute(&GetMarketPriceCharts::all().with_market_ids(vec![market_id]))
-    .expect("GET /api/v1/marketPriceCharts failed")
-    .into_body();
-  assert!(charts.code().is_ok());
-  pace();
-
-  let acc = client
-    .execute(&GetAccount::by_index(recent_account))
-    .expect("GET /api/v1/account failed")
-    .into_body();
-  assert!(acc.code().is_ok());
-  let l1_address = acc.accounts().first().map(|a| a.l1_address());
+  let l1_address = if let Some(resp) = run_call(
+    &mut failures,
+    "GetAccount (GET /api/v1/account)",
+    client.execute(&GetAccount::by_index(recent_account)),
+  ) {
+    let acc = resp.into_body();
+    check_cond(
+      &mut failures,
+      "GetAccount (GET /api/v1/account)",
+      acc.code().is_ok(),
+      "code != OK",
+    );
+    acc.accounts().first().map(|a| a.l1_address())
+  } else {
+    None
+  };
   pace();
 
   if let Some(l1_addr) = l1_address {
-    let sub_accts = client
-      .execute(&GetAccountsByL1Address::new(l1_addr))
-      .expect("GET /api/v1/accountsByL1Address failed")
-      .into_body();
-    assert!(sub_accts.code().is_ok());
+    if let Some(resp) = run_call(
+      &mut failures,
+      "GetAccountsByL1Address (GET /api/v1/accountsByL1Address)",
+      client.execute(&GetAccountsByL1Address::new(l1_addr)),
+    ) {
+      check_cond(
+        &mut failures,
+        "GetAccountsByL1Address (GET /api/v1/accountsByL1Address)",
+        resp.into_body().code().is_ok(),
+        "code != OK",
+      );
+    }
     pace();
+  } else {
+    record_failure(
+      &mut failures,
+      "GetAccountsByL1Address (GET /api/v1/accountsByL1Address)",
+      "skipped: L1 address unavailable from GetAccount",
+    );
   }
 
-  let api_keys = client
-    .execute(&GetApiKeys::all(recent_account))
-    .expect("GET /api/v1/apikeys failed")
-    .into_body();
-  assert!(api_keys.code().is_ok());
-  let live_key_idx = api_keys
-    .api_keys()
-    .iter()
-    .map(|k| k.api_key_index())
-    .find(|k| !k.is_nil())
-    .unwrap_or(ZERO_API_KEY_INDEX);
+  let live_key_idx = if let Some(resp) = run_call(
+    &mut failures,
+    "GetApiKeys (GET /api/v1/apikeys)",
+    client.execute(&GetApiKeys::all(recent_account)),
+  ) {
+    let api_keys = resp.into_body();
+    check_cond(
+      &mut failures,
+      "GetApiKeys (GET /api/v1/apikeys)",
+      api_keys.code().is_ok(),
+      "code != OK",
+    );
+    api_keys
+      .api_keys()
+      .iter()
+      .map(|k| k.api_key_index())
+      .find(|k| !k.is_nil())
+      .unwrap_or(ZERO_API_KEY_INDEX)
+  } else {
+    ZERO_API_KEY_INDEX
+  };
   pace();
 
-  if let Some(resp) = assert_ok_or_api_codes(
-    "GET /api/v1/nextNonce",
+  if let Some(resp) = run_call_or_api_codes(
+    &mut failures,
+    "GetNextNonce (GET /api/v1/nextNonce)",
     client.execute(&GetNextNonce::new(recent_account, live_key_idx)),
     &[
       ErrorCode::ACCOUNT_NONCE_NOT_FOUND,
       ErrorCode::API_KEY_NOT_FOUND,
     ],
   ) {
-    assert!(resp.into_body().code().is_ok());
+    check_cond(
+      &mut failures,
+      "GetNextNonce (GET /api/v1/nextNonce)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
   }
   pace();
 
-  let meta = client
-    .execute(&GetAccountMetadata::by_index(AccountIndex::LLP))
-    .expect("GET /api/v1/accountMetadata failed")
-    .into_body();
-  assert!(meta.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetAccountMetadata (GET /api/v1/accountMetadata)",
+    client.execute(&GetAccountMetadata::by_index(AccountIndex::LLP)),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetAccountMetadata (GET /api/v1/accountMetadata)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let agg = client
-    .execute(&GetAggregatedTrades::new(AccountIndex::LLP).with_limit(3))
-    .expect("GET /api/v1/aggregatedTrades failed")
-    .into_body();
-  assert!(agg.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetAggregatedTrades (GET /api/v1/aggregatedTrades)",
+    client.execute(&GetAggregatedTrades::new(AccountIndex::LLP).with_limit(3)),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetAggregatedTrades (GET /api/v1/aggregatedTrades)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
   // Note: `filter="account_index"` with a non-zero `account_index` requires auth
   // (`HTTP 400 {"code":20001,"message":"invalid param : auth query param and Authorization header are empty"}`),
   // whereas `filter="all"` is an open public read on both Mainnet and Testnet.
-  let pools = client
-    .execute(&GetPublicPoolsMetadata::new(0, 5).with_filter("all"))
-    .expect("GET /api/v1/publicPoolsMetadata failed")
-    .into_body();
-  assert!(pools.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetPublicPoolsMetadata (GET /api/v1/publicPoolsMetadata)",
+    client.execute(&GetPublicPoolsMetadata::new(0, 5).with_filter("all")),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetPublicPoolsMetadata (GET /api/v1/publicPoolsMetadata)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let transfer_fee = client
-    .execute(&GetTransferFeeInfo::new(recent_account))
-    .expect("GET /api/v1/transferFeeInfo failed")
-    .into_body();
-  assert!(transfer_fee.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetTransferFeeInfo (GET /api/v1/transferFeeInfo)",
+    client.execute(&GetTransferFeeInfo::new(recent_account)),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetTransferFeeInfo (GET /api/v1/transferFeeInfo)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let networks = client
-    .execute(&GetBridgeSupportedNetworks)
-    .expect("GET /api/v1/deposit/networks failed")
-    .into_body();
-  assert!(networks.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetBridgeSupportedNetworks (GET /api/v1/deposit/networks)",
+    client.execute(&GetBridgeSupportedNetworks),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetBridgeSupportedNetworks (GET /api/v1/deposit/networks)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let _leaderboard = client
-    .execute(&GetLeaderboard::new(PointsLeaderboardType::Weekly))
-    .expect("GET /api/v1/leaderboard failed")
-    .into_body();
+  let _ = run_call(
+    &mut failures,
+    "GetLeaderboard (GET /api/v1/leaderboard)",
+    client.execute(&GetLeaderboard::new(PointsLeaderboardType::Weekly)),
+  );
   pace();
 
   // Run all 13 Explorer reads mid-suite so the separate Explorer host executes while the REST
@@ -580,236 +994,432 @@ fn tier0_public_rest_strict_serde() {
   let (log_hash, l1_commit_tx) = tier0_explorer_reads(
     &client,
     recent_account,
-    &market_symbol,
+    market_symbol.as_deref(),
     recent_tx_hash.as_deref(),
+    &mut failures,
   );
   pace();
 
-  let tx_rec = client
-    .execute(&GetTx::by_hash(log_hash.clone()))
-    .expect("GET /api/v1/tx failed")
-    .into_body();
-  assert_eq!(tx_rec.hash(), log_hash.as_str());
-  pace();
+  if let Some(hash) = log_hash {
+    if let Some(resp) = run_call(
+      &mut failures,
+      "GetTx (GET /api/v1/tx)",
+      client.execute(&GetTx::by_hash(hash.clone())),
+    ) {
+      check_cond(
+        &mut failures,
+        "GetTx (GET /api/v1/tx)",
+        resp.into_body().hash() == hash.as_str(),
+        "returned hash did not match requested hash",
+      );
+    }
+    pace();
+  } else {
+    record_failure(
+      &mut failures,
+      "GetTx (GET /api/v1/tx)",
+      "skipped: no live Explorer or trade tx hash available",
+    );
+  }
 
   // No public Lighter REST or Explorer endpoint exposes an Ethereum L1 priority-op
   // (`L1Deposit`/`L1ChangePubKey`) tx hash. Both Mainnet and Testnet answer
   // `HTTP 400 {"code":21500,"message":"transaction not found"}` for non-priority-op L1 hashes
   // (such as a rollup batch `commit_tx_hash` or CCTP `batch_claim_tx_hash`).
   let l1_hash_probe = l1_commit_tx.unwrap_or_else(|| ZERO_L1_TX_HASH.to_owned());
-  if let Some(resp) = assert_ok_or_api_codes(
-    "GET /api/v1/txFromL1TxHash",
+  if let Some(resp) = run_call_or_api_codes(
+    &mut failures,
+    "GetTxFromL1TxHash (GET /api/v1/txFromL1TxHash)",
     client.execute(&GetTxFromL1TxHash::new(l1_hash_probe)),
     &[ErrorCode::TX_NOT_FOUND],
   ) {
-    assert!(!resp.into_body().hash().is_empty());
+    check_cond(
+      &mut failures,
+      "GetTxFromL1TxHash (GET /api/v1/txFromL1TxHash)",
+      !resp.into_body().hash().is_empty(),
+      "returned empty hash",
+    );
   }
   pace();
 
-  let lease_opts = client
-    .execute(&GetLeaseOptions)
-    .expect("GET /api/v1/leaseOptions failed")
-    .into_body();
-  assert!(lease_opts.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetLeaseOptions (GET /api/v1/leaseOptions)",
+    client.execute(&GetLeaseOptions),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetLeaseOptions (GET /api/v1/leaseOptions)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let metrics = client
-    .execute(&GetExchangeMetrics::new(
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetExchangeMetrics (GET /api/v1/exchangeMetrics)",
+    client.execute(&GetExchangeMetrics::new(
       ExchangeMetricPeriod::Week,
       ExchangeMetricKind::Volume,
-    ))
-    .expect("GET /api/v1/exchangeMetrics failed")
-    .into_body();
-  assert!(metrics.code().is_ok());
-  pace();
-
-  let exec_stats = client
-    .execute(&GetExecuteStats::new(ExecuteStatsPeriod::Day))
-    .expect("GET /api/v1/executeStats failed")
-    .into_body();
-  assert_eq!(exec_stats.period(), ExecuteStatsPeriod::Day);
-  pace();
-
-  let pstats = client
-    .execute(&GetPartnerStats::new(AccountIndex::new(0)).with_period("7d"))
-    .expect("GET /api/v1/partnerStats failed")
-    .into_body();
-  assert!(pstats.code().is_ok());
-  pace();
-
-  let pstats_v2 = client
-    .execute(
-      &GetPartnerStatsV2::new(vec![AccountIndex::new(0), AccountIndex::LLP])
-        .with_period(PartnerStatsPeriod::SevenDays),
-    )
-    .expect("GET /api/v2/partnerStats failed")
-    .into_body();
-  assert!(pstats_v2.code().is_ok());
-  assert_eq!(pstats_v2.accounts().len(), 2);
-  pace();
-
-  let oracle = client
-    .execute(&GetPriceOracleInfo::all())
-    .expect("GET /api/v1/priceOracleInfo failed")
-    .into_body();
-  assert!(oracle.code().is_ok());
-  pace();
-
-  let events = client
-    .execute(&GetEvents::new().with_limit(2))
-    .expect("GET /api/v1/events failed")
-    .into_body();
-  assert!(events.code().is_ok());
-  if let Some(op_idx) = events
-    .events()
-    .iter()
-    .flat_map(|ev| ev.order_books().iter())
-    .map(|ob| ob.operator_account_index())
-    .next()
-  {
-    pace();
-    let op_mkts = client
-      .execute(&GetOperatorMarkets::new(op_idx).with_limit(5))
-      .expect("GET /api/v1/operatorMarkets failed")
-      .into_body();
-    assert!(op_mkts.code().is_ok());
+    )),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetExchangeMetrics (GET /api/v1/exchangeMetrics)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
   }
   pace();
 
-  let ud_candles = client
-    .execute(
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetExecuteStats (GET /api/v1/executeStats)",
+    client.execute(&GetExecuteStats::new(ExecuteStatsPeriod::Day)),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetExecuteStats (GET /api/v1/executeStats)",
+      resp.into_body().period() == ExecuteStatsPeriod::Day,
+      "returned period != Day",
+    );
+  }
+  pace();
+
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetPartnerStats (GET /api/v1/partnerStats)",
+    client.execute(&GetPartnerStats::new(AccountIndex::new(0)).with_period("7d")),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetPartnerStats (GET /api/v1/partnerStats)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
+  pace();
+
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetPartnerStatsV2 (GET /api/v2/partnerStats)",
+    client.execute(
+      &GetPartnerStatsV2::new(vec![AccountIndex::new(0), AccountIndex::LLP])
+        .with_period(PartnerStatsPeriod::SevenDays),
+    ),
+  ) {
+    let pstats_v2 = resp.into_body();
+    check_cond(
+      &mut failures,
+      "GetPartnerStatsV2 (GET /api/v2/partnerStats)",
+      pstats_v2.code().is_ok() && pstats_v2.accounts().len() == 2,
+      "code != OK or accounts.len() != 2",
+    );
+  }
+  pace();
+
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetPriceOracleInfo (GET /api/v1/priceOracleInfo)",
+    client.execute(&GetPriceOracleInfo::all()),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetPriceOracleInfo (GET /api/v1/priceOracleInfo)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
+  pace();
+
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetEvents (GET /api/v1/events)",
+    client.execute(&GetEvents::new().with_limit(2)),
+  ) {
+    let events = resp.into_body();
+    check_cond(
+      &mut failures,
+      "GetEvents (GET /api/v1/events)",
+      events.code().is_ok(),
+      "code != OK",
+    );
+    if let Some(op_idx) = events
+      .events()
+      .iter()
+      .flat_map(|ev| ev.order_books().iter())
+      .map(|ob| ob.operator_account_index())
+      .next()
+    {
+      pace();
+      if let Some(op_resp) = run_call(
+        &mut failures,
+        "GetOperatorMarkets (GET /api/v1/operatorMarkets)",
+        client.execute(&GetOperatorMarkets::new(op_idx).with_limit(5)),
+      ) {
+        check_cond(
+          &mut failures,
+          "GetOperatorMarkets (GET /api/v1/operatorMarkets)",
+          op_resp.into_body().code().is_ok(),
+          "code != OK",
+        );
+      }
+    }
+  } else {
+    record_failure(
+      &mut failures,
+      "GetOperatorMarkets (GET /api/v1/operatorMarkets)",
+      "skipped: GetEvents failed to yield an operator account index",
+    );
+  }
+  pace();
+
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetUpDownCandles (GET /api/v1/upDownCandles)",
+    client.execute(
       &GetUpDownCandles::new("btc", "5m", now_sec - 3600, now_sec)
         .with_resolution(UpDownCandleResolution::ThirtySeconds)
         .with_limit(5),
-    )
-    .expect("GET /api/v1/upDownCandles failed")
-    .into_body();
-  assert!(ud_candles.code().is_ok());
-  pace();
-
-  let duel_metrics = client
-    .execute(&GetGuildDuelMetrics)
-    .expect("GET /api/v1/guild/duel/metrics failed")
-    .into_body();
-  assert!(duel_metrics.code().is_ok());
-  pace();
-
-  let guild_list = client
-    .execute(&GetGuildList::new().with_limit(3))
-    .expect("GET /api/v1/guild/list failed")
-    .into_body();
-  assert!(guild_list.code().is_ok());
-  if let Some(first_guild) = guild_list.guilds().first() {
-    pace();
-    let guild = client
-      .execute(&GetGuild::new(first_guild.guild_id()).with_include_positions(true))
-      .expect("GET /api/v1/guild failed")
-      .into_body();
-    assert!(guild.code().is_ok());
+    ),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetUpDownCandles (GET /api/v1/upDownCandles)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
   }
   pace();
 
-  let guild_by_ref = client
-    .execute(&GetGuildByReferralCode::new("NONEXISTENT_TEST_CODE"))
-    .expect("GET /api/v1/guild/byReferralCode failed")
-    .into_body();
-  assert!(guild_by_ref.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetGuildDuelMetrics (GET /api/v1/guild/duel/metrics)",
+    client.execute(&GetGuildDuelMetrics),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetGuildDuelMetrics (GET /api/v1/guild/duel/metrics)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let open_duels = client
-    .execute(
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetGuildList (GET /api/v1/guild/list)",
+    client.execute(&GetGuildList::new().with_limit(3)),
+  ) {
+    let guild_list = resp.into_body();
+    check_cond(
+      &mut failures,
+      "GetGuildList (GET /api/v1/guild/list)",
+      guild_list.code().is_ok(),
+      "code != OK",
+    );
+    if let Some(first_guild) = guild_list.guilds().first() {
+      pace();
+      if let Some(g_resp) = run_call(
+        &mut failures,
+        "GetGuild (GET /api/v1/guild)",
+        client.execute(&GetGuild::new(first_guild.guild_id()).with_include_positions(true)),
+      ) {
+        check_cond(
+          &mut failures,
+          "GetGuild (GET /api/v1/guild)",
+          g_resp.into_body().code().is_ok(),
+          "code != OK",
+        );
+      }
+    }
+  } else {
+    record_failure(
+      &mut failures,
+      "GetGuild (GET /api/v1/guild)",
+      "skipped: GetGuildList failed to yield a guild_id",
+    );
+  }
+  pace();
+
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetGuildByReferralCode (GET /api/v1/guild/byReferralCode)",
+    client.execute(&GetGuildByReferralCode::new("NONEXISTENT_TEST_CODE")),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetGuildByReferralCode (GET /api/v1/guild/byReferralCode)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
+  pace();
+
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetGuildDuelList (GET /api/v1/guild/duel/list)",
+    client.execute(
       &GetGuildDuelList::new()
         .with_status(GuildDuelListStatus::Open)
         .with_limit(3),
-    )
-    .expect("GET /api/v1/guild/duel/list failed")
-    .into_body();
-  assert!(open_duels.code().is_ok());
-  if let Some(first_duel) = open_duels.duels().first() {
-    pace();
-    let duel = client
-      .execute(&GetGuildDuel::new(first_duel.duel_id()))
-      .expect("GET /api/v1/guild/duel failed")
-      .into_body();
-    assert!(duel.code().is_ok());
+    ),
+  ) {
+    let open_duels = resp.into_body();
+    check_cond(
+      &mut failures,
+      "GetGuildDuelList (GET /api/v1/guild/duel/list)",
+      open_duels.code().is_ok(),
+      "code != OK",
+    );
+    if let Some(first_duel) = open_duels.duels().first() {
+      pace();
+      if let Some(d_resp) = run_call(
+        &mut failures,
+        "GetGuildDuel (GET /api/v1/guild/duel)",
+        client.execute(&GetGuildDuel::new(first_duel.duel_id())),
+      ) {
+        check_cond(
+          &mut failures,
+          "GetGuildDuel (GET /api/v1/guild/duel)",
+          d_resp.into_body().code().is_ok(),
+          "code != OK",
+        );
+      }
+    }
+  } else {
+    record_failure(
+      &mut failures,
+      "GetGuildDuel (GET /api/v1/guild/duel)",
+      "skipped: GetGuildDuelList failed to yield a duel_id",
+    );
   }
 
   if env == Environment::LIGHTER_MAINNET {
     pace();
-    let token_list = client
-      .execute(&GetTokenList)
-      .expect("GET /api/v1/tokenlist failed")
-      .into_body();
-    assert!(token_list.code().is_ok());
-    assert!(!token_list.tokens().is_empty());
+    let token_list = run_call(
+      &mut failures,
+      "GetTokenList (GET /api/v1/tokenlist)",
+      client.execute(&GetTokenList),
+    )
+    .map(|resp| {
+      let body = resp.into_body();
+      check_cond(
+        &mut failures,
+        "GetTokenList (GET /api/v1/tokenlist)",
+        body.code().is_ok() && !body.tokens().is_empty(),
+        "code != OK or tokens empty",
+      );
+      body
+    });
     pace();
 
-    let guild_lb = client
-      .execute(&GetGuildLeaderboard::new().with_limit(3))
-      .expect("GET /api/v1/guild/leaderboard failed")
-      .into_body();
-    assert!(guild_lb.code().is_ok());
+    if let Some(resp) = run_call(
+      &mut failures,
+      "GetGuildLeaderboard (GET /api/v1/guild/leaderboard)",
+      client.execute(&GetGuildLeaderboard::new().with_limit(3)),
+    ) {
+      check_cond(
+        &mut failures,
+        "GetGuildLeaderboard (GET /api/v1/guild/leaderboard)",
+        resp.into_body().code().is_ok(),
+        "code != OK",
+      );
+    }
     pace();
 
     // Testnet answers `HTTP 400 {"code":29500,"message":"internal server error: Failed to get remaining fast bridge lp usdc balance"}`.
-    let fast_bridge = client
-      .execute(&GetFastBridgeInfo)
-      .expect("GET /api/v1/fastbridge/info failed")
-      .into_body();
-    assert!(fast_bridge.code().is_ok());
+    if let Some(resp) = run_call(
+      &mut failures,
+      "GetFastBridgeInfo (GET /api/v1/fastbridge/info)",
+      client.execute(&GetFastBridgeInfo),
+    ) {
+      check_cond(
+        &mut failures,
+        "GetFastBridgeInfo (GET /api/v1/fastbridge/info)",
+        resp.into_body().code().is_ok(),
+        "code != OK",
+      );
+    }
     pace();
 
     // Testnet answers `HTTP 400 {"code":29500,"message":"internal server error: leaderboard currently not available"}`.
-    let pnl_lb = client
-      .execute(&GetPnlLeaderboard::new().with_limit(5))
-      .expect("GET /api/v1/pnlLeaderboard failed")
-      .into_body();
-    assert!(pnl_lb.code().is_ok());
+    let pnl_lb = run_call(
+      &mut failures,
+      "GetPnlLeaderboard (GET /api/v1/pnlLeaderboard)",
+      client.execute(&GetPnlLeaderboard::new().with_limit(5)),
+    )
+    .map(|resp| {
+      let body = resp.into_body();
+      check_cond(
+        &mut failures,
+        "GetPnlLeaderboard (GET /api/v1/pnlLeaderboard)",
+        body.code().is_ok(),
+        "code != OK",
+      );
+      body
+    });
     pace();
 
     // Discover a synthetic-spot-backed RWA index perp dynamically from `GetTokenList`.
     // Testnet lists only crypto markets and answers
     // `HTTP 400 {"code":20001,"message":"invalid param : market does not have a synthetic spot info"}`.
-    let mut synth_candidates: Vec<String> = token_list
-      .tokens()
-      .iter()
-      .filter(|t| {
-        t.asset_type() == TokenAssetType::Rwa
-          && t.market() == TokenMarketKind::Perps
-          && t.categories().iter().any(|c| c.as_str() == "ETF")
-          && t.categories().iter().any(|c| c.as_str() == "MAJOR")
-      })
-      .map(|t| t.backend_symbol().unwrap_or_else(|| t.symbol()).to_owned())
-      .collect();
-    if synth_candidates.is_empty() {
-      synth_candidates = token_list
+    if let Some(token_list) = token_list {
+      let mut synth_candidates: Vec<String> = token_list
         .tokens()
         .iter()
-        .filter(|t| t.asset_type() == TokenAssetType::Rwa && t.market() == TokenMarketKind::Perps)
+        .filter(|t| {
+          t.asset_type() == TokenAssetType::Rwa
+            && t.market() == TokenMarketKind::Perps
+            && t.categories().iter().any(|c| c.as_str() == "ETF")
+            && t.categories().iter().any(|c| c.as_str() == "MAJOR")
+        })
         .map(|t| t.backend_symbol().unwrap_or_else(|| t.symbol()).to_owned())
-        .take(5)
         .collect();
-    }
-    let mut synth_verified = false;
-    for sym in synth_candidates.into_iter().take(5) {
-      if let Some(resp) = assert_ok_or_api_codes(
-        "GET /api/v1/syntheticSpotInfo",
-        client.execute(&GetSyntheticSpotInfo::new(sym)),
-        &[ErrorCode::INVALID_PARAM],
-      ) {
-        let info = resp.into_body();
-        assert!(info.code().is_ok());
-        assert!(!info.symbol().is_empty());
-        synth_verified = true;
-        break;
+      if synth_candidates.is_empty() {
+        synth_candidates = token_list
+          .tokens()
+          .iter()
+          .filter(|t| t.asset_type() == TokenAssetType::Rwa && t.market() == TokenMarketKind::Perps)
+          .map(|t| t.backend_symbol().unwrap_or_else(|| t.symbol()).to_owned())
+          .take(5)
+          .collect();
       }
+      let mut synth_verified = false;
+      for sym in synth_candidates.into_iter().take(5) {
+        if let Some(resp) = run_call_or_api_codes(
+          &mut failures,
+          "GetSyntheticSpotInfo (GET /api/v1/syntheticSpotInfo)",
+          client.execute(&GetSyntheticSpotInfo::new(sym)),
+          &[ErrorCode::INVALID_PARAM],
+        ) {
+          let info = resp.into_body();
+          check_cond(
+            &mut failures,
+            "GetSyntheticSpotInfo (GET /api/v1/syntheticSpotInfo)",
+            info.code().is_ok() && !info.symbol().is_empty(),
+            "code != OK or empty symbol",
+          );
+          synth_verified = true;
+          break;
+        }
+        pace();
+      }
+      check_cond(
+        &mut failures,
+        "GetSyntheticSpotInfo (GET /api/v1/syntheticSpotInfo)",
+        synth_verified,
+        "no sampled Mainnet RWA perp symbol returned 200",
+      );
       pace();
+    } else {
+      record_failure(
+        &mut failures,
+        "GetSyntheticSpotInfo (GET /api/v1/syntheticSpotInfo)",
+        "skipped: GetTokenList failed to supply candidate RWA symbols",
+      );
     }
-    assert!(
-      synth_verified,
-      "expected at least one Mainnet RWA perp symbol to return 200 on GET /api/v1/syntheticSpotInfo"
-    );
-    pace();
 
     // `GET /api/v1/deposit/latest` returns `HTTP 200` for wallets that have used the CCTP bridge
     // and `HTTP 400 {"code":29404,"message":"not found: User has no pending deposit"}` otherwise.
@@ -817,42 +1427,72 @@ fn tier0_public_rest_strict_serde() {
     if let Some(addr) = l1_address {
       deposit_candidates.push(addr);
     }
-    for entry in pnl_lb.entries() {
-      let addr = entry.l1_address();
-      if !deposit_candidates.contains(&addr) {
-        deposit_candidates.push(addr);
+    if let Some(ref lb) = pnl_lb {
+      for entry in lb.entries() {
+        let addr = entry.l1_address();
+        if !deposit_candidates.contains(&addr) {
+          deposit_candidates.push(addr);
+        }
       }
     }
-    let mut deposit_verified = false;
-    for addr in deposit_candidates.into_iter().take(5) {
-      if let Some(resp) = assert_ok_or_api_codes(
-        "GET /api/v1/deposit/latest",
-        client.execute(&GetLatestDeposit::new(addr)),
-        &[ErrorCode::NOT_FOUND],
-      ) {
-        assert!(resp.into_body().code().is_ok());
-        deposit_verified = true;
-        break;
-      }
-      pace();
-    }
-    if !deposit_verified {
-      eprintln!(
-        "GET /api/v1/deposit/latest returned NOT_FOUND for all sampled Mainnet wallets; continuing"
+    if deposit_candidates.is_empty() {
+      record_failure(
+        &mut failures,
+        "GetLatestDeposit (GET /api/v1/deposit/latest)",
+        "skipped: no candidate L1 address available from GetAccount or GetPnlLeaderboard",
       );
+    } else {
+      let mut deposit_verified = false;
+      for addr in deposit_candidates.into_iter().take(5) {
+        if let Some(resp) = run_call_or_api_codes(
+          &mut failures,
+          "GetLatestDeposit (GET /api/v1/deposit/latest)",
+          client.execute(&GetLatestDeposit::new(addr)),
+          &[ErrorCode::NOT_FOUND],
+        ) {
+          check_cond(
+            &mut failures,
+            "GetLatestDeposit (GET /api/v1/deposit/latest)",
+            resp.into_body().code().is_ok(),
+            "code != OK",
+          );
+          deposit_verified = true;
+          break;
+        }
+        pace();
+      }
+      if !deposit_verified {
+        eprintln!(
+          "GET /api/v1/deposit/latest returned NOT_FOUND for all sampled Mainnet wallets; continuing"
+        );
+      }
     }
   } else if let Some(l1_addr) = l1_address {
     // Testnet accounts without a pending/recent CCTP bridge deposit answer
     // `HTTP 400 {"code":29404,"message":"not found: User has no pending deposit"}`.
     pace();
-    if let Some(resp) = assert_ok_or_api_codes(
-      "GET /api/v1/deposit/latest",
+    if let Some(resp) = run_call_or_api_codes(
+      &mut failures,
+      "GetLatestDeposit (GET /api/v1/deposit/latest)",
       client.execute(&GetLatestDeposit::new(l1_addr)),
       &[ErrorCode::NOT_FOUND],
     ) {
-      assert!(resp.into_body().code().is_ok());
+      check_cond(
+        &mut failures,
+        "GetLatestDeposit (GET /api/v1/deposit/latest)",
+        resp.into_body().code().is_ok(),
+        "code != OK",
+      );
     }
+  } else {
+    record_failure(
+      &mut failures,
+      "GetLatestDeposit (GET /api/v1/deposit/latest)",
+      "skipped: L1 address unavailable from GetAccount",
+    );
   }
+
+  finish_live_failures("tier0_public_rest_strict_serde", &failures);
 }
 
 #[cfg(feature = "reqwest")]
@@ -1034,155 +1674,317 @@ fn tier1_testnet_private_read_strict_serde() {
     .expect("LIGHTERCURL_TESTNET_AUTH_TOKEN must be set");
 
   let client = live_http_client(Environment::LIGHTER_TESTNET);
-  let market_id = pick_active_perp_market(&client);
+  let mut failures = Vec::new();
+  let market_id = match pick_active_perp_market_with_symbol(&client) {
+    Ok((mid, _)) => Some(mid),
+    Err(err) => {
+      record_failure(&mut failures, "GetOrderBooks (GET /api/v1/orderBooks)", err);
+      None
+    }
+  };
   let now_sec = now_unix_sec();
   pace();
 
-  let acc = client
-    .execute(&GetAccount::by_index(account_index))
-    .expect("GET /api/v1/account failed")
-    .into_body();
-  assert!(acc.code().is_ok());
-  let l1_address = acc
-    .accounts()
-    .first()
-    .expect("testnet account lookup returned no account")
-    .l1_address();
+  let l1_address = if let Some(resp) = run_call(
+    &mut failures,
+    "GetAccount (GET /api/v1/account)",
+    client.execute(&GetAccount::by_index(account_index)),
+  ) {
+    let acc = resp.into_body();
+    check_cond(
+      &mut failures,
+      "GetAccount (GET /api/v1/account)",
+      acc.code().is_ok(),
+      "code != OK",
+    );
+    let addr = acc.accounts().first().map(|a| a.l1_address());
+    check_cond(
+      &mut failures,
+      "GetAccount (GET /api/v1/account)",
+      addr.is_some(),
+      "returned no account",
+    );
+    addr
+  } else {
+    None
+  };
   pace();
 
-  let keys = client
-    .execute(&GetApiKeys::all(account_index))
-    .expect("GET /api/v1/apikeys failed")
-    .into_body();
-  assert!(keys.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetApiKeys (GET /api/v1/apikeys)",
+    client.execute(&GetApiKeys::all(account_index)),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetApiKeys (GET /api/v1/apikeys)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let nonce = client
-    .execute(&GetNextNonce::new(account_index, api_key_index))
-    .expect("GET /api/v1/nextNonce failed")
-    .into_body();
-  assert!(nonce.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetNextNonce (GET /api/v1/nextNonce)",
+    client.execute(&GetNextNonce::new(account_index, api_key_index)),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetNextNonce (GET /api/v1/nextNonce)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
   // Regression guard for issue #8 (`bo_maker_fee_rate` under `strict-serde`).
-  let limits = client
-    .execute(&GetAccountLimits::new(account_index, auth_token.clone()))
-    .expect("GET /api/v1/accountLimits failed under strict-serde")
-    .into_body();
-  assert!(limits.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetAccountLimits (GET /api/v1/accountLimits)",
+    client.execute(&GetAccountLimits::new(account_index, auth_token.clone())),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetAccountLimits (GET /api/v1/accountLimits)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let active = client
-    .execute(&GetAccountActiveOrders::new(
-      account_index,
-      market_id,
-      auth_token.clone(),
-    ))
-    .expect("GET /api/v1/accountActiveOrders failed")
-    .into_body();
-  assert!(active.code().is_ok());
-  pace();
+  let mut discovered_client_order_index = None;
+  if let Some(mid) = market_id {
+    if let Some(resp) = run_call(
+      &mut failures,
+      "GetAccountActiveOrders (GET /api/v1/accountActiveOrders)",
+      client.execute(&GetAccountActiveOrders::new(
+        account_index,
+        mid,
+        auth_token.clone(),
+      )),
+    ) {
+      let active = resp.into_body();
+      check_cond(
+        &mut failures,
+        "GetAccountActiveOrders (GET /api/v1/accountActiveOrders)",
+        active.code().is_ok(),
+        "code != OK",
+      );
+      discovered_client_order_index = active
+        .orders()
+        .iter()
+        .map(|o| o.client_order_index())
+        .find(|idx| *idx != ClientOrderIndex::NIL);
+    }
+    pace();
+  } else {
+    record_failure(
+      &mut failures,
+      "GetAccountActiveOrders (GET /api/v1/accountActiveOrders)",
+      "skipped: active market_id unavailable from GetOrderBooks",
+    );
+  }
 
-  let inactive = client
-    .execute(&GetAccountInactiveOrders::new(
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetAccountInactiveOrders (GET /api/v1/accountInactiveOrders)",
+    client.execute(&GetAccountInactiveOrders::new(
       account_index,
       5,
       auth_token.clone(),
-    ))
-    .expect("GET /api/v1/accountInactiveOrders failed")
-    .into_body();
-  assert!(inactive.code().is_ok());
+    )),
+  ) {
+    let inactive = resp.into_body();
+    check_cond(
+      &mut failures,
+      "GetAccountInactiveOrders (GET /api/v1/accountInactiveOrders)",
+      inactive.code().is_ok(),
+      "code != OK",
+    );
+    if discovered_client_order_index.is_none() {
+      discovered_client_order_index = inactive
+        .orders()
+        .iter()
+        .map(|o| o.client_order_index())
+        .find(|idx| *idx != ClientOrderIndex::NIL);
+    }
+  }
   pace();
 
-  let all_orders = client
-    .execute(&GetAccountOrders::new(account_index, 5, auth_token.clone()))
-    .expect("GET /api/v1/accountOrders failed")
-    .into_body();
-  assert!(all_orders.code().is_ok());
+  let client_order_indexes =
+    vec![discovered_client_order_index.unwrap_or(ClientOrderIndex::new(1))];
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetAccountOrders (GET /api/v1/accountOrders)",
+    client.execute(
+      &GetAccountOrders::new(client_order_indexes, auth_token.clone())
+        .with_account_index(account_index),
+    ),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetAccountOrders (GET /api/v1/accountOrders)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let acct_trades = client
-    .execute(
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetTrades (authenticated GET /api/v1/trades)",
+    client.execute(
       &GetTrades::new(TradeSortBy::Timestamp, 5)
         .with_account_index(account_index)
         .with_auth_token(auth_token.clone()),
-    )
-    .expect("authenticated GET /api/v1/trades failed")
-    .into_body();
-  assert!(acct_trades.code().is_ok());
+    ),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetTrades (authenticated GET /api/v1/trades)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let api_tokens = client
-    .execute(&GetApiTokens::new(account_index, auth_token.clone()))
-    .expect("GET /api/v1/tokens failed")
-    .into_body();
-  assert!(api_tokens.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetApiTokens (GET /api/v1/tokens)",
+    client.execute(&GetApiTokens::new(account_index, auth_token.clone())),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetApiTokens (GET /api/v1/tokens)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let pnl = client
-    .execute(&GetAccountPnL::new(
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetAccountPnL (GET /api/v1/pnl)",
+    client.execute(&GetAccountPnL::new(
       account_index,
       CandleResolution::OneDay,
       now_sec - 86_400 * 7,
       now_sec,
       7,
       auth_token.clone(),
-    ))
-    .expect("GET /api/v1/pnl failed")
-    .into_body();
-  assert!(pnl.code().is_ok());
-  pace();
-
-  let pos_funding = client
-    .execute(&GetPositionFunding::new(
-      account_index,
-      5,
-      auth_token.clone(),
-    ))
-    .expect("GET /api/v1/positionFunding failed")
-    .into_body();
-  assert!(pos_funding.code().is_ok());
-  pace();
-
-  let liqs = client
-    .execute(&GetLiquidations::new(account_index, 5, auth_token.clone()))
-    .expect("GET /api/v1/liquidations failed")
-    .into_body();
-  assert!(liqs.code().is_ok());
-  pace();
-
-  if let Some(resp) = assert_ok_or_api_codes(
-    "GET /api/v1/l1Metadata",
-    client.execute(&GetL1Metadata::new(l1_address, auth_token.clone())),
-    &[ErrorCode::NOT_FOUND],
+    )),
   ) {
-    assert_eq!(resp.into_body().l1_address(), l1_address);
+    check_cond(
+      &mut failures,
+      "GetAccountPnL (GET /api/v1/pnl)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
   }
   pace();
 
-  let maker_only = client
-    .execute(&GetMakerOnlyApiKeys::new(account_index, auth_token.clone()))
-    .expect("GET /api/v1/getMakerOnlyApiKeys failed")
-    .into_body();
-  assert!(maker_only.code().is_ok());
-  pace();
-
-  let order_fills = client
-    .execute(&GetAccountOrderFills::new(
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetPositionFunding (GET /api/v1/positionFunding)",
+    client.execute(&GetPositionFunding::new(
       account_index,
-      market_id,
-      now_sec - 86_400,
-      now_sec,
       5,
       auth_token.clone(),
-    ))
-    .expect("GET /api/v1/accountOrderFills failed")
-    .into_body();
-  assert!(order_fills.code().is_ok());
+    )),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetPositionFunding (GET /api/v1/positionFunding)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  if let Some(resp) = assert_ok_or_api_codes(
-    "GET /api/v1/export",
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetLiquidations (GET /api/v1/liquidations)",
+    client.execute(&GetLiquidations::new(account_index, 5, auth_token.clone())),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetLiquidations (GET /api/v1/liquidations)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
+  pace();
+
+  if let Some(addr) = l1_address {
+    if let Some(resp) = run_call_or_api_codes(
+      &mut failures,
+      "GetL1Metadata (GET /api/v1/l1Metadata)",
+      client.execute(&GetL1Metadata::new(addr, auth_token.clone())),
+      &[ErrorCode::NOT_FOUND],
+    ) {
+      check_cond(
+        &mut failures,
+        "GetL1Metadata (GET /api/v1/l1Metadata)",
+        resp.into_body().l1_address() == addr,
+        "returned l1_address did not match requested address",
+      );
+    }
+    pace();
+  } else {
+    record_failure(
+      &mut failures,
+      "GetL1Metadata (GET /api/v1/l1Metadata)",
+      "skipped: L1 address unavailable from GetAccount",
+    );
+  }
+
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetMakerOnlyApiKeys (GET /api/v1/getMakerOnlyApiKeys)",
+    client.execute(&GetMakerOnlyApiKeys::new(account_index, auth_token.clone())),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetMakerOnlyApiKeys (GET /api/v1/getMakerOnlyApiKeys)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
+  pace();
+
+  if let Some(mid) = market_id {
+    if let Some(resp) = run_call(
+      &mut failures,
+      "GetAccountOrderFills (GET /api/v1/accountOrderFills)",
+      client.execute(&GetAccountOrderFills::new(
+        account_index,
+        mid,
+        now_sec - 86_400,
+        now_sec,
+        5,
+        auth_token.clone(),
+      )),
+    ) {
+      check_cond(
+        &mut failures,
+        "GetAccountOrderFills (GET /api/v1/accountOrderFills)",
+        resp.into_body().code().is_ok(),
+        "code != OK",
+      );
+    }
+    pace();
+  } else {
+    record_failure(
+      &mut failures,
+      "GetAccountOrderFills (GET /api/v1/accountOrderFills)",
+      "skipped: active market_id unavailable from GetOrderBooks",
+    );
+  }
+
+  if let Some(resp) = run_call_or_api_codes(
+    &mut failures,
+    "GetExport (GET /api/v1/export)",
     client.execute(
       &GetExport::new(ExportRecordType::Trade, auth_token.clone())
         .with_account_index(account_index),
@@ -1192,67 +1994,113 @@ fn tier1_testnet_private_read_strict_serde() {
       ErrorCode::EXPORT_QUEUE_FULL,
     ],
   ) {
-    assert!(resp.into_body().code().is_ok());
+    check_cond(
+      &mut failures,
+      "GetExport (GET /api/v1/export)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
   }
   pace();
 
   // Testnet currently returns `HTTP 400 {"code":22509,"message":"historical data export is not enabled"}`.
-  if let Some(resp) = assert_ok_or_api_codes(
-    "GET /api/v1/export/historicalTrades",
-    client.execute(&GetHistoricalTradesExport::new(
-      l1_address,
-      yesterday_utc_date(now_sec),
-      auth_token.clone(),
-    )),
-    &[
-      ErrorCode::EXPORT_NO_DATA_FOUND,
-      ErrorCode::EXPORT_HISTORICAL_DISABLED,
-      ErrorCode::EXPORT_PAYMENT_REQUIRED,
-      ErrorCode::NOT_FOUND,
-    ],
+  if let Some(addr) = l1_address {
+    if let Some(resp) = run_call_or_api_codes(
+      &mut failures,
+      "GetHistoricalTradesExport (GET /api/v1/export/historicalTrades)",
+      client.execute(&GetHistoricalTradesExport::new(
+        addr,
+        yesterday_utc_date(now_sec),
+        auth_token.clone(),
+      )),
+      &[
+        ErrorCode::EXPORT_NO_DATA_FOUND,
+        ErrorCode::EXPORT_HISTORICAL_DISABLED,
+        ErrorCode::EXPORT_PAYMENT_REQUIRED,
+        ErrorCode::NOT_FOUND,
+      ],
+    ) {
+      check_cond(
+        &mut failures,
+        "GetHistoricalTradesExport (GET /api/v1/export/historicalTrades)",
+        resp.into_body().code().is_ok(),
+        "code != OK",
+      );
+    }
+    pace();
+  } else {
+    record_failure(
+      &mut failures,
+      "GetHistoricalTradesExport (GET /api/v1/export/historicalTrades)",
+      "skipped: L1 address unavailable from GetAccount",
+    );
+  }
+
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetBoPnL (GET /api/v1/portfolio/boPnl)",
+    client.execute(&GetBoPnL::new(account_index, auth_token.clone()).with_limit(5)),
   ) {
-    assert!(resp.into_body().code().is_ok());
+    check_cond(
+      &mut failures,
+      "GetBoPnL (GET /api/v1/portfolio/boPnl)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
   }
   pace();
 
-  let bo_pnl = client
-    .execute(&GetBoPnL::new(account_index, auth_token.clone()).with_limit(5))
-    .expect("GET /api/v1/portfolio/boPnl failed")
-    .into_body();
-  assert!(bo_pnl.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetLeases (GET /api/v1/leases)",
+    client.execute(&GetLeases::new(account_index, auth_token.clone()).with_limit(5)),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetLeases (GET /api/v1/leases)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let leases = client
-    .execute(&GetLeases::new(account_index, auth_token.clone()).with_limit(5))
-    .expect("GET /api/v1/leases failed")
-    .into_body();
-  assert!(leases.code().is_ok());
-  pace();
-
-  if let Some(resp) = assert_ok_or_api_codes(
-    "GET /api/v1/guild/membership",
+  if let Some(resp) = run_call_or_api_codes(
+    &mut failures,
+    "GetGuildMembership (GET /api/v1/guild/membership)",
     client.execute(&GetGuildMembership::new(account_index, auth_token.clone())),
     &[ErrorCode::GUILD_NOT_MEMBER],
   ) {
-    assert!(resp.into_body().code().is_ok());
+    check_cond(
+      &mut failures,
+      "GetGuildMembership (GET /api/v1/guild/membership)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
   }
   pace();
 
-  let my_duel_id = if let Some(resp) = assert_ok_or_api_codes(
-    "GET /api/v1/guild/myDuels",
+  let my_duel_id = if let Some(resp) = run_call_or_api_codes(
+    &mut failures,
+    "GetMyGuildDuels (GET /api/v1/guild/myDuels)",
     client.execute(&GetMyGuildDuels::new(account_index, auth_token.clone()).with_limit(5)),
     &[ErrorCode::GUILD_NOT_MEMBER, ErrorCode::GUILD_DUEL_DISABLED],
   ) {
     let body = resp.into_body();
-    assert!(body.code().is_ok());
+    check_cond(
+      &mut failures,
+      "GetMyGuildDuels (GET /api/v1/guild/myDuels)",
+      body.code().is_ok(),
+      "code != OK",
+    );
     body.duels().first().map(|d| d.duel_id())
   } else {
     None
   };
   pace();
 
-  if let Some(resp) = assert_ok_or_api_codes(
-    "GET /api/v1/guild/myDuel",
+  if let Some(resp) = run_call_or_api_codes(
+    &mut failures,
+    "GetMyGuildDuel (GET /api/v1/guild/myDuel)",
     client.execute(&GetMyGuildDuel::new(
       account_index,
       my_duel_id.unwrap_or(1),
@@ -1266,29 +2114,48 @@ fn tier1_testnet_private_read_strict_serde() {
       ErrorCode::NOT_FOUND,
     ],
   ) {
-    assert!(resp.into_body().code().is_ok());
+    check_cond(
+      &mut failures,
+      "GetMyGuildDuel (GET /api/v1/guild/myDuel)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
   }
   pace();
 
-  let notifs = client
-    .execute(&GetNotificationHistory::new(account_index, auth_token.clone()).with_limit(5))
-    .expect("GET /api/v1/notification/history failed")
-    .into_body();
-  assert!(notifs.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetNotificationHistory (GET /api/v1/notification/history)",
+    client.execute(&GetNotificationHistory::new(account_index, auth_token.clone()).with_limit(5)),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetNotificationHistory (GET /api/v1/notification/history)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
   // Robinhood Chain points endpoint: Lighter Testnet answers `HTTP 400 {"code":29404,"message":"not found"}`.
-  if let Some(resp) = assert_ok_or_api_codes(
-    "GET /api/v1/livePoints/total",
+  if let Some(resp) = run_call_or_api_codes(
+    &mut failures,
+    "GetLivePointsTotal (GET /api/v1/livePoints/total)",
     client.execute(&GetLivePointsTotal::new(account_index, auth_token.clone())),
     &[ErrorCode::NOT_FOUND, ErrorCode::PERMISSION_FORBIDDEN],
   ) {
-    assert!(resp.into_body().code().is_ok());
+    check_cond(
+      &mut failures,
+      "GetLivePointsTotal (GET /api/v1/livePoints/total)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
   }
   pace();
 
-  if let Some(resp) = assert_ok_or_api_codes(
-    "GET /api/v1/referral/get",
+  if let Some(resp) = run_call_or_api_codes(
+    &mut failures,
+    "GetReferralCode (GET /api/v1/referral/get)",
     client.execute(&GetReferralCode::new(account_index, auth_token.clone())),
     &[
       ErrorCode::NOT_FOUND,
@@ -1296,37 +2163,69 @@ fn tier1_testnet_private_read_strict_serde() {
       ErrorCode::REFERRAL_ONLY_MAIN_ACCOUNT,
     ],
   ) {
-    assert!(resp.into_body().code().is_ok());
+    check_cond(
+      &mut failures,
+      "GetReferralCode (GET /api/v1/referral/get)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
   }
   pace();
 
-  let _ref_points = assert_ok_or_api_codes(
-    "GET /api/v1/referral/points",
+  let _ = run_call_or_api_codes(
+    &mut failures,
+    "GetReferralPoints (GET /api/v1/referral/points)",
     client.execute(&GetReferralPoints::new(account_index, auth_token.clone())),
     &[ErrorCode::NOT_FOUND, ErrorCode::PERMISSION_FORBIDDEN],
   );
   pace();
 
-  if let Some(resp) = assert_ok_or_api_codes(
-    "GET /api/v1/referral/stats",
-    client.execute(&GetReferralStats::new(l1_address, auth_token.clone())),
-    &[ErrorCode::NOT_FOUND, ErrorCode::REFERRAL_USER_CANT_INVITE],
-  ) {
-    assert!(resp.into_body().code().is_ok());
-  }
-  pace();
+  if let Some(addr) = l1_address {
+    if let Some(resp) = run_call_or_api_codes(
+      &mut failures,
+      "GetReferralStats (GET /api/v1/referral/stats)",
+      client.execute(&GetReferralStats::new(addr, auth_token.clone())),
+      &[ErrorCode::NOT_FOUND, ErrorCode::REFERRAL_USER_CANT_INVITE],
+    ) {
+      check_cond(
+        &mut failures,
+        "GetReferralStats (GET /api/v1/referral/stats)",
+        resp.into_body().code().is_ok(),
+        "code != OK",
+      );
+    }
+    pace();
 
-  if let Some(resp) = assert_ok_or_api_codes(
-    "GET /api/v1/referral/userReferrals",
-    client.execute(&GetUserReferrals::new(l1_address, auth_token.clone()).with_limit(5)),
-    &[ErrorCode::NOT_FOUND, ErrorCode::REFERRAL_USER_CANT_INVITE],
-  ) {
-    assert!(resp.into_body().code().is_ok());
+    if let Some(resp) = run_call_or_api_codes(
+      &mut failures,
+      "GetUserReferrals (GET /api/v1/referral/userReferrals)",
+      client.execute(&GetUserReferrals::new(addr, auth_token.clone()).with_limit(5)),
+      &[ErrorCode::NOT_FOUND, ErrorCode::REFERRAL_USER_CANT_INVITE],
+    ) {
+      check_cond(
+        &mut failures,
+        "GetUserReferrals (GET /api/v1/referral/userReferrals)",
+        resp.into_body().code().is_ok(),
+        "code != OK",
+      );
+    }
+    pace();
+  } else {
+    for skipped in [
+      "GetReferralStats (GET /api/v1/referral/stats)",
+      "GetUserReferrals (GET /api/v1/referral/userReferrals)",
+    ] {
+      record_failure(
+        &mut failures,
+        skipped,
+        "skipped: L1 address unavailable from GetAccount",
+      );
+    }
   }
-  pace();
 
-  let rfq_id = if let Some(resp) = assert_ok_or_api_codes(
-    "GET /api/v1/rfq/list",
+  let rfq_id = if let Some(resp) = run_call_or_api_codes(
+    &mut failures,
+    "ListRfqs (GET /api/v1/rfq/list)",
     client.execute(
       &ListRfqs::new(auth_token.clone())
         .with_account_index(account_index)
@@ -1338,15 +2237,21 @@ fn tier1_testnet_private_read_strict_serde() {
     ],
   ) {
     let body = resp.into_body();
-    assert!(body.code().is_ok());
+    check_cond(
+      &mut failures,
+      "ListRfqs (GET /api/v1/rfq/list)",
+      body.code().is_ok(),
+      "code != OK",
+    );
     body.rfqs().first().map(|r| r.id())
   } else {
     None
   };
   pace();
 
-  if let Some(resp) = assert_ok_or_api_codes(
-    "GET /api/v1/rfq/get",
+  if let Some(resp) = run_call_or_api_codes(
+    &mut failures,
+    "GetRfq (GET /api/v1/rfq/get)",
     client.execute(&GetRfq::new(rfq_id.unwrap_or(1), auth_token.clone())),
     &[
       ErrorCode::RFQ_NOT_FOUND,
@@ -1356,122 +2261,245 @@ fn tier1_testnet_private_read_strict_serde() {
       ErrorCode::NOT_FOUND,
     ],
   ) {
-    assert!(resp.into_body().code().is_ok());
+    check_cond(
+      &mut failures,
+      "GetRfq (GET /api/v1/rfq/get)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
   }
   pace();
 
-  let acct_txs = client
-    .execute(&GetAccountTxs::new(account_index, 5, auth_token.clone()))
-    .expect("GET /api/v1/accountTxs failed")
-    .into_body();
-  assert!(acct_txs.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetAccountTxs (GET /api/v1/accountTxs)",
+    client.execute(&GetAccountTxs::new(account_index, 5, auth_token.clone())),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetAccountTxs (GET /api/v1/accountTxs)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let deposit_hist = client
-    .execute(&GetDepositHistory::new(
-      account_index,
-      l1_address,
-      auth_token.clone(),
-    ))
-    .expect("GET /api/v1/deposit/history failed")
-    .into_body();
-  assert!(deposit_hist.code().is_ok());
+  if let Some(addr) = l1_address {
+    if let Some(resp) = run_call(
+      &mut failures,
+      "GetDepositHistory (GET /api/v1/deposit/history)",
+      client.execute(&GetDepositHistory::new(
+        account_index,
+        addr,
+        auth_token.clone(),
+      )),
+    ) {
+      check_cond(
+        &mut failures,
+        "GetDepositHistory (GET /api/v1/deposit/history)",
+        resp.into_body().code().is_ok(),
+        "code != OK",
+      );
+    }
+    pace();
+  } else {
+    record_failure(
+      &mut failures,
+      "GetDepositHistory (GET /api/v1/deposit/history)",
+      "skipped: L1 address unavailable from GetAccount",
+    );
+  }
+
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetWithdrawHistory (GET /api/v1/withdraw/history)",
+    client.execute(&GetWithdrawHistory::new(account_index, auth_token.clone())),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetWithdrawHistory (GET /api/v1/withdraw/history)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
-  let withdraw_hist = client
-    .execute(&GetWithdrawHistory::new(account_index, auth_token.clone()))
-    .expect("GET /api/v1/withdraw/history failed")
-    .into_body();
-  assert!(withdraw_hist.code().is_ok());
-  pace();
-
-  let transfer_hist = client
-    .execute(&GetTransferHistory::new(account_index, auth_token.clone()))
-    .expect("GET /api/v1/transfer/history failed")
-    .into_body();
-  assert!(transfer_hist.code().is_ok());
+  if let Some(resp) = run_call(
+    &mut failures,
+    "GetTransferHistory (GET /api/v1/transfer/history)",
+    client.execute(&GetTransferHistory::new(account_index, auth_token.clone())),
+  ) {
+    check_cond(
+      &mut failures,
+      "GetTransferHistory (GET /api/v1/transfer/history)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
+  }
   pace();
 
   // Testnet fast-bridge/fast-withdraw LP pool may be unconfigured (`ErrorCode::INTERNAL`).
-  if let Some(resp) = assert_ok_or_api_codes(
-    "GET /api/v1/fastwithdraw/info",
+  if let Some(resp) = run_call_or_api_codes(
+    &mut failures,
+    "GetFastWithdrawalInfo (GET /api/v1/fastwithdraw/info)",
     client.execute(&GetFastWithdrawalInfo::new(
       account_index,
       auth_token.clone(),
     )),
     &[ErrorCode::INTERNAL],
   ) {
-    assert!(resp.into_body().code().is_ok());
+    check_cond(
+      &mut failures,
+      "GetFastWithdrawalInfo (GET /api/v1/fastwithdraw/info)",
+      resp.into_body().code().is_ok(),
+      "code != OK",
+    );
   }
 
   // Private WS subscribe + unsubscribe lifecycle under strict-serde.
-  let mut ws =
-    TungsteniteWsClient::connect_default(&WsClientOptions::testnet()).expect("WS connect failed");
-  let connected = ws
-    .next_event(Some(Duration::from_secs(10)))
-    .expect("read connected")
-    .expect("connected timeout");
-  assert!(connected.is_connected());
-
-  let priv_subs = [
-    Subscription::AccountAll(account_index),
-    Subscription::UserStats(account_index),
-    Subscription::AccountAllOrders(account_index),
-  ];
-  for sub in &priv_subs {
-    let auth = sub.requires_auth().then(|| auth_token.clone());
-    ws.subscribe(sub.clone(), auth)
-      .expect("private subscribe failed");
-  }
-
-  let mut confirmed = BTreeSet::new();
-  let deadline = Instant::now() + Duration::from_secs(25);
-  while confirmed.len() < priv_subs.len() && Instant::now() < deadline {
-    if let Some(ev) = ws
-      .next_event(Some(Duration::from_secs(5)))
-      .expect("private WS decode failed")
-    {
-      match ev {
-        WsEvent::Subscribed(sub) => {
-          confirmed.insert(sub.channel_name());
+  match TungsteniteWsClient::connect_default(&WsClientOptions::testnet()) {
+    Err(err) => record_failure(&mut failures, "Private WS connect", format!("{err:?}")),
+    Ok(mut ws) => {
+      let mut ws_ok = true;
+      match ws.next_event(Some(Duration::from_secs(10))) {
+        Ok(Some(connected)) => {
+          if !connected.is_connected() {
+            record_failure(
+              &mut failures,
+              "Private WS connected",
+              format!("expected WsEvent::Connected, got {connected:?}"),
+            );
+            ws_ok = false;
+          }
         }
-        WsEvent::ProtocolError(err) => {
-          panic!("unexpected private WS protocol error: {err:?}");
+        Ok(None) => {
+          record_failure(&mut failures, "Private WS connected", "timed out");
+          ws_ok = false;
         }
-        _ => {}
+        Err(err) => {
+          record_failure(&mut failures, "Private WS connected", format!("{err:?}"));
+          ws_ok = false;
+        }
+      }
+
+      if ws_ok {
+        let priv_subs = [
+          Subscription::AccountAll(account_index),
+          Subscription::UserStats(account_index),
+          Subscription::AccountAllOrders(account_index),
+        ];
+        for sub in &priv_subs {
+          let auth = sub.requires_auth().then(|| auth_token.clone());
+          if let Err(err) = ws.subscribe(sub.clone(), auth) {
+            record_failure(
+              &mut failures,
+              "Private WS subscribe",
+              format!("channel={} err={err:?}", sub.channel_name()),
+            );
+            ws_ok = false;
+          }
+        }
+
+        if ws_ok {
+          let mut confirmed = BTreeSet::new();
+          let deadline = Instant::now() + Duration::from_secs(25);
+          while confirmed.len() < priv_subs.len() && Instant::now() < deadline {
+            match ws.next_event(Some(Duration::from_secs(5))) {
+              Ok(Some(WsEvent::Subscribed(sub))) => {
+                confirmed.insert(sub.channel_name());
+              }
+              Ok(Some(WsEvent::ProtocolError(err))) => {
+                record_failure(
+                  &mut failures,
+                  "Private WS subscribe",
+                  format!("unexpected protocol error: {err:?}"),
+                );
+                break;
+              }
+              Ok(_) => {}
+              Err(err) => {
+                record_failure(
+                  &mut failures,
+                  "Private WS subscribe",
+                  format!("decode failed: {err:?}"),
+                );
+                break;
+              }
+            }
+          }
+          if confirmed.len() != priv_subs.len() {
+            record_failure(
+              &mut failures,
+              "Private WS subscribe",
+              format!(
+                "missing private WS snapshots: expected {}, confirmed={confirmed:?}",
+                priv_subs.len()
+              ),
+            );
+          }
+
+          for sub in &priv_subs {
+            match ws.unsubscribe(sub) {
+              Ok(true) => {}
+              Ok(false) => record_failure(
+                &mut failures,
+                "Private WS unsubscribe",
+                format!("channel={} returned false", sub.channel_name()),
+              ),
+              Err(err) => record_failure(
+                &mut failures,
+                "Private WS unsubscribe",
+                format!("channel={} err={err:?}", sub.channel_name()),
+              ),
+            }
+          }
+          let mut local_unsub_count = 0usize;
+          let drain_until = Instant::now() + Duration::from_secs(3);
+          while Instant::now() < drain_until {
+            match ws.next_event(Some(Duration::from_millis(500))) {
+              Ok(Some(ev)) => {
+                if ev.is_unsubscribed() {
+                  local_unsub_count += 1;
+                }
+                if let WsEvent::ProtocolError(err) = ev {
+                  record_failure(
+                    &mut failures,
+                    "Private WS unsubscribe",
+                    format!("unexpected protocol error after unsubscribe: {err:?}"),
+                  );
+                }
+              }
+              Ok(None) => {}
+              Err(err) => {
+                record_failure(
+                  &mut failures,
+                  "Private WS unsubscribe",
+                  format!("decode failed while draining unsubscribed acks: {err:?}"),
+                );
+                break;
+              }
+            }
+          }
+          if local_unsub_count != priv_subs.len() {
+            record_failure(
+              &mut failures,
+              "Private WS unsubscribe",
+              format!(
+                "expected {} local WsEvent::Unsubscribed events, got {local_unsub_count}",
+                priv_subs.len()
+              ),
+            );
+          }
+        }
+      }
+
+      if let Err(err) = ws.close() {
+        record_failure(&mut failures, "Private WS close", format!("{err:?}"));
       }
     }
   }
-  assert_eq!(
-    confirmed.len(),
-    priv_subs.len(),
-    "missing private WS snapshots; confirmed={confirmed:?}"
-  );
 
-  for sub in &priv_subs {
-    assert!(ws.unsubscribe(sub).expect("private unsubscribe failed"));
-  }
-  let mut local_unsub_count = 0usize;
-  let drain_until = Instant::now() + Duration::from_secs(3);
-  while Instant::now() < drain_until {
-    if let Some(ev) = ws
-      .next_event(Some(Duration::from_millis(500)))
-      .expect("private WS decode failed while draining unsubscribed acks")
-    {
-      if ev.is_unsubscribed() {
-        local_unsub_count += 1;
-      }
-      if let WsEvent::ProtocolError(err) = ev {
-        panic!("unexpected private WS protocol error after unsubscribe: {err:?}");
-      }
-    }
-  }
-  assert_eq!(
-    local_unsub_count,
-    priv_subs.len(),
-    "expected exactly one local WsEvent::Unsubscribed per channel"
-  );
-  ws.close().expect("WS close failed");
+  finish_live_failures("tier1_testnet_private_read_strict_serde", &failures);
 }
 
 #[test]

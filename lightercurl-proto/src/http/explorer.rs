@@ -26,17 +26,9 @@ use crate::{
   network::{EndpointKind, HttpMethod, Venue},
 };
 
-/// `GET /blocks` — Lists recent Lighter rollup blocks from the Explorer API.
-#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash, View)]
-#[view(view = copy, get(const, attrs(inline)))]
-pub struct GetExplorerBlocks {
-  /// Optional pagination limit.
-  #[view(option, skip(ref, ref_mut), with(const, attrs(inline)))]
-  limit: Option<u32>,
-  /// Optional pagination offset.
-  #[view(option, skip(ref, ref_mut), with(const, attrs(inline)))]
-  offset: Option<u32>,
-}
+/// `GET /blocks` — Lists the 20 most recent Lighter rollup blocks from the Explorer API.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub struct GetExplorerBlocks;
 
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
@@ -46,13 +38,11 @@ impl HttpOperation for GetExplorerBlocks {
   const WEIGHT: u32 = 1;
   type Output = Vec<ExplorerBlock>;
 
+  #[inline]
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    let mut qb = QueryBuilder::new("/blocks");
-    qb.push_opt_display("limit", self.limit);
-    qb.push_opt_display("offset", self.offset);
     Ok(EncodedRequest::get(
       Self::ENDPOINT,
-      qb.finish(),
+      "/blocks",
       self.weight(),
     ))
   }
@@ -98,17 +88,9 @@ impl HttpOperation for GetExplorerBlock {
   }
 }
 
-/// `GET /batches` — Lists recent ZK rollup batches from the Explorer API.
-#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash, View)]
-#[view(view = copy, get(const, attrs(inline)))]
-pub struct GetExplorerBatches {
-  /// Optional pagination limit.
-  #[view(option, skip(ref, ref_mut), with(const, attrs(inline)))]
-  limit: Option<u32>,
-  /// Optional pagination offset.
-  #[view(option, skip(ref, ref_mut), with(const, attrs(inline)))]
-  offset: Option<u32>,
-}
+/// `GET /batches` — Lists the 20 most recent ZK rollup batches from the Explorer API.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub struct GetExplorerBatches;
 
 #[cfg(feature = "serde")]
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
@@ -118,13 +100,11 @@ impl HttpOperation for GetExplorerBatches {
   const WEIGHT: u32 = 1;
   type Output = Vec<ExplorerBatch>;
 
+  #[inline]
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    let mut qb = QueryBuilder::new("/batches");
-    qb.push_opt_display("limit", self.limit);
-    qb.push_opt_display("offset", self.offset);
     Ok(EncodedRequest::get(
       Self::ENDPOINT,
-      qb.finish(),
+      "/batches",
       self.weight(),
     ))
   }
