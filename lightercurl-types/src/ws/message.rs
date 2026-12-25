@@ -136,6 +136,10 @@ pub struct WsSendTxBatchResponse {
   )]
   message: Option<Utf8Bytes>,
   /// The accepted L2 transaction hashes in batch submission order.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   tx_hash: Vec<Utf8Bytes>,
   /// The predicted execution timestamp in Unix milliseconds, if reported.
   #[cfg_attr(
@@ -208,8 +212,16 @@ pub struct WsOrderBook {
   /// The nested status code (`0`).
   code: ErrorCode,
   /// Ask levels in this snapshot or delta.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   asks: Vec<WsOrderBookLevel>,
   /// Bid levels in this snapshot or delta.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   bids: Vec<WsOrderBookLevel>,
   /// The API-server monotonic offset.
   offset: i64,
@@ -366,13 +378,36 @@ pub struct WsMarketStats {
 /// Polymorphic `market_stats` payload: single object for `market_stats:{id}` or map for `all`/batch.
 #[derive(Debug, Clone, PartialEq, View)]
 #[view(is(attrs(inline)), unwrap(attrs(inline)), try_unwrap(attrs(inline)))]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "serde", serde(untagged))]
 pub enum WsMarketStatsPayload {
   /// Single-market statistics object.
   Single(Box<WsMarketStats>),
   /// Map keyed by decimal market ID string.
   Many(BTreeMap<Utf8Bytes, WsMarketStats>),
+}
+
+#[cfg(feature = "serde")]
+impl<'de> Deserialize<'de> for WsMarketStatsPayload {
+  fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+  where
+    D: serde::Deserializer<'de>,
+  {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum WsMarketStatsPayloadRepr {
+      Single(Box<WsMarketStats>),
+      Many(BTreeMap<Utf8Bytes, WsMarketStats>),
+    }
+
+    Ok(
+      match Option::<WsMarketStatsPayloadRepr>::deserialize(deserializer)? {
+        Some(WsMarketStatsPayloadRepr::Single(single)) => Self::Single(single),
+        Some(WsMarketStatsPayloadRepr::Many(many)) => Self::Many(many),
+        None => Self::Many(BTreeMap::new()),
+      },
+    )
+  }
 }
 
 /// Perpetual market statistics update (`subscribed/market_stats` or `update/market_stats`).
@@ -438,13 +473,36 @@ pub struct WsSpotMarketStats {
 /// Polymorphic `spot_market_stats` payload: single object or map keyed by market ID.
 #[derive(Debug, Clone, PartialEq, View)]
 #[view(is(attrs(inline)), unwrap(attrs(inline)), try_unwrap(attrs(inline)))]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "serde", serde(untagged))]
 pub enum WsSpotMarketStatsPayload {
   /// Single-market spot statistics object.
   Single(Box<WsSpotMarketStats>),
   /// Map keyed by decimal market ID string.
   Many(BTreeMap<Utf8Bytes, WsSpotMarketStats>),
+}
+
+#[cfg(feature = "serde")]
+impl<'de> Deserialize<'de> for WsSpotMarketStatsPayload {
+  fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+  where
+    D: serde::Deserializer<'de>,
+  {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum WsSpotMarketStatsPayloadRepr {
+      Single(Box<WsSpotMarketStats>),
+      Many(BTreeMap<Utf8Bytes, WsSpotMarketStats>),
+    }
+
+    Ok(
+      match Option::<WsSpotMarketStatsPayloadRepr>::deserialize(deserializer)? {
+        Some(WsSpotMarketStatsPayloadRepr::Single(single)) => Self::Single(single),
+        Some(WsSpotMarketStatsPayloadRepr::Many(many)) => Self::Many(many),
+        None => Self::Many(BTreeMap::new()),
+      },
+    )
+  }
 }
 
 /// Spot market statistics update (`subscribed/spot_market_stats` or `update/spot_market_stats`).
@@ -473,13 +531,25 @@ pub struct WsTradeUpdate {
   #[view(get(const = false))]
   channel: Utf8Bytes,
   /// Liquidation trade fills.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   liquidation_trades: Vec<Trade>,
   /// The matching-engine nonce, if present.
   #[cfg_attr(feature = "serde", serde(default))]
   nonce: Option<Nonce>,
   /// Regular trade fills.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   trades: Vec<Trade>,
 }
 
@@ -495,6 +565,10 @@ pub struct WsCandleUpdate {
   /// The server timestamp in Unix milliseconds.
   timestamp: i64,
   /// Up to 2 live/just-closed candlesticks.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   candles: Vec<Candle>,
 }
 
@@ -510,6 +584,10 @@ pub struct WsMarkPriceCandleUpdate {
   /// The server timestamp in Unix milliseconds.
   timestamp: i64,
   /// Mark-price candlesticks.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   candles: Vec<MarkPriceCandle>,
 }
 
@@ -541,7 +619,13 @@ pub struct WsAccountAll {
   #[cfg_attr(feature = "serde", serde(default))]
   assets: Option<BTreeMap<Utf8Bytes, AccountAsset>>,
   /// Binary-options positions keyed by market ID string.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map"
+    )
+  )]
   bo_positions: BTreeMap<Utf8Bytes, AccountBinaryOptionsPosition>,
   /// The channel name (`"account_all:{account_id}"`).
   #[view(get(const = false))]
@@ -571,16 +655,40 @@ pub struct WsAccountAll {
   #[cfg_attr(feature = "serde", serde(default))]
   total_volume: Option<f64>,
   /// Funding payments keyed by market ID string.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map_of_vecs"
+    )
+  )]
   funding_histories: BTreeMap<Utf8Bytes, Vec<PositionFunding>>,
   /// Perpetual positions keyed by market ID string.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map"
+    )
+  )]
   positions: BTreeMap<Utf8Bytes, AccountPosition>,
   /// Pool shares held by the account.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   shares: Vec<PublicPoolShare>,
   /// Trade fills keyed by market ID string.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map_of_vecs"
+    )
+  )]
   trades: BTreeMap<Utf8Bytes, Vec<Trade>>,
   /// The transaction execution time in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
@@ -605,7 +713,13 @@ pub struct WsAccountMarket {
   #[cfg_attr(feature = "serde", serde(default))]
   funding_history: Option<Vec<PositionFunding>>,
   /// Orders on this market.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   orders: Vec<Order>,
   /// The perpetual position on this market, if present.
   #[cfg_attr(feature = "serde", serde(default))]
@@ -614,7 +728,13 @@ pub struct WsAccountMarket {
   #[cfg_attr(feature = "serde", serde(default))]
   bo_position: Option<AccountBinaryOptionsPosition>,
   /// Trades on this market.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   trades: Vec<Trade>,
   /// Transaction execution time in Unix microseconds, if present.
   #[cfg_attr(feature = "serde", serde(default))]
@@ -695,6 +815,10 @@ pub struct WsAccountTx {
   #[view(get(const = false))]
   channel: Utf8Bytes,
   /// Transactions in this update.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   txs: Vec<EnrichedTx>,
 }
 
@@ -708,6 +832,10 @@ pub struct WsAccountAllOrders {
   #[view(get(const = false))]
   channel: Utf8Bytes,
   /// Orders keyed by market ID string.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map_of_vecs")
+  )]
   orders: BTreeMap<Utf8Bytes, Vec<Order>>,
 }
 
@@ -725,6 +853,10 @@ pub struct WsAccountOrders {
   /// The update nonce.
   nonce: Nonce,
   /// Orders keyed by market ID string.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map_of_vecs")
+  )]
   orders: BTreeMap<Utf8Bytes, Vec<Order>>,
 }
 
@@ -738,7 +870,13 @@ pub struct WsAccountAllTrades {
   #[view(get(const = false))]
   channel: Utf8Bytes,
   /// Trades keyed by market ID string.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map_of_vecs"
+    )
+  )]
   trades: BTreeMap<Utf8Bytes, Vec<Trade>>,
   /// Cumulative trading volume, if reported.
   #[cfg_attr(feature = "serde", serde(default))]
@@ -761,16 +899,34 @@ pub struct WsAccountAllTrades {
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAccountAllPositions {
   /// Binary-options positions keyed by market ID string.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map"
+    )
+  )]
   bo_positions: BTreeMap<Utf8Bytes, AccountBinaryOptionsPosition>,
   /// The channel name.
   #[view(get(const = false))]
   channel: Utf8Bytes,
   /// Perpetual positions keyed by market ID string.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map"
+    )
+  )]
   positions: BTreeMap<Utf8Bytes, AccountPosition>,
   /// Pool shares.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   shares: Vec<PublicPoolShare>,
   /// Most recent funding payment per market, if present.
   #[cfg_attr(feature = "serde", serde(default))]
@@ -790,6 +946,10 @@ pub struct WsAccountAllPositions {
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAccountAllAssets {
   /// Assets keyed by asset ID string.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map")
+  )]
   assets: BTreeMap<Utf8Bytes, AccountAsset>,
   /// The channel name.
   #[view(get(const = false))]
@@ -824,6 +984,10 @@ pub struct WsAvgEntryPrice {
 #[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
 pub struct WsAccountSpotAvgEntryPrices {
   /// Average entry prices keyed by asset ID string.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map")
+  )]
   avg_entry_prices: BTreeMap<Utf8Bytes, WsAvgEntryPrice>,
   /// The channel name.
   #[view(get(const = false))]
@@ -844,19 +1008,49 @@ pub struct WsPoolData {
   /// The pool account index.
   account: AccountIndex,
   /// Pool trade fills keyed by market ID string.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map_of_vecs"
+    )
+  )]
   trades: BTreeMap<Utf8Bytes, Vec<Trade>>,
   /// Pool orders keyed by market ID string.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map_of_vecs"
+    )
+  )]
   orders: BTreeMap<Utf8Bytes, Vec<Order>>,
   /// Pool positions keyed by market ID string.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map_of_vecs"
+    )
+  )]
   positions: BTreeMap<Utf8Bytes, Vec<AccountPosition>>,
   /// Pool share holdings.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec"
+    )
+  )]
   shares: Vec<PublicPoolShare>,
   /// Pool funding histories keyed by market ID string.
-  #[cfg_attr(feature = "serde", serde(default))]
+  #[cfg_attr(
+    feature = "serde",
+    serde(
+      default,
+      deserialize_with = "crate::utils::serde_helpers::null_as_empty_btree_map_of_vecs"
+    )
+  )]
   funding_histories: BTreeMap<Utf8Bytes, Vec<PositionFunding>>,
 }
 
@@ -988,6 +1182,10 @@ pub struct WsNotificationsUpdate {
   #[view(get(const = false))]
   channel: Utf8Bytes,
   /// The notifications in this batch.
+  #[cfg_attr(
+    feature = "serde",
+    serde(deserialize_with = "crate::utils::serde_helpers::null_as_empty_vec")
+  )]
   notifs: Vec<WsNotification>,
 }
 
