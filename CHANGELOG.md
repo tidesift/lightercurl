@@ -11,6 +11,8 @@ request.
 
 ### Added
 
+- Add `Authenticated<Op>` and `HttpOperation::authenticated(self, auth_token)` in `lightercurl-proto` to attach an `Authorization` token to any public read operation (`EncodeError::MissingAuth` when empty, token redacted in `Debug`).
+- Add wire models in `lightercurl-types` and HTTP operations in `lightercurl-proto` for `GET /api/v1/accountTxs` (`AccountTxs`, `GetAccountTxs`), `GET /api/v1/currentHeight` (`CurrentHeight`, `GetCurrentHeight`), `GET /api/v1/tokens` (`ApiToken`, `RespGetApiTokens`, `GetApiTokens`), `POST /api/v1/tokens/create` (`RespPostApiToken`, `CreateApiToken`, weight `10,000` on Lighter and `23,000` on Lighter on Robinhood Chain), `POST /api/v1/tokens/revoke` (`RespRevokeApiToken`, `RevokeApiToken`), `POST /api/v1/fastwithdraw` (`RespFastWithdraw` with optional `predicted_execution_time_ms`, `FastWithdraw`), and the test-network-only `GET /api/v1/faucet` (`GetFaucet`), redacting `api_token` in `Debug` implementations of `ApiToken` and `RespPostApiToken`.
 - Add `min_weight` (default `0`, `#[serde(default)]`, `with_min_weight`) to `RateLimitConfig` so `RateLimitBudget::try_acquire` charges `max(weight, min_weight)` for non-zero weights while keeping weight `0` free.
 - Add `RateLimitConfig` and `RateLimitBudget` constructors and weight-limit constants for Lighter Builder (`240,000`), Lighter on Robinhood Chain Builder (`150,000`), and Lighter on Robinhood Chain Plus (`120,000`) accounts.
 - Add provided method `HttpOperation::weight_on(&self, venue: Venue) -> u32` (defaulting to `self.weight()`) and override it for operations whose published weights differ on Lighter on Robinhood Chain (`GetAccount`, `GetTrades`, `GetExplorerBlock`, `GetExplorerAccountLogs`).
