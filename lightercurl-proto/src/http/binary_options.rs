@@ -32,7 +32,7 @@ use crate::{
 /// operators only).
 ///
 /// An operator authentication token may be supplied via
-/// [`HttpOperation::authenticated`](crate::http::HttpOperation::authenticated) (sending the
+/// [`HttpOperation::authenticated`] (sending the
 /// `Authorization` header) or via [`with_auth`](Self::with_auth) (sending the `auth` form field).
 /// Read-only tokens are rejected by the server. Redacts [`auth`](Self::auth) in
 /// [`Debug`](core::fmt::Debug) output.
@@ -203,7 +203,7 @@ impl HttpOperation for CreateEvent {
 /// book to an event (Lighter Core, event creator and market operator only).
 ///
 /// An operator authentication token may be supplied via
-/// [`HttpOperation::authenticated`](crate::http::HttpOperation::authenticated) or via
+/// [`HttpOperation::authenticated`] or via
 /// [`with_auth`](Self::with_auth). Redacts [`auth`](Self::auth) in [`Debug`](core::fmt::Debug)
 /// output.
 #[derive(Clone, PartialEq, Eq, Hash, View)]
@@ -290,7 +290,7 @@ impl HttpOperation for RegisterEventOrderBook {
 /// bindings (Lighter Core).
 ///
 /// An operator authentication token may be supplied via
-/// [`HttpOperation::authenticated`](crate::http::HttpOperation::authenticated) or via
+/// [`HttpOperation::authenticated`] or via
 /// [`with_auth`](Self::with_auth). Redacts [`auth`](Self::auth) in [`Debug`](core::fmt::Debug)
 /// output.
 #[derive(Clone, PartialEq, Eq, Hash, View)]
@@ -465,7 +465,7 @@ impl HttpOperation for UpdateEvent {
 ///
 /// `event_ids` and `market_ids` each accept up to 50 positive identifiers and are mutually
 /// exclusive. Attach a token via
-/// [`HttpOperation::authenticated`](crate::http::HttpOperation::authenticated) when higher
+/// [`HttpOperation::authenticated`] when higher
 /// per-address rate limits are needed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, View)]
 #[view(get(const, attrs(inline)))]

@@ -18,7 +18,7 @@ use crate::{
 
 /// `GET /api/v1/leaderboard` — Fetches the points leaderboard (Lighter on Robinhood Chain).
 ///
-/// Public read: attach a token via [`HttpOperation::authenticated`](crate::http::HttpOperation::authenticated)
+/// Public read: attach a token via [`HttpOperation::authenticated`]
 /// when querying with authenticated rate limits or personalized context.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
