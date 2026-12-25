@@ -11,6 +11,7 @@ request.
 
 ### Added
 
+- Add the remaining 347 documented Lighter numeric error code constants (`20001..=71006`, bringing the total to all 372 documented error codes) on `lightercurl_types::enums::ErrorCode`, sorted by code and documented with their official messages.
 - Add `min_weight` (default `0`, `#[serde(default)]`, `with_min_weight`) to `RateLimitConfig` so `RateLimitBudget::try_acquire` charges `max(weight, min_weight)` for non-zero weights while keeping weight `0` free.
 - Add `RateLimitConfig` and `RateLimitBudget` constructors and weight-limit constants for Lighter Builder (`240,000`), Lighter on Robinhood Chain Builder (`150,000`), and Lighter on Robinhood Chain Plus (`120,000`) accounts.
 - Add provided method `HttpOperation::weight_on(&self, venue: Venue) -> u32` (defaulting to `self.weight()`) and override it for operations whose published weights differ on Lighter on Robinhood Chain (`GetAccount`, `GetTrades`, `GetExplorerBlock`, `GetExplorerAccountLogs`).
