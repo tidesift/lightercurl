@@ -4151,12 +4151,7 @@ fn run_refused_l2_txs(ctx: &TestnetCtx, failures: &mut Vec<String>) -> String {
     ChangePubKeyTxInfo,
     true,
     empty,
-    &[
-      ErrorCode::FAIL_TO_L1_SIGNATURE,
-      ErrorCode::INVALID_SIGNATURE,
-      ErrorCode::API_KEY_NOT_FOUND,
-      ErrorCode::INVALID_PUBLIC_KEY,
-    ]
+    &[ErrorCode::FAIL_TO_L1_SIGNATURE]
   );
   let _ = run_refused_tx!(
     "change_ecdsa_pub_key",
@@ -4164,12 +4159,7 @@ fn run_refused_l2_txs(ctx: &TestnetCtx, failures: &mut Vec<String>) -> String {
     ChangeEcdsaPubKeyTxInfo,
     true,
     empty,
-    &[
-      ErrorCode::FAIL_TO_L1_SIGNATURE,
-      ErrorCode::INVALID_SIGNATURE,
-      ErrorCode::API_KEY_NOT_FOUND,
-      ErrorCode::INVALID_PUBLIC_KEY,
-    ]
+    &[ErrorCode::FAIL_TO_L1_SIGNATURE]
   );
   let _ = run_refused_tx!(
     "create_sub_account",
