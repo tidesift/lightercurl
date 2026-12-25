@@ -1,0 +1,32 @@
+{
+  "code": 200,
+  "notifications": [
+    {
+      "id": "notif-1002",
+      "created_at": 1798171200,
+      "updated_at": 1798171205,
+      "kind": "price_alert",
+      "account_index": 42,
+      "content": {
+        "market_index": 0,
+        "symbol": "ETH",
+        "trigger_price": "2500.00"
+      },
+      "ack": false
+    },
+    {
+      "id": "notif-1001",
+      "created_at": 1798160000,
+      "updated_at": 1798160100,
+      "kind": "cash_flow",
+      "account_index": 42,
+      "content": {
+        "amount": "500.00",
+        "asset": "USDC",
+        "direction": "deposit"
+      },
+      "ack": true
+    }
+  ],
+  "next_cursor": "cursor-notif-2"
+}

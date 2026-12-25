@@ -43,12 +43,14 @@ mod tests {
     Decimal, Utf8Bytes, VERSION,
     enums::{
       AccountTradingMode, AssetRouteType, BridgeDepositStatus, BridgeDepositStep,
-      CancelAllTimeInForce, CandleResolution, ErrorCode, ExportRecordType, ExportSideFilter,
+      CancelAllTimeInForce, CandleResolution, ErrorCode, ExchangeMetricFilter, ExchangeMetricKind,
+      ExchangeMetricPeriod, ExecuteStatsPeriod, ExportRecordType, ExportSideFilter,
       ExportTradeTypeFilter, GroupingType, KeyType, L2TxAttributeType, LeaderboardTimeWindow,
-      MarginMode, MarginUpdateDirection, MarketFilterKind, MarketOutcome, OrderFillType, OrderType,
-      PnlLeaderboardSortBy, PositionSign, RfqDirection, SelfTradeBehavior, SelfTradeEquality,
-      SettlementType, TimeInForce, TradeRole, TradeRoleFilter, TxStatus, TxType,
-      VolumeQuotaPurchaseStatus,
+      LeaseStatus, MarginMode, MarginUpdateDirection, MarketFilterKind, MarketOutcome,
+      NotificationKind, OrderFillType, OrderType, PartnerStatsPeriod, PnlLeaderboardSortBy,
+      PointsLeaderboardType, PositionSign, RfqDirection, SelfTradeBehavior, SelfTradeEquality,
+      SettlementType, TimeInForce, TokenAssetType, TokenLogoExtension, TokenMarketKind, TradeRole,
+      TradeRoleFilter, TxStatus, TxType, VolumeQuotaPurchaseStatus,
     },
     ids::{
       AccountIndex, ApiKeyIndex, AssetId, ChainId, MAX_ACCOUNT_INDEX, MAX_API_KEY_INDEX,
@@ -467,6 +469,101 @@ mod tests {
       "market-settlement"
     );
     assert_eq!(BridgeDepositStatus::Completed.as_str(), "completed");
+
+    assert_eq!(LeaseStatus::WaitingFee.as_str(), "waiting_fee");
+    assert_eq!(LeaseStatus::Leased.as_str(), "leased");
+    assert_eq!(LeaseStatus::Expired.as_str(), "expired");
+    assert_eq!(LeaseStatus::Canceled.as_str(), "canceled");
+
+    for (s, expected) in [
+      ("h", ExchangeMetricPeriod::Hour),
+      ("d", ExchangeMetricPeriod::Day),
+      ("w", ExchangeMetricPeriod::Week),
+      ("m", ExchangeMetricPeriod::Month),
+      ("q", ExchangeMetricPeriod::Quarter),
+      ("y", ExchangeMetricPeriod::Year),
+      ("all", ExchangeMetricPeriod::All),
+    ] {
+      assert_eq!(ExchangeMetricPeriod::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert!(ExchangeMetricPeriod::from_str("2w").is_err());
+
+    assert_eq!(ExchangeMetricKind::Volume.as_str(), "volume");
+    assert_eq!(ExchangeMetricKind::MakerFee.as_str(), "maker_fee");
+    assert_eq!(ExchangeMetricKind::TakerFee.as_str(), "taker_fee");
+    assert_eq!(
+      ExchangeMetricKind::LiquidationFee.as_str(),
+      "liquidation_fee"
+    );
+    assert_eq!(ExchangeMetricKind::TradeCount.as_str(), "trade_count");
+    assert_eq!(
+      ExchangeMetricKind::LiquidationCount.as_str(),
+      "liquidation_count"
+    );
+    assert_eq!(
+      ExchangeMetricKind::LiquidationVolume.as_str(),
+      "liquidation_volume"
+    );
+    assert_eq!(ExchangeMetricKind::Inflow.as_str(), "inflow");
+    assert_eq!(ExchangeMetricKind::Outflow.as_str(), "outflow");
+    assert_eq!(ExchangeMetricKind::TransferFee.as_str(), "transfer_fee");
+    assert_eq!(ExchangeMetricKind::WithdrawFee.as_str(), "withdraw_fee");
+    assert_eq!(ExchangeMetricKind::OpenInterest.as_str(), "open_interest");
+    assert_eq!(ExchangeMetricKind::AccountCount.as_str(), "account_count");
+    assert_eq!(
+      ExchangeMetricKind::ActiveAccountCount.as_str(),
+      "active_account_count"
+    );
+    assert_eq!(ExchangeMetricKind::Tps.as_str(), "tps");
+    assert_eq!(ExchangeMetricKind::Buyback.as_str(), "buyback");
+    assert_eq!(ExchangeMetricKind::BuybackUsdc.as_str(), "buyback_usdc");
+    assert_eq!(
+      ExchangeMetricKind::AttributionMakerFee.as_str(),
+      "attribution_maker_fee"
+    );
+    assert_eq!(
+      ExchangeMetricKind::AttributionTakerFee.as_str(),
+      "attribution_taker_fee"
+    );
+    assert_eq!(ExchangeMetricFilter::ByMarket.as_str(), "byMarket");
+
+    for (s, expected) in [
+      ("d", ExecuteStatsPeriod::Day),
+      ("w", ExecuteStatsPeriod::Week),
+      ("m", ExecuteStatsPeriod::Month),
+      ("q", ExecuteStatsPeriod::Quarter),
+      ("y", ExecuteStatsPeriod::Year),
+      ("all", ExecuteStatsPeriod::All),
+    ] {
+      assert_eq!(ExecuteStatsPeriod::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert!(ExecuteStatsPeriod::from_str("h").is_err());
+
+    for (s, expected) in [
+      ("7d", PartnerStatsPeriod::SevenDays),
+      ("30d", PartnerStatsPeriod::ThirtyDays),
+    ] {
+      assert_eq!(PartnerStatsPeriod::from_str(s).unwrap(), expected);
+      assert_eq!(expected.as_str(), s);
+    }
+    assert!(PartnerStatsPeriod::from_str("90d").is_err());
+
+    assert_eq!(TokenLogoExtension::Svg.as_str(), "svg");
+    assert_eq!(TokenLogoExtension::Png.as_str(), "png");
+    assert_eq!(TokenMarketKind::Spot.as_str(), "SPOT");
+    assert_eq!(TokenMarketKind::Perps.as_str(), "PERPS");
+    assert_eq!(TokenAssetType::Crypto.as_str(), "CRYPTO");
+    assert_eq!(TokenAssetType::Rwa.as_str(), "RWA");
+    assert_eq!(NotificationKind::Liquidation.as_str(), "liquidation");
+    assert_eq!(NotificationKind::Deleverage.as_str(), "deleverage");
+    assert_eq!(NotificationKind::Announcement.as_str(), "announcement");
+    assert_eq!(NotificationKind::CashFlow.as_str(), "cash_flow");
+    assert_eq!(NotificationKind::PriceAlert.as_str(), "price_alert");
+    assert_eq!(PointsLeaderboardType::Weekly.as_str(), "weekly");
+    assert_eq!(PointsLeaderboardType::All.as_str(), "all");
+    assert_eq!(PointsLeaderboardType::Competition.as_str(), "competition");
 
     assert!(ErrorCode::OK.is_ok());
     assert!(!ErrorCode::INVALID_NONCE.is_ok());

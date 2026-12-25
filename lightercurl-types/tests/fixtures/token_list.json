@@ -1,0 +1,60 @@
+{
+  "code": 200,
+  "tokens": [
+    {
+      "symbol": "ETH",
+      "name": "Ethereum",
+      "logo": "eth",
+      "logo_extension": "svg",
+      "description_key": "token_description_eth",
+      "gecko_id": "ethereum",
+      "paprika_id": "eth-ethereum",
+      "market": "PERPS",
+      "asset_type": "CRYPTO",
+      "categories": [
+        "MAJOR",
+        "LAYER_1"
+      ],
+      "is_allowed_mainnet": true,
+      "is_asset_allowed_mainnet": true,
+      "default_order_book_group_by": 10
+    },
+    {
+      "symbol": "SPY",
+      "backend_symbol": "rhSPY",
+      "name": "rhSPY",
+      "logo": "rhspy",
+      "logo_extension": "svg",
+      "description_key": "token_description_rhspy",
+      "gecko_id": "",
+      "paprika_id": "",
+      "market": "SPOT",
+      "asset_type": "RWA",
+      "categories": [
+        "NEW",
+        "ETF",
+        "HOT"
+      ],
+      "is_allowed_mainnet": false,
+      "is_asset_allowed_mainnet": true,
+      "default_order_book_group_by": 1
+    },
+    {
+      "symbol": "0G",
+      "name": "0G",
+      "logo": "zeroG",
+      "logo_extension": "png",
+      "description_key": "token_description_zeroG",
+      "gecko_id": "zero-gravity",
+      "paprika_id": "zero-gravity-0g",
+      "market": "PERPS",
+      "asset_type": "CRYPTO",
+      "categories": [
+        "LAYER_1"
+      ],
+      "is_allowed_mainnet": true,
+      "is_asset_allowed_mainnet": false,
+      "default_order_book_group_by": 1
+    }
+  ]
+}

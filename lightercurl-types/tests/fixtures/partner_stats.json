@@ -1,0 +1,41 @@
+{
+  "code": 200,
+  "total_fees_earned": "0.000000",
+  "total_taker_fees_earned": "0.000000",
+  "total_maker_fees_earned": "0.000000",
+  "total_volume": "480990.472548",
+  "total_taker_volume": "196126.688838",
+  "total_maker_volume": "284863.783710",
+  "total_trades": 1759,
+  "total_taker_trades": 864,
+  "total_maker_trades": 895,
+  "unique_clients": 31,
+  "daily_stats": [
+    {
+      "date": "2026-12-24",
+      "total_fees_earned": "0.000000",
+      "total_taker_fees_earned": "0.000000",
+      "total_maker_fees_earned": "0.000000",
+      "total_volume": "270748.995516",
+      "total_taker_volume": "135115.743847",
+      "total_maker_volume": "135633.251669",
+      "total_trades": 1015,
+      "total_taker_trades": 503,
+      "total_maker_trades": 512,
+      "unique_clients": 26
+    },
+    {
+      "date": "2026-12-25",
+      "total_fees_earned": "0.000000",
+      "total_taker_fees_earned": "0.000000",
+      "total_maker_fees_earned": "0.000000",
+      "total_volume": "210241.477032",
+      "total_taker_volume": "61010.944991",
+      "total_maker_volume": "149230.532041",
+      "total_trades": 744,
+      "total_taker_trades": 361,
+      "total_maker_trades": 383,
+      "unique_clients": 14
+    }
+  ]
+}
