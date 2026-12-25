@@ -24,12 +24,13 @@ use lightercurl::{
     EndpointOptions, Environment, SignedTx,
     http::{
       account::{
-        GetAccount, GetAccountActiveOrders, GetAccountInactiveOrders, GetAccountLimits, GetApiKeys,
-        GetNextNonce,
+        GetAccount, GetAccountActiveOrders, GetAccountInactiveOrders, GetAccountLimits,
+        GetAccountMetadata, GetApiKeys, GetNextNonce,
       },
       market::{
-        GetAssetDetails, GetExchangeStats, GetFundingRates, GetOrderBookDetails,
-        GetOrderBookOrders, GetOrderBooks, GetRecentTrades,
+        GetAggregatedTrades, GetAssetDetails, GetExchangeStats, GetFundingRates,
+        GetMarketPriceCharts, GetOrderBookDetails, GetOrderBookOrders, GetOrderBooks,
+        GetRecentTrades,
       },
       system::{
         GetAnnouncements, GetContractAddress, GetFeeTiers, GetLayer1BasicInfo, GetStatus,
@@ -169,6 +170,24 @@ fn tier0_public_rest_strict_serde() {
     .execute(&GetAssetDetails::all())
     .expect("GET /api/v1/assetDetails failed");
   assert!(assets.code().is_ok());
+  pace();
+
+  let meta = client
+    .execute(&GetAccountMetadata::by_index(AccountIndex::LLP))
+    .expect("GET /api/v1/accountMetadata failed");
+  assert!(meta.code().is_ok());
+  pace();
+
+  let charts = client
+    .execute(&GetMarketPriceCharts::all().with_market_ids(vec![market_id]))
+    .expect("GET /api/v1/marketPriceCharts failed");
+  assert!(charts.code().is_ok());
+  pace();
+
+  let agg = client
+    .execute(&GetAggregatedTrades::new(AccountIndex::LLP).with_limit(3))
+    .expect("GET /api/v1/aggregatedTrades failed");
+  assert!(agg.code().is_ok());
 }
 
 #[test]

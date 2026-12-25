@@ -1,15 +1,17 @@
 //! Market metadata, orderbook, trade, candlestick, funding, and asset HTTP operations.
 
-use std::string::String;
+#[cfg(feature = "serde")]
+use core::fmt::Write as _;
+use std::{string::String, vec::Vec};
 
 #[cfg(feature = "serde")]
 use lightercurl_types::rest::market::{
-  AssetDetails, Candles, ExchangeStats, FundingRates, Fundings, MarkPriceCandles, OrderBookDetails,
-  OrderBookOrders, OrderBooks, Trades,
+  AggregatedTrades, AssetDetails, Candles, ExchangeStats, FundingRates, Fundings, MarkPriceCandles,
+  MarketPriceCharts, OrderBookDetails, OrderBookOrders, OrderBooks, Trades,
 };
 use lightercurl_types::{
   Utf8Bytes,
-  enums::{CandleResolution, MarketKind},
+  enums::{CandleResolution, MarketFilterKind, MarketKind, TradeRole, TradeType},
   ids::{AccountIndex, AssetId, MarketId},
 };
 use vitrina::View;
@@ -613,5 +615,233 @@ impl HttpOperation for GetAssetDetails {
   #[inline]
   fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
     crate::http::decode_enveloped_response(status, body, AssetDetails::code, AssetDetails::message)
+  }
+}
+
+/// `GET /api/v1/marketPriceCharts` — Fetches trailing 24-hour hourly prices across all or selected
+/// markets (mark price for perpetuals, index price for spot).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, View)]
+#[view(get(const, attrs(inline)))]
+pub struct GetMarketPriceCharts {
+  /// Optional list of market IDs to query (omitted to return charts for all markets).
+  #[view(option, skip(ref, ref_mut), with(attrs(inline)))]
+  market_ids: Option<Vec<MarketId>>,
+}
+
+impl GetMarketPriceCharts {
+  /// Queries 24-hour price charts for all markets.
+  #[inline]
+  pub const fn all() -> Self {
+    Self { market_ids: None }
+  }
+}
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for GetMarketPriceCharts {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Get;
+  const WEIGHT: u32 = 300;
+  type Output = MarketPriceCharts;
+
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    let mut qb = QueryBuilder::new("/api/v1/marketPriceCharts");
+    if let Some(market_ids) = self.market_ids.as_deref() {
+      if market_ids.is_empty() {
+        return Err(EncodeError::InvalidInput(
+          "market_ids must not be empty when Some",
+        ));
+      }
+      let mut csv = String::new();
+      for (idx, market_id) in market_ids.iter().enumerate() {
+        if idx > 0 {
+          csv.push(',');
+        }
+        let _ = write!(csv, "{market_id}");
+      }
+      qb.push_str("market_ids", csv.as_str());
+    }
+    Ok(EncodedRequest::get(
+      Self::ENDPOINT,
+      qb.finish(),
+      self.weight(),
+    ))
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_enveloped_response(
+      status,
+      body,
+      MarketPriceCharts::code,
+      MarketPriceCharts::message,
+    )
+  }
+}
+
+/// `GET /api/v1/aggregatedTrades` — Fetches an account's fills grouped by order, split by trade
+/// type and maker/taker role (Lighter Core, public read).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(const, attrs(inline)))]
+pub struct GetAggregatedTrades {
+  /// Account index to query.
+  account_index: AccountIndex,
+  /// Optional market ID filter.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  market_id: Option<MarketId>,
+  /// Optional list of market categories (`perp`, `spot`, `bo`), encoded as comma-separated values.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(attrs(inline))
+  )]
+  market_types: Option<Vec<MarketFilterKind>>,
+  /// Optional single exchange order index filter (as a decimal string).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    get(const = false),
+    with(into, attrs(inline))
+  )]
+  order_index_str: Option<Utf8Bytes>,
+  /// Optional pagination cursor (`next_cursor` from the previous response).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    get(const = false),
+    with(into, attrs(inline))
+  )]
+  cursor: Option<String>,
+  /// Optional side filter (`-1` = both sides, `0` = buys only, `1` = sells only).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  ask_filter: Option<i8>,
+  /// Optional maker/taker role filter (`maker` or `taker`).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  role: Option<TradeRole>,
+  /// Optional trade execution kind filter (`trade`, `liquidation`, `deleverage`,
+  /// `market-settlement`).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  trade_type: Option<TradeType>,
+  /// Optional inclusive lower bound on order aggregate's last fill timestamp (Unix milliseconds).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  start_timestamp_ms: Option<i64>,
+  /// Optional exclusive upper bound on order aggregate's last fill timestamp (Unix milliseconds).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  end_timestamp_ms: Option<i64>,
+  /// Optional maximum number of orders per page (`1..=1000`).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  limit: Option<u32>,
+}
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for GetAggregatedTrades {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Get;
+  const WEIGHT: u32 = 300;
+  type Output = AggregatedTrades;
+
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    if self.limit == Some(0) {
+      return Err(EncodeError::InvalidInput("limit must be greater than zero"));
+    }
+    if let Some(ask_filter) = self.ask_filter
+      && !(-1..=1).contains(&ask_filter)
+    {
+      return Err(EncodeError::InvalidInput("ask_filter must be -1, 0, or 1"));
+    }
+    if let (Some(start), Some(end)) = (self.start_timestamp_ms, self.end_timestamp_ms)
+      && start >= end
+    {
+      return Err(EncodeError::InvalidInput(
+        "start_timestamp_ms must be strictly less than end_timestamp_ms",
+      ));
+    }
+    let mut qb = QueryBuilder::new("/api/v1/aggregatedTrades");
+    qb.push_display("account_index", self.account_index);
+    qb.push_opt_display("market_id", self.market_id);
+    if let Some(market_types) = self.market_types.as_deref() {
+      if market_types.is_empty() {
+        return Err(EncodeError::InvalidInput(
+          "market_types must not be empty when Some",
+        ));
+      }
+      let mut csv = String::new();
+      for (idx, kind) in market_types.iter().enumerate() {
+        if idx > 0 {
+          csv.push(',');
+        }
+        csv.push_str(kind.as_str());
+      }
+      qb.push_str("market_type", csv.as_str());
+    }
+    if let Some(order_idx) = self.order_index_str.as_ref() {
+      if order_idx.is_empty() {
+        return Err(EncodeError::InvalidInput(
+          "order_index_str must not be empty when Some",
+        ));
+      }
+      qb.push_str("order_index_str", order_idx.as_str());
+    }
+    qb.push_opt_str("cursor", self.cursor.as_deref());
+    qb.push_opt_display("ask_filter", self.ask_filter);
+    qb.push_opt_str("role", self.role.as_ref().map(TradeRole::as_str));
+    qb.push_opt_str("type", self.trade_type.as_ref().map(TradeType::as_str));
+    qb.push_opt_display("start_timestamp", self.start_timestamp_ms);
+    qb.push_opt_display("end_timestamp", self.end_timestamp_ms);
+    qb.push_opt_display("limit", self.limit);
+    Ok(EncodedRequest::get(
+      Self::ENDPOINT,
+      qb.finish(),
+      self.weight(),
+    ))
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_enveloped_response(
+      status,
+      body,
+      AggregatedTrades::code,
+      AggregatedTrades::message,
+    )
   }
 }
