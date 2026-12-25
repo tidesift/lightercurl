@@ -14,7 +14,7 @@ use lightercurl_types::rest::tx::{
 };
 use lightercurl_types::{
   Decimal, Utf8Bytes,
-  enums::TxType,
+  enums::{TransferHistoryType, TxType},
   ids::AccountIndex,
   rest::tx::{ReqSendTx, ReqSendTxBatch},
 };
@@ -473,6 +473,14 @@ pub struct GetTransferHistory {
     with(into, attrs(inline))
   )]
   cursor: Option<String>,
+  /// Optional transfer record type filters (encoded as repeated `type` query parameters).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(attrs(inline))
+  )]
+  transfer_types: Option<Vec<TransferHistoryType>>,
 }
 
 #[cfg(feature = "serde")]
@@ -487,6 +495,16 @@ impl HttpOperation for GetTransferHistory {
     let mut qb = QueryBuilder::new("/api/v1/transfer/history");
     qb.push_display("account_index", self.account_index);
     qb.push_opt_str("cursor", self.cursor.as_deref());
+    if let Some(types) = self.transfer_types.as_deref() {
+      if types.is_empty() {
+        return Err(EncodeError::InvalidInput(
+          "transfer_types must not be empty when Some",
+        ));
+      }
+      for transfer_type in types {
+        qb.push_str("type", transfer_type.as_str());
+      }
+    }
     EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
       .with_auth_token(self.auth_token.clone())
   }

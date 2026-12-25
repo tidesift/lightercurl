@@ -2,8 +2,10 @@
 //! order HTTP operations.
 
 #[cfg(feature = "serde")]
+use core::fmt::Write as _;
+#[cfg(feature = "serde")]
 use std::format;
-use std::string::String;
+use std::{string::String, vec::Vec};
 
 use alloy_primitives::Address;
 #[cfg(feature = "serde")]
@@ -23,7 +25,7 @@ use lightercurl_types::{
     CandleResolution, ExportRecordType, ExportSideFilter, ExportTradeTypeFilter,
     LeaderboardTimeWindow, PnlLeaderboardSortBy, TradeRoleFilter,
   },
-  ids::{AccountIndex, ApiKeyIndex, MarketId},
+  ids::{AccountIndex, ApiKeyIndex, ClientOrderIndex, MarketId},
 };
 use vitrina::View;
 
@@ -51,11 +53,28 @@ pub enum AccountLookup {
 }
 
 /// `GET /api/v1/account` — Fetches detailed account state (positions, assets, pools, shares).
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
-#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(const, attrs(inline)), get(const, attrs(inline)))]
 pub struct GetAccount {
   /// Lookup selector (`by=index` or `by=l1_address`).
   lookup: AccountLookup,
+  /// Optional flag hiding markets with leverage/margin settings but no active position.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  active_only: Option<bool>,
+  /// Optional pagination cursor returned by the previous response.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    get(const = false),
+    with(into, attrs(inline))
+  )]
+  cursor: Option<String>,
 }
 
 impl GetAccount {
@@ -100,6 +119,10 @@ impl HttpOperation for GetAccount {
         qb.push_display("value", addr);
       }
     }
+    if let Some(active_only) = self.active_only {
+      qb.push_bool("active_only", active_only);
+    }
+    qb.push_opt_str("cursor", self.cursor.as_deref());
     Ok(EncodedRequest::get(
       Self::ENDPOINT,
       qb.finish(),
@@ -119,12 +142,21 @@ impl HttpOperation for GetAccount {
 }
 
 /// `GET /api/v1/accountsByL1Address` — Lists the master account and all sub-accounts/pools for an L1 address.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, View)]
-#[view(view = copy, new(const, attrs(inline)), get(const, attrs(inline)))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(const, attrs(inline)), get(const, attrs(inline)))]
 pub struct GetAccountsByL1Address {
   /// L1 Ethereum wallet address.
   #[view(get(by = copy))]
   l1_address: Address,
+  /// Optional pagination cursor returned by the previous response.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    get(const = false),
+    with(into, attrs(inline))
+  )]
+  cursor: Option<String>,
 }
 
 #[cfg(feature = "serde")]
@@ -138,6 +170,7 @@ impl HttpOperation for GetAccountsByL1Address {
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
     let mut qb = QueryBuilder::new("/api/v1/accountsByL1Address");
     qb.push_display("l1_address", self.l1_address);
+    qb.push_opt_str("cursor", self.cursor.as_deref());
     Ok(EncodedRequest::get(
       Self::ENDPOINT,
       qb.finish(),
@@ -511,7 +544,7 @@ pub struct GetPositionFunding {
   /// Lighter authentication token sent in the `Authorization` header.
   #[view(new(into))]
   auth_token: AuthToken,
-  /// Optional market ID filter.
+  /// Optional single market ID filter (deprecated upstream in favor of `market_ids`).
   #[view(
     new(init(value = None)),
     option,
@@ -519,6 +552,14 @@ pub struct GetPositionFunding {
     with(const, attrs(inline))
   )]
   market_id: Option<MarketId>,
+  /// Optional list of market IDs to filter by, encoded as comma-separated values.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(attrs(inline))
+  )]
+  market_ids: Option<Vec<MarketId>>,
   /// Optional pagination cursor.
   #[view(
     new(init(value = None)),
@@ -537,6 +578,22 @@ pub struct GetPositionFunding {
     with(into, attrs(inline))
   )]
   side: Option<String>,
+  /// Optional inclusive range start timestamp in Unix milliseconds.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  start_timestamp_ms: Option<i64>,
+  /// Optional range end timestamp in Unix milliseconds.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  end_timestamp_ms: Option<i64>,
 }
 
 #[cfg(feature = "serde")]
@@ -551,12 +608,36 @@ impl HttpOperation for GetPositionFunding {
     if self.limit == 0 {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
+    if let (Some(start), Some(end)) = (self.start_timestamp_ms, self.end_timestamp_ms)
+      && end < start
+    {
+      return Err(EncodeError::InvalidInput(
+        "end_timestamp_ms must be >= start_timestamp_ms",
+      ));
+    }
     let mut qb = QueryBuilder::new("/api/v1/positionFunding");
     qb.push_display("account_index", self.account_index);
     qb.push_display("limit", self.limit);
     qb.push_opt_display("market_id", self.market_id);
+    if let Some(market_ids) = self.market_ids.as_deref() {
+      if market_ids.is_empty() {
+        return Err(EncodeError::InvalidInput(
+          "market_ids must not be empty when Some",
+        ));
+      }
+      let mut csv = String::new();
+      for (idx, market_id) in market_ids.iter().enumerate() {
+        if idx > 0 {
+          csv.push(',');
+        }
+        let _ = write!(csv, "{market_id}");
+      }
+      qb.push_str("market_ids", csv.as_str());
+    }
     qb.push_opt_str("cursor", self.cursor.as_deref());
     qb.push_opt_str("side", self.side.as_deref());
+    qb.push_opt_display("start_timestamp", self.start_timestamp_ms);
+    qb.push_opt_display("end_timestamp", self.end_timestamp_ms);
     EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
       .with_auth_token(self.auth_token.clone())
   }
@@ -707,6 +788,15 @@ pub struct GetAccountActiveOrders {
   /// Lighter authentication token sent in the `Authorization` header.
   #[view(new(into))]
   auth_token: AuthToken,
+  /// Optional market filter (`"all"` or comma-separated `"perp"`, `"spot"`, `"bo"`).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    get(const = false),
+    with(into, attrs(inline))
+  )]
+  market_type: Option<String>,
 }
 
 #[cfg(feature = "serde")]
@@ -718,9 +808,17 @@ impl HttpOperation for GetAccountActiveOrders {
   type Output = Orders;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    if let Some(market_type) = self.market_type.as_deref()
+      && market_type.is_empty()
+    {
+      return Err(EncodeError::InvalidInput(
+        "market_type must not be empty when Some",
+      ));
+    }
     let mut qb = QueryBuilder::new("/api/v1/accountActiveOrders");
     qb.push_display("account_index", self.account_index);
     qb.push_display("market_id", self.market_id);
+    qb.push_opt_str("market_type", self.market_type.as_deref());
     EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
       .with_auth_token(self.auth_token.clone())
   }
@@ -750,6 +848,23 @@ pub struct GetAccountInactiveOrders {
     with(const, attrs(inline))
   )]
   market_id: Option<MarketId>,
+  /// Optional market filter (`"all"` or comma-separated `"perp"`, `"spot"`, `"bo"`).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    get(const = false),
+    with(into, attrs(inline))
+  )]
+  market_type: Option<String>,
+  /// Optional side filter (`-1` = both sides, `0` = bids/buys, `1` = asks/sells).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  ask_filter: Option<i8>,
   /// Optional pagination cursor.
   #[view(
     new(init(value = None)),
@@ -789,10 +904,24 @@ impl HttpOperation for GetAccountInactiveOrders {
     if self.limit == 0 {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
+    if let Some(market_type) = self.market_type.as_deref()
+      && market_type.is_empty()
+    {
+      return Err(EncodeError::InvalidInput(
+        "market_type must not be empty when Some",
+      ));
+    }
+    if let Some(ask_filter) = self.ask_filter
+      && !(-1..=1).contains(&ask_filter)
+    {
+      return Err(EncodeError::InvalidInput("ask_filter must be -1, 0, or 1"));
+    }
     let mut qb = QueryBuilder::new("/api/v1/accountInactiveOrders");
     qb.push_display("account_index", self.account_index);
     qb.push_display("limit", self.limit);
     qb.push_opt_display("market_id", self.market_id);
+    qb.push_opt_str("market_type", self.market_type.as_deref());
+    qb.push_opt_display("ask_filter", self.ask_filter);
     qb.push_opt_str("cursor", self.cursor.as_deref());
     if let (Some(start), Some(end)) = (
       self.between_timestamps_start_sec,
@@ -811,34 +940,28 @@ impl HttpOperation for GetAccountInactiveOrders {
   }
 }
 
-/// `GET /api/v1/accountOrders` — Fetches active and inactive orders with cursor pagination (authenticated).
+/// `GET /api/v1/accountOrders` — Fetches active and recently updated inactive orders by their
+/// client order indexes (authenticated).
+///
+/// Queries 1 to 20 [`ClientOrderIndex`] values (comma-separated on the wire). When
+/// [`account_index`](Self::account_index) is omitted, the server defaults to the authentication
+/// token's account.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
 #[view(new(attrs(inline)), get(const, attrs(inline)))]
 pub struct GetAccountOrders {
-  /// Owning account index.
-  account_index: AccountIndex,
-  /// Maximum number of orders to return (`1..=100`).
-  limit: u32,
+  /// Client order indexes to look up (`1..=20`, encoded as a comma-separated list).
+  client_order_indexes: Vec<ClientOrderIndex>,
   /// Lighter authentication token sent in the `Authorization` header.
   #[view(new(into))]
   auth_token: AuthToken,
-  /// Optional market ID filter.
+  /// Optional account index to query (defaults to the authentication token's account).
   #[view(
     new(init(value = None)),
     option,
     skip(ref, ref_mut),
     with(const, attrs(inline))
   )]
-  market_id: Option<MarketId>,
-  /// Optional pagination cursor.
-  #[view(
-    new(init(value = None)),
-    option,
-    skip(ref, ref_mut),
-    get(const = false),
-    with(into, attrs(inline))
-  )]
-  cursor: Option<String>,
+  account_index: Option<AccountIndex>,
 }
 
 #[cfg(feature = "serde")]
@@ -850,14 +973,26 @@ impl HttpOperation for GetAccountOrders {
   type Output = Orders;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.limit == 0 {
-      return Err(EncodeError::InvalidInput("limit must be greater than zero"));
+    if self.client_order_indexes.is_empty() {
+      return Err(EncodeError::InvalidInput(
+        "client_order_indexes must not be empty",
+      ));
+    }
+    if self.client_order_indexes.len() > 20 {
+      return Err(EncodeError::InvalidInput(
+        "client_order_indexes supports at most 20 orders",
+      ));
+    }
+    let mut csv = String::new();
+    for (idx, client_order_index) in self.client_order_indexes.iter().enumerate() {
+      if idx > 0 {
+        csv.push(',');
+      }
+      let _ = write!(csv, "{client_order_index}");
     }
     let mut qb = QueryBuilder::new("/api/v1/accountOrders");
-    qb.push_display("account_index", self.account_index);
-    qb.push_display("limit", self.limit);
-    qb.push_opt_display("market_id", self.market_id);
-    qb.push_opt_str("cursor", self.cursor.as_deref());
+    qb.push_opt_display("account_index", self.account_index);
+    qb.push_str("client_order_indexes", csv.as_str());
     EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
       .with_auth_token(self.auth_token.clone())
   }

@@ -11,8 +11,11 @@ use lightercurl_types::rest::market::{
 };
 use lightercurl_types::{
   Utf8Bytes,
-  enums::{CandleResolution, MarketFilterKind, MarketKind, TradeRole, TradeType},
-  ids::{AccountIndex, AssetId, MarketId},
+  enums::{
+    CandleResolution, ExportTradeTypeFilter, MarketFilterKind, MarketKind, TradeRole,
+    TradeRoleFilter, TradeType,
+  },
+  ids::{AccountIndex, AssetId, MarketId, OrderIndex},
 };
 use vitrina::View;
 
@@ -133,6 +136,24 @@ pub struct GetOrderBookOrders {
   market_id: MarketId,
   /// Maximum number of orders per side (`1..=250`).
   limit: u32,
+  /// Optional number of significant figures (`2..=6`) of the mid price to group aggregated price
+  /// levels by.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  n_sig_figs: Option<u8>,
+  /// Optional group-size multiplier (`1`, `2`, or `5`; only allowed when `n_sig_figs` is `5` or
+  /// `6`).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  mantissa: Option<u8>,
 }
 
 #[cfg(feature = "serde")]
@@ -147,9 +168,28 @@ impl HttpOperation for GetOrderBookOrders {
     if self.limit == 0 {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
+    if let Some(n_sig_figs) = self.n_sig_figs
+      && !(2..=6).contains(&n_sig_figs)
+    {
+      return Err(EncodeError::InvalidInput(
+        "n_sig_figs must be between 2 and 6",
+      ));
+    }
+    if let Some(mantissa) = self.mantissa {
+      if !matches!(mantissa, 1 | 2 | 5) {
+        return Err(EncodeError::InvalidInput("mantissa must be 1, 2, or 5"));
+      }
+      if !matches!(self.n_sig_figs, Some(5 | 6)) {
+        return Err(EncodeError::InvalidInput(
+          "mantissa is only valid when n_sig_figs is 5 or 6",
+        ));
+      }
+    }
     let mut qb = QueryBuilder::new("/api/v1/orderBookOrders");
     qb.push_display("market_id", self.market_id);
     qb.push_display("limit", self.limit);
+    qb.push_opt_display("n_sig_figs", self.n_sig_figs);
+    qb.push_opt_display("mantissa", self.mantissa);
     Ok(EncodedRequest::get(
       Self::ENDPOINT,
       qb.finish(),
@@ -259,7 +299,16 @@ pub struct GetTrades {
     with(const, attrs(inline))
   )]
   market_id: Option<MarketId>,
-  /// Optional account index filter (requires `auth_token` on private deployments).
+  /// Optional market filter (`"all"` or comma-separated `"perp"`, `"spot"`, `"bo"`).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    get(const = false),
+    with(into, attrs(inline))
+  )]
+  market_type: Option<String>,
+  /// Optional account index filter.
   #[view(
     new(init(value = None)),
     option,
@@ -267,6 +316,24 @@ pub struct GetTrades {
     with(const, attrs(inline))
   )]
   account_index: Option<AccountIndex>,
+  /// Optional exchange-assigned order index filter (not a trade ID).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  order_index: Option<OrderIndex>,
+  /// Optional exchange-assigned order index filter as a decimal string (takes precedence over
+  /// `order_index`).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    get(const = false),
+    with(into, attrs(inline))
+  )]
+  order_index_str: Option<Utf8Bytes>,
   /// Optional pagination cursor returned by the previous response.
   #[view(
     new(init(value = None)),
@@ -276,7 +343,76 @@ pub struct GetTrades {
     with(into, attrs(inline))
   )]
   cursor: Option<String>,
-  /// Optional authentication token for private account queries.
+  /// Optional exclusive starting value in the selected `sort_by` field (Unix milliseconds for
+  /// `timestamp`; `cursor` takes precedence).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  from: Option<i64>,
+  /// Optional side filter (`-1` = both sides, `0` = bids/buys, `1` = asks/sells).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  ask_filter: Option<i8>,
+  /// Optional maker/taker role filter (`all`, `maker`, or `taker`).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  role: Option<TradeRoleFilter>,
+  /// Optional trade record type filter (`all`, `trade`, `liquidation`, `deleverage`,
+  /// `market-settlement`; encoded as wire query parameter `type`).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  trade_type: Option<ExportTradeTypeFilter>,
+  /// Optional flag including remaining fills for the last order on the page (requires
+  /// `account_index`).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  aggregate: Option<bool>,
+  /// Optional ask order ID (decimal string) whose fills should be skipped.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    get(const = false),
+    with(into, attrs(inline))
+  )]
+  skip_ask_order_id: Option<Utf8Bytes>,
+  /// Optional bid order ID (decimal string) whose fills should be skipped.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    get(const = false),
+    with(into, attrs(inline))
+  )]
+  skip_bid_order_id: Option<Utf8Bytes>,
+  /// Optional integrator account index filter.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  integrator_account_index: Option<AccountIndex>,
+  /// Optional authentication token for authenticated rate limits or private deployments.
   #[view(
     new(init(value = None)),
     option,
@@ -306,6 +442,39 @@ impl HttpOperation for GetTrades {
     if self.limit == 0 {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
+    if let Some(market_type) = self.market_type.as_deref()
+      && market_type.is_empty()
+    {
+      return Err(EncodeError::InvalidInput(
+        "market_type must not be empty when Some",
+      ));
+    }
+    if let Some(order_idx) = self.order_index_str.as_ref()
+      && order_idx.is_empty()
+    {
+      return Err(EncodeError::InvalidInput(
+        "order_index_str must not be empty when Some",
+      ));
+    }
+    if let Some(ask_filter) = self.ask_filter
+      && !(-1..=1).contains(&ask_filter)
+    {
+      return Err(EncodeError::InvalidInput("ask_filter must be -1, 0, or 1"));
+    }
+    if let Some(skip_ask) = self.skip_ask_order_id.as_ref()
+      && skip_ask.is_empty()
+    {
+      return Err(EncodeError::InvalidInput(
+        "skip_ask_order_id must not be empty when Some",
+      ));
+    }
+    if let Some(skip_bid) = self.skip_bid_order_id.as_ref()
+      && skip_bid.is_empty()
+    {
+      return Err(EncodeError::InvalidInput(
+        "skip_bid_order_id must not be empty when Some",
+      ));
+    }
     let mut qb = QueryBuilder::new("/api/v1/trades");
     qb.push_str("sort_by", self.sort_by.as_str());
     qb.push_display("limit", self.limit);
@@ -314,8 +483,33 @@ impl HttpOperation for GetTrades {
       self.sort_dir.as_ref().map(SortDirection::as_str),
     );
     qb.push_opt_display("market_id", self.market_id);
+    qb.push_opt_str("market_type", self.market_type.as_deref());
     qb.push_opt_display("account_index", self.account_index);
+    qb.push_opt_display("order_index", self.order_index);
+    qb.push_opt_str(
+      "order_index_str",
+      self.order_index_str.as_ref().map(Utf8Bytes::as_str),
+    );
     qb.push_opt_str("cursor", self.cursor.as_deref());
+    qb.push_opt_display("from", self.from);
+    qb.push_opt_display("ask_filter", self.ask_filter);
+    qb.push_opt_str("role", self.role.as_ref().map(TradeRoleFilter::as_str));
+    qb.push_opt_str(
+      "type",
+      self.trade_type.as_ref().map(ExportTradeTypeFilter::as_str),
+    );
+    if let Some(aggregate) = self.aggregate {
+      qb.push_bool("aggregate", aggregate);
+    }
+    qb.push_opt_str(
+      "skip_ask_order_id",
+      self.skip_ask_order_id.as_ref().map(Utf8Bytes::as_str),
+    );
+    qb.push_opt_str(
+      "skip_bid_order_id",
+      self.skip_bid_order_id.as_ref().map(Utf8Bytes::as_str),
+    );
+    qb.push_opt_display("integrator_account_index", self.integrator_account_index);
     EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
       .with_opt_auth_token(self.auth_token.clone())
   }
@@ -348,6 +542,14 @@ pub struct GetCandles {
     with(const, attrs(inline))
   )]
   set_timestamp_to_end: Option<bool>,
+  /// Optional flag merging mark-price samples into trade candle prices.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  merge_mark_price: Option<bool>,
 }
 
 #[cfg(feature = "serde")]
@@ -378,6 +580,9 @@ impl HttpOperation for GetCandles {
     if let Some(flag) = self.set_timestamp_to_end {
       qb.push_bool("set_timestamp_to_end", flag);
     }
+    if let Some(flag) = self.merge_mark_price {
+      qb.push_bool("merge_mark_price", flag);
+    }
     Ok(EncodedRequest::get(
       Self::ENDPOINT,
       qb.finish(),
@@ -405,14 +610,14 @@ pub struct GetMarkPriceCandles {
   end_timestamp_ms: i64,
   /// Maximum number of candles to return.
   count_back: u32,
-  /// Optional flag to align timestamps to resolution boundaries.
+  /// Optional flag connecting each candle's open price to the previous candle's close.
   #[view(
     new(init(value = None)),
     option,
     skip(ref, ref_mut),
     with(const, attrs(inline))
   )]
-  set_timestamp_to_end: Option<bool>,
+  connect_opens: Option<bool>,
 }
 
 #[cfg(feature = "serde")]
@@ -440,8 +645,8 @@ impl HttpOperation for GetMarkPriceCandles {
     qb.push_display("start_timestamp", self.start_timestamp_ms);
     qb.push_display("end_timestamp", self.end_timestamp_ms);
     qb.push_display("count_back", self.count_back);
-    if let Some(flag) = self.set_timestamp_to_end {
-      qb.push_bool("set_timestamp_to_end", flag);
+    if let Some(flag) = self.connect_opens {
+      qb.push_bool("connect_opens", flag);
     }
     Ok(EncodedRequest::get(
       Self::ENDPOINT,
