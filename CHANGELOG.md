@@ -26,6 +26,7 @@ request.
 
 ### Changed
 
+- **Breaking:** `SyncHttpClient::execute` and `AsyncHttpClient::execute` now return `http::Response<Op::Output>` (preserving HTTP status, version, and response headers; call `.into_body()` for the decoded value), and `HttpClientError::Decode` now holds `FailedResponse<DecodeError>` instead of a bare `DecodeError` so callers retain the full `RawHttpResponse` (`Retry-After`, firewall headers such as `x-amzn-waf-action`, status, and raw body) on failure.
 - **Breaking:** Update `RateLimitConfig::standard_default()` to `24,000` weight per `60,000` ms with `min_weight = 400` (matching Lighter's 60 requests/min or `24,000 / weight` Standard rule) and remove `DEFAULT_STANDARD_WEIGHT_LIMIT`.
 - **Breaking:** Update every `HttpOperation::WEIGHT` to match Lighter's published REST and Explorer weights (with `GetStatus` (`/`) and `GetContractAddress` (`/info`) using the default REST weight of `300`), set `SendTx` and `SendTxBatch` to weight `6` (a batch counts as one request), and remove `SendTxBatch::tx_count` and `SendTxBatch::with_tx_count`.
 

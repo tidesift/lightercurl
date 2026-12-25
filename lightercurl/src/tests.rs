@@ -17,7 +17,7 @@ mod transport_tests {
   use std::{collections::VecDeque, sync::Mutex};
 
   use lightercurl_proto::{
-    EndpointOptions, Endpoints, Environment, HttpMethod, HttpOperation, SignedTx,
+    DecodeError, EndpointOptions, Endpoints, Environment, HttpMethod, HttpOperation, SignedTx,
     http::{
       AUTHORIZATION_HEADER,
       account::GetAccountActiveOrders,
@@ -29,16 +29,21 @@ mod transport_tests {
   use lightercurl_types::{
     enums::{ErrorCode, TxType},
     ids::{AccountIndex, MarketId},
+    rest::system::Status,
     ws::{Subscription, WsSendTxBatchData, WsSendTxData},
   };
   use tidecurl_transport::{
     AsyncHttpTransport, AsyncWsConnector, AsyncWsTransport, BoxHttpFuture, BoxWsFuture,
     RawHttpRequest, RawHttpResponse, ResolvedWsConnectOptions, SyncHttpTransport, SyncWsConnector,
     SyncWsTransport, WsConnectOptions, WsFrame,
-    http_types::{HeaderMap, StatusCode, Version},
+    http_types::{
+      HeaderMap, HeaderName, HeaderValue, Response, StatusCode, Version,
+      header::{CONTENT_TYPE, RETRY_AFTER, SET_COOKIE},
+    },
   };
 
   use crate::{
+    FailedResponse,
     http::{AsyncHttpClient, HttpClientError, SyncHttpClient},
     ws::{AsyncWsClient, SyncWsClient, WsClientError, WsClientOptions},
   };
@@ -118,6 +123,258 @@ mod transport_tests {
     )
   }
 
+  fn raw_response_with_headers(
+    status: StatusCode,
+    version: Version,
+    headers: &[(&'static str, &'static str)],
+    body: &[u8],
+  ) -> RawHttpResponse {
+    let mut map = HeaderMap::new();
+    for &(name, value) in headers {
+      map.insert(
+        HeaderName::from_static(name),
+        HeaderValue::from_static(value),
+      );
+    }
+    RawHttpResponse::new(status, version, map, body.to_vec())
+  }
+
+  fn full_answer_mock_responses() -> Vec<Result<RawHttpResponse, MockErr>> {
+    vec![
+      Ok(raw_response_with_headers(
+        StatusCode::TOO_MANY_REQUESTS,
+        Version::HTTP_11,
+        &[
+          ("retry-after", "60"),
+          ("content-type", "application/json"),
+          ("set-cookie", "session=super-secret-cookie"),
+        ],
+        br#"{"code":23000,"message":"Too Many Requests!"}"#,
+      )),
+      Ok(raw_response_with_headers(
+        StatusCode::ACCEPTED,
+        Version::HTTP_11,
+        &[
+          ("x-amzn-waf-action", "challenge"),
+          ("content-type", "text/html; charset=utf-8"),
+        ],
+        b"<!DOCTYPE html><html><body>WAF challenge</body></html>",
+      )),
+      Ok(raw_response_with_headers(
+        StatusCode::METHOD_NOT_ALLOWED,
+        Version::HTTP_11,
+        &[
+          ("x-amzn-waf-action", "captcha"),
+          ("content-type", "text/html; charset=utf-8"),
+        ],
+        b"<!DOCTYPE html><html><body>WAF captcha</body></html>",
+      )),
+      Ok(raw_response_with_headers(
+        StatusCode::OK,
+        Version::HTTP_11,
+        &[("content-type", "text/html")],
+        b"<html><body>Gateway interstitial</body></html>",
+      )),
+      Ok(raw_response_with_headers(
+        StatusCode::FORBIDDEN,
+        Version::HTTP_11,
+        &[("content-type", "text/html")],
+        b"<html><body>403 Forbidden</body></html>",
+      )),
+      Ok(raw_response_with_headers(
+        StatusCode::OK,
+        Version::HTTP_2,
+        &[
+          ("content-type", "application/json"),
+          ("x-amz-cf-id", "cf-trace-12345"),
+        ],
+        br#"{"status":200,"network_id":1,"timestamp":1735689600}"#,
+      )),
+    ]
+  }
+
+  fn assert_full_answer_scenarios(
+    mut run: impl FnMut() -> Result<Response<Status>, HttpClientError<MockErr>>,
+  ) {
+    use core::error::Error as _;
+
+    let _: fn(crate::http::FailedResponse<DecodeError>) -> HttpClientError<MockErr> =
+      HttpClientError::from;
+    let _: fn(crate::transport::FailedResponse<DecodeError>) -> FailedResponse<DecodeError> =
+      core::convert::identity;
+
+    // 429 with Retry-After + Lighter error JSON: status, delay, and error code from one value.
+    let err_429 = run().unwrap_err();
+    assert!(err_429.is_decode());
+    assert!(err_429.source().is_some());
+    let failed_429: FailedResponse<DecodeError> = match err_429 {
+      HttpClientError::Decode(failed) => failed,
+      other => panic!("expected Decode error for 429, got {other:?}"),
+    };
+    assert_eq!(
+      failed_429.response().status(),
+      StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(failed_429.response().status_code(), 429);
+    assert_eq!(
+      failed_429.response().retry_after(),
+      Some(Duration::from_secs(60))
+    );
+    assert_eq!(failed_429.response().retry_after_secs(), Some(60));
+    assert_eq!(failed_429.response().header_str(&RETRY_AFTER), Some("60"));
+    assert_eq!(
+      failed_429.response().header_str(&SET_COOKIE),
+      Some("session=super-secret-cookie")
+    );
+    assert_eq!(
+      failed_429.response().body(),
+      br#"{"code":23000,"message":"Too Many Requests!"}"#
+    );
+    match failed_429.error() {
+      DecodeError::Api(api) => {
+        assert_eq!(api.code(), ErrorCode::new(23000));
+        assert_eq!(api.message(), "Too Many Requests!");
+      }
+      other => panic!("expected DecodeError::Api for 429, got {other:?}"),
+    }
+    assert!(failed_429.to_string().contains("(HTTP 429)"));
+    assert!(failed_429.source().is_some());
+    let dbg_429 = format!("{failed_429:?}");
+    assert!(dbg_429.contains("body_len:"));
+    assert!(!dbg_429.contains("super-secret-cookie"));
+
+    // 202 with x-amzn-waf-action: challenge and HTML body.
+    let failed_202 = match run().unwrap_err() {
+      HttpClientError::Decode(failed) => failed,
+      other => panic!("expected Decode error for 202 WAF challenge, got {other:?}"),
+    };
+    assert!(failed_202.error().is_json());
+    assert_eq!(failed_202.response().status(), StatusCode::ACCEPTED);
+    assert_eq!(
+      failed_202
+        .response()
+        .header_str(&HeaderName::from_static("x-amzn-waf-action")),
+      Some("challenge")
+    );
+    assert_eq!(
+      failed_202.response().header_str(&CONTENT_TYPE),
+      Some("text/html; charset=utf-8")
+    );
+    assert_eq!(
+      failed_202.response().body(),
+      b"<!DOCTYPE html><html><body>WAF challenge</body></html>"
+    );
+
+    // 405 with x-amzn-waf-action: captcha and HTML body.
+    let failed_405 = match run().unwrap_err() {
+      HttpClientError::Decode(failed) => failed,
+      other => panic!("expected Decode error for 405 WAF captcha, got {other:?}"),
+    };
+    assert!(failed_405.error().is_http_status());
+    assert_eq!(
+      failed_405.response().status(),
+      StatusCode::METHOD_NOT_ALLOWED
+    );
+    assert_eq!(
+      failed_405
+        .response()
+        .header_str(&HeaderName::from_static("x-amzn-waf-action")),
+      Some("captcha")
+    );
+    assert_eq!(
+      failed_405.response().body(),
+      b"<!DOCTYPE html><html><body>WAF captcha</body></html>"
+    );
+
+    // 200 with an HTML page.
+    let failed_200_html = match run().unwrap_err() {
+      HttpClientError::Decode(failed) => failed,
+      other => panic!("expected Decode error for 200 HTML page, got {other:?}"),
+    };
+    assert!(failed_200_html.error().is_json());
+    assert_eq!(failed_200_html.response().status(), StatusCode::OK);
+    assert_eq!(
+      failed_200_html.response().header_str(&CONTENT_TYPE),
+      Some("text/html")
+    );
+    assert_eq!(
+      failed_200_html.response().body(),
+      b"<html><body>Gateway interstitial</body></html>"
+    );
+    let dbg_200_html = format!("{failed_200_html:?}");
+    assert!(dbg_200_html.contains("body_len:"));
+    assert!(!dbg_200_html.contains("Gateway interstitial"));
+
+    // 403 with HTML.
+    let failed_403 = match run().unwrap_err() {
+      HttpClientError::Decode(failed) => failed,
+      other => panic!("expected Decode error for 403 HTML, got {other:?}"),
+    };
+    assert!(failed_403.error().is_http_status());
+    assert_eq!(failed_403.response().status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+      failed_403.response().header_str(&CONTENT_TYPE),
+      Some("text/html")
+    );
+    assert_eq!(
+      failed_403.response().body(),
+      b"<html><body>403 Forbidden</body></html>"
+    );
+
+    // 200 success with response headers preserved alongside the decoded value.
+    let ok_resp = run().unwrap();
+    assert_eq!(ok_resp.status(), StatusCode::OK);
+    assert_eq!(ok_resp.version(), Version::HTTP_2);
+    assert_eq!(
+      ok_resp.headers().get(CONTENT_TYPE).unwrap(),
+      "application/json"
+    );
+    assert_eq!(
+      ok_resp.headers().get("x-amz-cf-id").unwrap(),
+      "cf-trace-12345"
+    );
+    let status = ok_resp.into_body();
+    assert_eq!(status.status(), 200);
+    assert_eq!(status.network_id(), 1);
+    assert_eq!(status.timestamp(), 1_735_689_600);
+  }
+
+  #[test]
+  fn sync_http_client_preserves_full_response_on_success_and_failure() {
+    let client = SyncHttpClient::official(
+      Environment::LIGHTER_MAINNET,
+      MockHttp::new(full_answer_mock_responses()),
+    );
+    assert_full_answer_scenarios(|| client.execute(&GetStatus));
+
+    let raw_client = SyncHttpClient::official(
+      Environment::LIGHTER_MAINNET,
+      MockHttp::new(vec![Ok(raw_response(200, b"raw-bytes"))]),
+    );
+    let encoded = GetStatus.encode_request().unwrap();
+    let raw = raw_client.send_encoded(encoded).unwrap();
+    assert_eq!(raw.status(), StatusCode::OK);
+    assert_eq!(raw.body(), b"raw-bytes");
+  }
+
+  #[test]
+  fn async_http_client_preserves_full_response_on_success_and_failure() {
+    let client = AsyncHttpClient::official(
+      Environment::LIGHTER_MAINNET,
+      MockHttp::new(full_answer_mock_responses()),
+    );
+    assert_full_answer_scenarios(|| block_on(client.execute(&GetStatus)));
+
+    let raw_client = AsyncHttpClient::official(
+      Environment::LIGHTER_MAINNET,
+      MockHttp::new(vec![Ok(raw_response(200, b"raw-bytes"))]),
+    );
+    let encoded = GetStatus.encode_request().unwrap();
+    let raw = block_on(raw_client.send_encoded(encoded)).unwrap();
+    assert_eq!(raw.status(), StatusCode::OK);
+    assert_eq!(raw.body(), b"raw-bytes");
+  }
+
   #[test]
   fn sync_and_async_http_clients_execute_and_redact_auth() {
     let body = br#"{"status":200,"network_id":1,"timestamp":1735689600}"#;
@@ -132,12 +389,16 @@ mod transport_tests {
     let client = SyncHttpClient::official(Environment::LIGHTER_MAINNET, mock);
 
     let status = client.execute(&GetStatus).unwrap();
-    assert_eq!(status.status(), 200);
+    assert_eq!(status.status(), StatusCode::OK);
+    assert_eq!(status.into_body().status(), 200);
 
     let api_err = client.execute(&GetSystemConfig).unwrap_err();
     assert!(api_err.is_decode());
     match api_err {
-      HttpClientError::Decode(err) => {
+      HttpClientError::Decode(failed) => {
+        assert_eq!(failed.response().status(), StatusCode::OK);
+        let (err, raw) = failed.into_parts();
+        assert_eq!(raw.status_code(), 200);
         assert_eq!(
           err.try_unwrap_api().unwrap().code(),
           ErrorCode::INVALID_NONCE
@@ -161,7 +422,8 @@ mod transport_tests {
     let async_client = AsyncHttpClient::from_endpoint_options(&custom, async_mock).unwrap();
     let op = GetAccountActiveOrders::new(AccountIndex::new(42), MarketId::new(0), "secret-token");
     let resp = block_on(async_client.execute(&op)).unwrap();
-    assert!(resp.orders().is_empty());
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(resp.into_body().orders().is_empty());
 
     let reqs = async_client.transport().take_requests();
     assert_eq!(reqs.len(), 1);
@@ -502,7 +764,14 @@ mod transport_tests {
       Environment::LIGHTER_TESTNET
     );
     let send_op = SendTx::from(SignedTx::new(TxType::L2CancelOrder, r#"{"Sig":"x"}"#));
-    assert!(sync_client.execute(&send_op).unwrap().code().is_ok());
+    assert!(
+      sync_client
+        .execute(&send_op)
+        .unwrap()
+        .into_body()
+        .code()
+        .is_ok()
+    );
     let _ = sync_client.transport_mut();
     let sync_reqs = sync_client.into_transport().take_requests();
     assert_eq!(sync_reqs.len(), 1);

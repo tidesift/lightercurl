@@ -219,6 +219,9 @@ impl RateLimitBudget {
   }
 
   /// Records a server-requested cooldown (`HTTP 429` / `Retry-After`) lasting `cooldown_ms` from `now_ms`.
+  ///
+  /// Lighter enforces two distinct cooldown regimes: `60` seconds from the firewall, and
+  /// `weight / (total weight / 60)` seconds from the API servers.
   #[inline]
   pub fn record_rate_limited(&mut self, now_ms: u64, cooldown_ms: u64) {
     self.refill(now_ms);
