@@ -9,6 +9,12 @@ request.
 
 ## Unreleased
 
+### Added
+
+- Add `Subscription::AllTrades` (`trade/all` / `trade:all`) and `Subscription::BoMarketStatsBatch` (`bo_market_stats` for `subscribe_with_options` with `market_ids`) in `lightercurl-types`.
+- Add `WsSession::resubscribe` in `lightercurl-proto` and matching `SyncWsClient::resubscribe` / `AsyncWsClient::resubscribe` methods in `lightercurl` to re-queue an already-tracked subscription (preserving its `auth` token, `market_ids`, and `partial` flags) without unsubscribing first.
+- Extend `ci/api_coverage.py` to compare whole channel names for parameterless WebSocket channels (`trade/all`, `market_stats/all`, `spot_market_stats/all`, `bo_market_stats/all`) while keeping prefix matching for parameterized channels.
+
 ## 0.0.4 (2026-12-26)
 
 ### Added
