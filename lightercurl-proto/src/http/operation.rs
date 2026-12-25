@@ -1,4 +1,5 @@
-//! Core [`EncodedRequest`] value type and [`HttpOperation`] trait for Lighter HTTP APIs.
+//! Core [`EncodedRequest`] value type, [`Authenticated`] wrapper, and [`HttpOperation`] trait for
+//! Lighter HTTP APIs.
 
 use std::string::String;
 
@@ -155,6 +156,103 @@ pub trait HttpOperation {
 
   /// Decodes the raw HTTP status code and response body bytes into [`Self::Output`].
   fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError>;
+
+  /// Wraps this operation in [`Authenticated`] so [`encode_request`](Self::encode_request) sends
+  /// `auth_token` in the HTTP `Authorization` header.
+  ///
+  /// Encoding fails with [`EncodeError::MissingAuth`] if `auth_token` is empty.
+  #[must_use]
+  #[inline]
+  fn authenticated(self, auth_token: impl Into<Utf8Bytes>) -> Authenticated<Self>
+  where
+    Self: Sized,
+  {
+    Authenticated::new(self, auth_token)
+  }
+}
+
+/// Wrapper attaching a Lighter `Authorization` token to any [`HttpOperation`].
+///
+/// Lighter applies per-L1-address rate limits only to authenticated requests, so callers can attach
+/// a token to any public read operation via [`HttpOperation::authenticated`].
+///
+/// Redacts the authentication token in [`Debug`](core::fmt::Debug) output.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Authenticated<Op> {
+  operation: Op,
+  auth_token: Utf8Bytes,
+}
+
+impl<Op> Authenticated<Op> {
+  /// Wraps `operation` with `auth_token` to send in the `Authorization` header.
+  #[inline]
+  pub fn new(operation: Op, auth_token: impl Into<Utf8Bytes>) -> Self {
+    Self {
+      operation,
+      auth_token: auth_token.into(),
+    }
+  }
+
+  /// Returns a reference to the wrapped operation.
+  #[inline]
+  pub const fn operation(&self) -> &Op {
+    &self.operation
+  }
+
+  /// Returns the configured authentication token string.
+  #[inline]
+  pub fn auth_token(&self) -> &str {
+    self.auth_token.as_str()
+  }
+
+  /// Unwraps and returns the inner operation.
+  #[inline]
+  pub fn into_operation(self) -> Op {
+    self.operation
+  }
+}
+
+impl<Op: core::fmt::Debug> core::fmt::Debug for Authenticated<Op> {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    f.debug_struct("Authenticated")
+      .field("operation", &self.operation)
+      .field("auth_token", &"[REDACTED]")
+      .finish()
+  }
+}
+
+impl<Op: HttpOperation> HttpOperation for Authenticated<Op> {
+  const ENDPOINT: EndpointKind = Op::ENDPOINT;
+  const METHOD: HttpMethod = Op::METHOD;
+  const WEIGHT: u32 = Op::WEIGHT;
+  type Output = Op::Output;
+
+  #[inline]
+  fn weight(&self) -> u32 {
+    self.operation.weight()
+  }
+
+  #[inline]
+  fn weight_on(&self, venue: Venue) -> u32 {
+    self.operation.weight_on(venue)
+  }
+
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    if self.auth_token.is_empty() {
+      return Err(EncodeError::MissingAuth);
+    }
+    Ok(
+      self
+        .operation
+        .encode_request()?
+        .with_auth_token(self.auth_token.clone()),
+    )
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    self.operation.decode_response(status, body)
+  }
 }
 
 impl<T: HttpOperation + ?Sized> HttpOperation for &T {

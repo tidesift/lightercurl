@@ -1,6 +1,6 @@
 //! Transport-blind HTTP operations, request encoding, and response decoding for Lighter.
 
-/// Typed Lighter account, pool, nonce, API key, and order query operations.
+/// Typed Lighter account, pool, nonce, API key, read-only token, and order query operations.
 pub mod account;
 /// Encoded HTTP request bodies and RFC 3986 query/form encoders.
 pub mod body;
@@ -12,11 +12,11 @@ pub mod codec;
 pub mod explorer;
 /// Typed Lighter market data, orderbook, trade, candle, and funding operations.
 pub mod market;
-/// Core `EncodedRequest` value type and `HttpOperation` trait.
+/// Core `EncodedRequest` value type, `Authenticated` wrapper, and `HttpOperation` trait.
 pub mod operation;
-/// Typed Lighter system, config, fee tier, and announcement operations.
+/// Typed Lighter system, height, config, fee tier, announcement, and testnet faucet operations.
 pub mod system;
-/// Typed Lighter transaction submission, lookup, deposit/withdraw/transfer, and bridge operations.
+/// Typed Lighter transaction submission, lookup, account tx, deposit/withdraw/transfer, and bridge operations.
 pub mod tx;
 
 pub use body::{EncodedBody, FormBuilder, QueryBuilder};
@@ -29,5 +29,6 @@ pub use codec::{
   encode_json, encode_json_with,
 };
 pub use operation::{
-  AUTHORIZATION_HEADER, EncodedRequest, FORM_CONTENT_TYPE, HttpOperation, JSON_CONTENT_TYPE,
+  AUTHORIZATION_HEADER, Authenticated, EncodedRequest, FORM_CONTENT_TYPE, HttpOperation,
+  JSON_CONTENT_TYPE,
 };

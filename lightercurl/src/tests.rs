@@ -17,11 +17,11 @@ mod transport_tests {
   use std::{collections::VecDeque, sync::Mutex};
 
   use lightercurl_proto::{
-    EndpointOptions, Endpoints, Environment, HttpMethod, SignedTx,
+    EndpointOptions, Endpoints, Environment, HttpMethod, HttpOperation, SignedTx,
     http::{
       AUTHORIZATION_HEADER,
       account::GetAccountActiveOrders,
-      system::{GetStatus, GetSystemConfig},
+      system::{GetCurrentHeight, GetStatus, GetSystemConfig},
       tx::SendTx,
     },
     ws::{SubscriptionState, WsEvent, WsSessionConfig},
@@ -174,6 +174,33 @@ mod transport_tests {
     assert_eq!(auth_val.to_str().unwrap(), "secret-token");
     assert!(auth_val.is_sensitive());
     assert!(!format!("{:?}", reqs[0]).contains("secret-token"));
+
+    // Public read wrapped with `HttpOperation::authenticated` sends a sensitive `Authorization`
+    // header without adding a token field to the public operation itself.
+    let auth_read_client = SyncHttpClient::official(
+      Environment::LIGHTER_TESTNET,
+      MockHttp::new(vec![Ok(raw_response(
+        200,
+        br#"{"code":200,"height":4575}"#,
+      ))]),
+    );
+    let height = auth_read_client
+      .execute(&GetCurrentHeight.authenticated("secret-ro-token"))
+      .unwrap();
+    assert_eq!(height.height().get(), 4575);
+    let auth_read_reqs = auth_read_client.transport().take_requests();
+    assert_eq!(auth_read_reqs.len(), 1);
+    assert_eq!(
+      auth_read_reqs[0].url(),
+      "https://api.testnet.lighter.xyz/api/v1/currentHeight"
+    );
+    let ro_header = auth_read_reqs[0]
+      .headers()
+      .get(AUTHORIZATION_HEADER)
+      .unwrap();
+    assert_eq!(ro_header.to_str().unwrap(), "secret-ro-token");
+    assert!(ro_header.is_sensitive());
+    assert!(!format!("{:?}", auth_read_reqs[0]).contains("secret-ro-token"));
   }
 
   #[derive(Debug)]

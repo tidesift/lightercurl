@@ -1,19 +1,20 @@
-//! Transaction submission, lookup, deposit/withdraw/transfer history, and bridge HTTP operations.
+//! Transaction submission, lookup, account tx, deposit/withdraw/transfer history, and bridge HTTP
+//! operations.
 
-use std::string::String;
-#[cfg(feature = "serde")]
-use std::vec::Vec;
+use std::{string::String, vec::Vec};
 
 use alloy_primitives::Address;
 #[cfg(feature = "serde")]
 use lightercurl_types::ids::MAX_BATCH_TX_COUNT;
 #[cfg(feature = "serde")]
 use lightercurl_types::rest::tx::{
-  BridgeSupportedNetworks, DepositHistory, EnrichedTx, RespGetFastBridgeInfo,
-  RespGetFastWithdrawalInfo, RespSendTx, RespSendTxBatch, TransferHistory, WithdrawHistory,
+  AccountTxs, BridgeSupportedNetworks, DepositHistory, EnrichedTx, RespFastWithdraw,
+  RespGetFastBridgeInfo, RespGetFastWithdrawalInfo, RespSendTx, RespSendTxBatch, TransferHistory,
+  WithdrawHistory,
 };
 use lightercurl_types::{
   Utf8Bytes,
+  enums::TxType,
   ids::AccountIndex,
   rest::tx::{ReqSendTx, ReqSendTxBatch},
 };
@@ -271,6 +272,73 @@ impl HttpOperation for GetTxFromL1TxHash {
   #[inline]
   fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
     crate::http::decode_lighter_response(status, body)
+  }
+}
+
+/// `GET /api/v1/accountTxs` — Lists L2 transactions for an account in ascending sequence order
+/// (authenticated).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(const, attrs(inline)))]
+pub struct GetAccountTxs {
+  /// Owning account index (`by=account_index`).
+  account_index: AccountIndex,
+  /// Maximum number of transactions to return (`1..=100`).
+  limit: u32,
+  /// Lighter authentication token sent in the `Authorization` header.
+  #[view(new(into), get(const = false))]
+  auth_token: Utf8Bytes,
+  /// Optional sequence index cursor after which transactions are returned.
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(const, attrs(inline))
+  )]
+  index: Option<i64>,
+  /// Optional transaction type filters (`types=<u8>` repeated query parameters).
+  #[view(
+    new(init(value = None)),
+    option,
+    skip(ref, ref_mut),
+    with(attrs(inline))
+  )]
+  types: Option<Vec<TxType>>,
+}
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for GetAccountTxs {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Get;
+  const WEIGHT: u32 = 300;
+  type Output = AccountTxs;
+
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    if self.auth_token.is_empty() {
+      return Err(EncodeError::MissingAuth);
+    }
+    if self.limit == 0 {
+      return Err(EncodeError::InvalidInput("limit must be greater than zero"));
+    }
+    let mut qb = QueryBuilder::new("/api/v1/accountTxs");
+    qb.push_str("by", "account_index");
+    qb.push_display("value", self.account_index);
+    qb.push_display("limit", self.limit);
+    qb.push_opt_display("index", self.index);
+    if let Some(types) = self.types.as_deref() {
+      for tx_type in types {
+        qb.push_display("types", tx_type.as_code());
+      }
+    }
+    Ok(
+      EncodedRequest::get(Self::ENDPOINT, qb.finish(), self.weight())
+        .with_auth_token(self.auth_token.clone()),
+    )
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_enveloped_response(status, body, AccountTxs::code, AccountTxs::message)
   }
 }
 
@@ -557,6 +625,64 @@ impl HttpOperation for GetFastWithdrawalInfo {
       body,
       RespGetFastWithdrawalInfo::code,
       RespGetFastWithdrawalInfo::message,
+    )
+  }
+}
+
+/// `POST /api/v1/fastwithdraw` — Submits a signed transfer to the fast-withdraw pool and specifies
+/// the destination Ethereum L1 address (authenticated).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, View)]
+#[view(new(attrs(inline)), get(const, attrs(inline)))]
+pub struct FastWithdraw {
+  /// JSON-encoded signed transfer `tx_info` string.
+  #[view(new(into), get(const = false))]
+  tx_info: String,
+  /// Destination Ethereum L1 address.
+  #[view(get(by = copy))]
+  to_address: Address,
+  /// Lighter authentication token sent in the `Authorization` header.
+  #[view(new(into), get(const = false))]
+  auth_token: Utf8Bytes,
+}
+
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+impl HttpOperation for FastWithdraw {
+  const ENDPOINT: EndpointKind = EndpointKind::Rest;
+  const METHOD: HttpMethod = HttpMethod::Post;
+  const WEIGHT: u32 = 3_000;
+  type Output = RespFastWithdraw;
+
+  fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
+    if self.auth_token.is_empty() {
+      return Err(EncodeError::MissingAuth);
+    }
+    if self.tx_info.is_empty() {
+      return Err(EncodeError::InvalidInput("tx_info must not be empty"));
+    }
+    let mut form = FormBuilder::new();
+    form.push_str("tx_info", self.tx_info.as_str());
+    let to_addr = std::format!("{:#x}", self.to_address);
+    form.push_str("to_address", to_addr.as_str());
+    Ok(
+      EncodedRequest::post(
+        Self::ENDPOINT,
+        "/api/v1/fastwithdraw",
+        FORM_CONTENT_TYPE,
+        form.finish(),
+        self.weight(),
+      )
+      .with_auth_token(self.auth_token.clone()),
+    )
+  }
+
+  #[inline]
+  fn decode_response(&self, status: u16, body: &[u8]) -> Result<Self::Output, DecodeError> {
+    crate::http::decode_enveloped_response(
+      status,
+      body,
+      RespFastWithdraw::code,
+      RespFastWithdraw::message,
     )
   }
 }
