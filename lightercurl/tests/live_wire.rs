@@ -15,37 +15,48 @@
 use std::{
   collections::BTreeSet,
   fmt::Write as _,
+  fs,
+  path::{Path, PathBuf},
+  process::Command,
   thread,
   time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use alloy_primitives::Address;
 #[cfg(feature = "reqwest")]
 use lightercurl::ReqwestHttpClient;
 #[cfg(feature = "tokio-tungstenite")]
 use lightercurl::TokioTungsteniteWsClient;
 use lightercurl::{
-  HttpClientError, TungsteniteWsClient, UreqHttpClient, WsClientOptions,
+  Decimal, HttpClientError, TungsteniteWsClient, UreqHttpClient, WsClientOptions,
   proto::{
     DecodeError, EndpointOptions, Environment, SignedTx,
     http::{
+      HttpOperation,
       account::{
-        GetAccount, GetAccountActiveOrders, GetAccountInactiveOrders, GetAccountLimits,
-        GetAccountMetadata, GetAccountOrderFills, GetAccountOrders, GetAccountPnL,
-        GetAccountsByL1Address, GetApiKeys, GetApiTokens, GetExport, GetHistoricalTradesExport,
-        GetL1Metadata, GetLiquidations, GetMakerOnlyApiKeys, GetNextNonce, GetPnlLeaderboard,
-        GetPositionFunding, GetPublicPoolsMetadata,
+        BuyVolumeQuota, ChangeAccountTier, CreateApiToken, GetAccount, GetAccountActiveOrders,
+        GetAccountInactiveOrders, GetAccountLimits, GetAccountMetadata, GetAccountOrderFills,
+        GetAccountOrders, GetAccountPnL, GetAccountsByL1Address, GetApiKeys, GetApiTokens,
+        GetExport, GetHistoricalTradesExport, GetL1Metadata, GetLiquidations, GetMakerOnlyApiKeys,
+        GetNextNonce, GetPnlLeaderboard, GetPositionFunding, GetPublicPoolsMetadata,
+        RevokeApiToken, SetAccountMetadata, SetApiKeyRestrictions, SetMakerOnlyApiKeys,
       },
-      binary_options::{GetBoPnL, GetEvents, GetOperatorMarkets, GetUpDownCandles},
+      binary_options::{
+        CreateEvent, GetBoPnL, GetEvents, GetOperatorMarkets, GetUpDownCandles,
+        RegisterEventOrderBook, UpdateEvent,
+      },
       explorer::{
         GetExplorerAccountAssets, GetExplorerAccountLogs, GetExplorerAccountPositions,
         GetExplorerBatch, GetExplorerBatches, GetExplorerBlock, GetExplorerBlocks, GetExplorerLog,
         GetExplorerMarketLogs, GetExplorerMarkets, GetExplorerTotal, GetExplorerTxStats,
         SearchExplorer,
       },
-      fee_credits::{GetLeaseOptions, GetLeases},
+      fee_credits::{GetLeaseOptions, GetLeases, LitLease},
       guilds::{
-        GetGuild, GetGuildByReferralCode, GetGuildDuel, GetGuildDuelList, GetGuildDuelMetrics,
-        GetGuildLeaderboard, GetGuildList, GetGuildMembership, GetMyGuildDuel, GetMyGuildDuels,
+        AcceptGuildDuel, ChallengeGuildDuel, DeclineGuildDuel, GetGuild, GetGuildByReferralCode,
+        GetGuildDuel, GetGuildDuelList, GetGuildDuelMetrics, GetGuildLeaderboard, GetGuildList,
+        GetGuildMembership, GetMyGuildDuel, GetMyGuildDuels, LeaveGuild, RequestJoinGuild,
+        StakeGuildDuel,
       },
       info::{
         GetExchangeMetrics, GetExecuteStats, GetPartnerStats, GetPartnerStatsV2,
@@ -56,18 +67,21 @@ use lightercurl::{
         GetFundings, GetMarkPriceCandles, GetMarketPriceCharts, GetOrderBookDetails,
         GetOrderBookOrders, GetOrderBooks, GetRecentTrades, GetTrades, TradeSortBy,
       },
-      notifications::GetNotificationHistory,
+      notifications::{AckNotification, GetNotificationHistory},
       points::{GetLeaderboard, GetLivePointsTotal},
-      referral::{GetReferralCode, GetReferralPoints, GetReferralStats, GetUserReferrals},
-      rfq::{GetRfq, ListRfqs},
+      referral::{
+        CreateReferralCode, GetReferralCode, GetReferralPoints, GetReferralStats, GetUserReferrals,
+        UpdateReferralCode, UpdateReferralKickback, UseReferralCode,
+      },
+      rfq::{CreateRfq, GetRfq, ListRfqs, RespondToRfq, UpdateRfq},
       system::{
-        GetAnnouncements, GetContractAddress, GetCurrentHeight, GetFeeTiers, GetLayer1BasicInfo,
-        GetStatus, GetSystemConfig, GetTransferFeeInfo, GetWithdrawalDelay,
+        GetAnnouncements, GetContractAddress, GetCurrentHeight, GetFaucet, GetFeeTiers,
+        GetLayer1BasicInfo, GetStatus, GetSystemConfig, GetTransferFeeInfo, GetWithdrawalDelay,
       },
       tx::{
-        GetAccountTxs, GetBridgeSupportedNetworks, GetDepositHistory, GetFastBridgeInfo,
-        GetFastWithdrawalInfo, GetLatestDeposit, GetTransferHistory, GetTx, GetTxFromL1TxHash,
-        GetWithdrawHistory, SendTx,
+        CreateIntentAddress, FastWithdraw, GetAccountTxs, GetBridgeSupportedNetworks,
+        GetDepositHistory, GetFastBridgeInfo, GetFastWithdrawalInfo, GetLatestDeposit,
+        GetTransferHistory, GetTx, GetTxFromL1TxHash, GetWithdrawHistory, SendTx, SendTxBatch,
       },
     },
     ws::WsEvent,
@@ -76,11 +90,22 @@ use lightercurl::{
   types::{
     enums::{
       CandleResolution, ErrorCode, ExchangeMetricKind, ExchangeMetricPeriod, ExecuteStatsPeriod,
-      ExplorerStatsPeriod, ExportRecordType, GuildDuelListStatus, MarketStatus, MarketType,
-      PartnerStatsPeriod, PointsLeaderboardType, TokenAssetType, TokenMarketKind, TxType,
-      UpDownCandleResolution,
+      ExplorerStatsPeriod, ExportRecordType, GuildDuelListStatus, GuildDuelMetric, MarginMode,
+      MarginUpdateDirection, MarketStatus, MarketType, PartnerStatsPeriod, PointsLeaderboardType,
+      RfqDirection, RfqResponseStatus, RfqUpdateStatus, TokenAssetType, TokenMarketKind, TxStatus,
+      TxType, UpDownCandleResolution,
     },
-    ids::{AccountIndex, ApiKeyIndex, ClientOrderIndex, MarketId},
+    ids::{AccountIndex, ApiKeyIndex, ClientOrderIndex, MIN_SUB_ACCOUNT_INDEX, MarketId},
+    rest::tx::{
+      ApproveIntegratorTxInfo, BinaryOptionsOperatorCreateMarketTxInfo,
+      BinaryOptionsOperatorSettleMarketTxInfo, BinaryOptionsOperatorUpdateMarketTxInfo,
+      BurnSharesTxInfo, CancelAllOrdersTxInfo, CancelOrderTxInfo, ChangeEcdsaPubKeyTxInfo,
+      ChangePubKeyTxInfo, CreateGroupedOrdersTxInfo, CreateOrderTxInfo, CreatePublicPoolTxInfo,
+      CreateSubAccountTxInfo, EnrichedTx, MintSharesTxInfo, ModifyOrderTxInfo, StakeAssetsTxInfo,
+      TransferTxInfo, UnstakeAssetsTxInfo, UpdateAccountAssetConfigTxInfo,
+      UpdateAccountConfigTxInfo, UpdateLeverageTxInfo, UpdateMarginTxInfo, UpdatePublicPoolTxInfo,
+      WithdrawTxInfo,
+    },
     ws::{Subscription, WsMessage},
   },
 };
@@ -2537,119 +2562,2003 @@ fn tier1_testnet_private_read_strict_serde() {
   finish_live_failures("tier1_testnet_private_read_strict_serde", &failures);
 }
 
-#[test]
-#[ignore = "submits signed zero-side-effect cancel-all txs on Lighter Testnet; run via testnet-live.yml"]
-fn tier2_testnet_ws_sendtx_cancel_all_roundtrip() {
-  let account_index = AccountIndex::new(
-    std::env::var("LIGHTERCURL_TESTNET_ACCOUNT_INDEX")
-      .expect("LIGHTERCURL_TESTNET_ACCOUNT_INDEX must be set")
-      .parse::<i64>()
-      .expect("valid i64 account index"),
-  );
-  let api_key_index = ApiKeyIndex::try_new(
-    std::env::var("LIGHTERCURL_TESTNET_API_KEY_INDEX")
-      .unwrap_or_else(|_| String::from("4"))
-      .parse::<u8>()
-      .expect("valid u8 api key index"),
+const NONEXISTENT_POOL_INDEX: i64 = MIN_SUB_ACCOUNT_INDEX + 1;
+const EPHEMERAL_TOKEN_NAME: &str = "ci-live-ephemeral-token";
+
+struct TestnetCtx {
+  client: UreqHttpClient,
+  account_index: AccountIndex,
+  api_key_index: ApiKeyIndex,
+  auth_token: String,
+}
+
+impl TestnetCtx {
+  fn from_env() -> Self {
+    let account_index = AccountIndex::new(
+      std::env::var("LIGHTERCURL_TESTNET_ACCOUNT_INDEX")
+        .expect("LIGHTERCURL_TESTNET_ACCOUNT_INDEX must be set")
+        .parse::<i64>()
+        .expect("valid i64 account index"),
+    );
+    let api_key_index = ApiKeyIndex::try_new(
+      std::env::var("LIGHTERCURL_TESTNET_API_KEY_INDEX")
+        .unwrap_or_else(|_| String::from("4"))
+        .parse::<u8>()
+        .expect("valid u8 api key index"),
+    )
+    .expect("api key index in 0..=254");
+    let auth_token = std::env::var("LIGHTERCURL_TESTNET_AUTH_TOKEN")
+      .expect("LIGHTERCURL_TESTNET_AUTH_TOKEN must be set");
+    Self {
+      client: live_http_client(Environment::LIGHTER_TESTNET),
+      account_index,
+      api_key_index,
+      auth_token,
+    }
+  }
+}
+
+struct SignedTxOutput {
+  tx_type: TxType,
+  tx_info: String,
+}
+
+struct EphemeralMaterial {
+  auth_token: String,
+  api_key_index: ApiKeyIndex,
+  l1_address: Address,
+  pub_key_hex: String,
+  l1_signature: String,
+}
+
+struct LiveMarketChoice {
+  market_id: MarketId,
+  size_decimals: u8,
+  price_decimals: u8,
+  default_imf: u16,
+  min_imf: u16,
+  mark_price: f64,
+  best_bid: f64,
+  ioc_base_scaled: i64,
+  resting_base_scaled: i64,
+  ref_price_scaled: u32,
+  resting_bid_px: u32,
+  modified_bid_px: u32,
+  tp_trigger_px: u32,
+  tp_limit_px: u32,
+  ioc_buy_px: u32,
+}
+
+fn signer_script_path() -> PathBuf {
+  Path::new(env!("CARGO_MANIFEST_DIR"))
+    .parent()
+    .expect("lightercurl crate lives under workspace root")
+    .join("ci")
+    .join("mint_testnet_tx.py")
+}
+
+fn signer_python() -> String {
+  std::env::var("LIGHTERCURL_SIGNER_PYTHON").unwrap_or_else(|_| String::from("python3"))
+}
+
+fn now_unix_ms() -> i64 {
+  i64::try_from(
+    SystemTime::now()
+      .duration_since(UNIX_EPOCH)
+      .expect("system clock after UNIX_EPOCH")
+      .as_millis(),
   )
-  .expect("api key index in 0..=254");
-  let ws_tx_type = TxType::from_code(
-    std::env::var("LIGHTERCURL_TESTNET_WS_TX_TYPE")
-      .expect("LIGHTERCURL_TESTNET_WS_TX_TYPE must be set")
-      .parse::<u8>()
-      .expect("valid u8 tx type"),
+  .expect("unix milliseconds fit in i64")
+}
+
+fn sign_testnet_tx(
+  op: &str,
+  nonce: i64,
+  ephemeral: bool,
+  params: &serde_json::Value,
+) -> Result<SignedTxOutput, String> {
+  let script = signer_script_path();
+  let mut cmd = Command::new(signer_python());
+  cmd
+    .arg("-B")
+    .arg(&script)
+    .arg("sign")
+    .arg("--op")
+    .arg(op)
+    .arg("--nonce")
+    .arg(nonce.to_string())
+    .arg("--params-json")
+    .arg(params.to_string());
+  if ephemeral {
+    cmd.arg("--ephemeral");
+  }
+  let output = cmd
+    .output()
+    .map_err(|err| format!("failed to spawn signer helper for {op}: {err}"))?;
+  if !output.status.success() {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    return Err(format!(
+      "signer helper rejected {op} (status={}): {}",
+      output.status,
+      stderr.trim()
+    ));
+  }
+  let parsed: serde_json::Value = serde_json::from_slice(&output.stdout)
+    .map_err(|err| format!("signer helper emitted invalid JSON for {op}: {err}"))?;
+  let tx_type_raw = parsed
+    .get("tx_type")
+    .and_then(serde_json::Value::as_u64)
+    .and_then(|v| u8::try_from(v).ok())
+    .ok_or_else(|| format!("missing u8 tx_type from signer helper for {op}"))?;
+  let tx_info = parsed
+    .get("tx_info")
+    .and_then(serde_json::Value::as_str)
+    .ok_or_else(|| format!("missing tx_info string from signer helper for {op}"))?
+    .to_owned();
+  Ok(SignedTxOutput {
+    tx_type: TxType::from_code(tx_type_raw),
+    tx_info,
+  })
+}
+
+fn mint_ephemeral_material() -> EphemeralMaterial {
+  let script = signer_script_path();
+  let output = Command::new(signer_python())
+    .arg("-B")
+    .arg(&script)
+    .arg("ephemeral-auth-token")
+    .output()
+    .expect("failed to spawn signer helper for ephemeral-auth-token");
+  assert!(
+    output.status.success(),
+    "ephemeral-auth-token failed: {}",
+    String::from_utf8_lossy(&output.stderr)
   );
-  let ws_tx_info = std::env::var("LIGHTERCURL_TESTNET_WS_TX_INFO")
-    .expect("LIGHTERCURL_TESTNET_WS_TX_INFO must be set");
+  let parsed: serde_json::Value =
+    serde_json::from_slice(&output.stdout).expect("ephemeral-auth-token must emit valid JSON");
+  let auth_token = parsed["auth_token"]
+    .as_str()
+    .expect("missing ephemeral auth_token")
+    .to_owned();
+  let api_key_index = ApiKeyIndex::try_new(
+    u8::try_from(
+      parsed["api_key_index"]
+        .as_u64()
+        .expect("missing ephemeral api_key_index"),
+    )
+    .expect("ephemeral api_key_index fits in u8"),
+  )
+  .expect("ephemeral api_key_index in 0..=254");
+  let l1_address: Address = parsed["l1_address"]
+    .as_str()
+    .expect("missing ephemeral l1_address")
+    .parse()
+    .expect("valid ephemeral L1 address");
+  let pub_key_hex = parsed["pub_key_hex"]
+    .as_str()
+    .expect("missing ephemeral pub_key_hex")
+    .to_owned();
+  let l1_signature = parsed["l1_signature"]
+    .as_str()
+    .expect("missing ephemeral l1_signature")
+    .to_owned();
+  EphemeralMaterial {
+    auth_token,
+    api_key_index,
+    l1_address,
+    pub_key_hex,
+    l1_signature,
+  }
+}
 
-  let http = live_http_client(Environment::LIGHTER_TESTNET);
-  let nonce_before = http
-    .execute(&GetNextNonce::new(account_index, api_key_index))
-    .expect("GET /api/v1/nextNonce before sendtx")
-    .into_body()
-    .nonce()
-    .get();
+fn record_tracked_market_in_state_file(
+  market_id: MarketId,
+  imf_ticks: u16,
+  margin_mode: MarginMode,
+) {
+  let Ok(path) = std::env::var("LIGHTERCURL_STATE_FILE") else {
+    return;
+  };
+  let Ok(raw) = fs::read_to_string(&path) else {
+    return;
+  };
+  let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(&raw) else {
+    return;
+  };
+  if let Some(root) = doc.as_object_mut() {
+    let tracked = root
+      .entry("tracked_markets")
+      .or_insert_with(|| serde_json::json!({}));
+    if let Some(map) = tracked.as_object_mut() {
+      map.entry(market_id.to_string()).or_insert_with(|| {
+        serde_json::json!({
+          "initial_margin_fraction": imf_ticks,
+          "margin_mode": margin_mode.as_code(),
+        })
+      });
+    }
+  }
+  if let Ok(serialized) = serde_json::to_string_pretty(&doc) {
+    let _ = fs::write(&path, serialized);
+  }
+}
 
-  // Regression guard for issue #6: WS `jsonapi/sendtx` must encode `tx_info` as a JSON object
-  // and decode the sequencer acceptance response with correlation `id` and `tx_hash`.
-  let mut ws =
-    TungsteniteWsClient::connect_default(&WsClientOptions::testnet()).expect("WS connect failed");
-  let connected = ws
-    .next_event(Some(Duration::from_secs(10)))
-    .expect("read connected")
-    .expect("connected timeout");
-  assert!(connected.is_connected());
+fn fetch_next_nonce(ctx: &TestnetCtx) -> Result<i64, String> {
+  let resp = ctx
+    .client
+    .execute(&GetNextNonce::new(ctx.account_index, ctx.api_key_index))
+    .map_err(|err| format!("GET /api/v1/nextNonce failed: {err:?}"))?
+    .into_body();
+  if !resp.code().is_ok() {
+    return Err(format!("nextNonce returned code {:?}", resp.code()));
+  }
+  Ok(resp.nonce().get())
+}
 
-  let ws_req = SignedTx::new(ws_tx_type, ws_tx_info)
-    .with_price_protection(true)
-    .into_ws_request(Some("ci-ws-sendtx-1".into()));
-  ws.send_tx(ws_req).expect("send_tx over WS failed");
-
-  let ack_deadline = Instant::now() + Duration::from_secs(15);
-  let mut send_ack = None;
-  while Instant::now() < ack_deadline {
-    if let Some(ev) = ws
-      .next_event(Some(Duration::from_secs(3)))
-      .expect("WS decode failed waiting for jsonapi/sendtx response")
-    {
-      match ev {
-        WsEvent::SendTxResponse(resp) => {
-          send_ack = Some(resp);
-          break;
-        }
-        WsEvent::ProtocolError(err) => {
-          panic!("WS jsonapi/sendtx rejected by server: {err:?}");
-        }
-        _ => {}
+fn poll_tx_settled(client: &UreqHttpClient, tx_hash: &str) -> Result<EnrichedTx, String> {
+  for _ in 0..20 {
+    thread::sleep(Duration::from_secs(1));
+    if let Ok(resp) = client.execute(&GetTx::by_hash(tx_hash.to_owned())) {
+      let tx = resp.into_body();
+      if matches!(tx.status(), TxStatus::Executed | TxStatus::Failed) {
+        return Ok(tx);
       }
     }
   }
-  let ack = send_ack.expect("timed out waiting for WsEvent::SendTxResponse");
-  assert_eq!(ack.id(), Some("ci-ws-sendtx-1"));
-  assert!(ack.code().is_ok(), "unexpected sendtx code: {ack:?}");
-  assert!(!ack.tx_hash().is_empty(), "empty tx_hash in sendtx ack");
-  ws.close().expect("WS close failed");
+  Err(format!(
+    "tx_hash={tx_hash} did not settle to Executed or Failed within 20s"
+  ))
+}
 
-  // Verify the transaction is indexed via REST `GET /api/v1/tx` and nonce advanced.
-  let mut tx_seen = false;
+fn submit_and_expect_executed(
+  ctx: &TestnetCtx,
+  label: &str,
+  signed: SignedTxOutput,
+  price_protection: bool,
+) -> Result<EnrichedTx, String> {
+  let req = SendTx::from(
+    SignedTx::new(signed.tx_type, signed.tx_info).with_price_protection(price_protection),
+  );
+  let resp = ctx
+    .client
+    .execute(&req)
+    .map_err(|err| format!("{label}: SendTx failed: {err:?}"))?
+    .into_body();
+  if !resp.code().is_ok() || resp.tx_hash().is_empty() {
+    return Err(format!("{label}: unexpected SendTx response: {resp:?}"));
+  }
+  let tx_hash = resp.tx_hash().to_owned();
+  let settled = poll_tx_settled(&ctx.client, &tx_hash)?;
+  if settled.status() != TxStatus::Executed {
+    return Err(format!(
+      "{label}: expected TxStatus::Executed, got {:?} (tx_hash={tx_hash})",
+      settled.status()
+    ));
+  }
+  Ok(settled)
+}
+
+fn imf_pct_to_ticks(pct: Decimal) -> u16 {
+  let f: f64 = pct.to_string().parse().unwrap_or(5.0);
+  let ticks = (f * 100.0).round() as i64;
+  u16::try_from(ticks.clamp(100, 10_000)).unwrap_or(500)
+}
+
+fn scale_price_u32(price: f64, decimals: u8, ceil: bool) -> u32 {
+  let scaled = price * 10_f64.powi(i32::from(decimals));
+  let rounded = if ceil { scaled.ceil() } else { scaled.floor() };
+  u32::try_from((rounded as i64).max(1)).unwrap_or(1)
+}
+
+fn decimal_to_scaled_i64(val: Decimal, decimals: u8, ceil: bool) -> i64 {
+  let f: f64 = val.to_string().parse().expect("valid decimal float");
+  let scaled = f * 10_f64.powi(i32::from(decimals));
+  let rounded = if ceil { scaled.ceil() } else { scaled.floor() };
+  (rounded as i64).max(1)
+}
+
+fn pick_market_for_live_orders(client: &UreqHttpClient) -> Result<LiveMarketChoice, String> {
+  let details_resp = client
+    .execute(&GetOrderBookDetails::all())
+    .map_err(|err| format!("GET /api/v1/orderBookDetails failed: {err:?}"))?
+    .into_body();
+  if !details_resp.code().is_ok() {
+    return Err(format!(
+      "orderBookDetails code != OK ({:?})",
+      details_resp.code()
+    ));
+  }
+
+  let mut candidates: Vec<_> = details_resp
+    .order_book_details()
+    .iter()
+    .filter(|d| {
+      d.status() == MarketStatus::Active
+        && !d.is_frozen()
+        && !d.market_config().force_reduce_only()
+        && !d.market_config().hidden()
+        && d.mark_price().is_positive()
+    })
+    .collect();
+  candidates.sort_by(|a, b| {
+    b.daily_quote_token_volume()
+      .total_cmp(&a.daily_quote_token_volume())
+  });
+
+  let mut best: Option<(f64, LiveMarketChoice)> = None;
+  for d in candidates.into_iter().take(8) {
+    pace();
+    let Ok(ob_resp) = client.execute(&GetOrderBookOrders::new(d.market_id(), 5)) else {
+      continue;
+    };
+    let ob = ob_resp.into_body();
+    if !ob.code().is_ok() || ob.bids().is_empty() || ob.asks().is_empty() {
+      continue;
+    }
+    let Ok(best_bid) = ob.bids()[0].price().to_string().parse::<f64>() else {
+      continue;
+    };
+    let Ok(best_ask) = ob.asks()[0].price().to_string().parse::<f64>() else {
+      continue;
+    };
+    let Ok(mark_price) = d.mark_price().to_string().parse::<f64>() else {
+      continue;
+    };
+    if !(best_bid > 0.0 && best_ask > best_bid && mark_price > 0.0) {
+      continue;
+    }
+    if ((best_ask - mark_price).abs() / mark_price) > 0.03
+      || ((mark_price - best_bid).abs() / mark_price) > 0.03
+    {
+      continue;
+    }
+    let min_base_f: f64 = d.min_base_amount().to_string().parse().unwrap_or(0.0);
+    let min_quote_f: f64 = d.min_quote_amount().to_string().parse().unwrap_or(0.0);
+    let base_scale = 10_f64.powi(i32::from(d.size_decimals()));
+    let ioc_base_f = min_base_f.max((min_quote_f * 1.08) / best_ask);
+    let ioc_base_scaled = (ioc_base_f * base_scale).ceil().max(1.0) as i64;
+    let notional_usd = (ioc_base_scaled as f64 / base_scale) * best_ask;
+    if notional_usd > 20.0 {
+      continue;
+    }
+    let spread_frac = (best_ask - best_bid) / mark_price;
+    let taker_fee_f: f64 = d.taker_fee().to_string().parse().unwrap_or(0.001);
+    let est_cost = notional_usd * (spread_frac + 2.0 * taker_fee_f);
+    if est_cost >= 0.50 {
+      continue;
+    }
+
+    let resting_bid_f = best_bid * 0.75;
+    let modified_bid_f = best_bid * 0.74;
+    let ref_price_scaled = scale_price_u32(best_bid, d.price_decimals(), false);
+    let resting_bid_px = scale_price_u32(resting_bid_f, d.price_decimals(), false);
+    let mut modified_bid_px = scale_price_u32(modified_bid_f, d.price_decimals(), false);
+    if modified_bid_px >= resting_bid_px && resting_bid_px > 1 {
+      modified_bid_px = resting_bid_px - 1;
+    }
+    if resting_bid_px == 0 || modified_bid_px == 0 || resting_bid_px == modified_bid_px {
+      continue;
+    }
+    let resting_base_f = min_base_f.max((min_quote_f * 1.18) / modified_bid_f);
+    let resting_base_scaled = (resting_base_f * base_scale).ceil().max(1.0) as i64;
+    let tp_trigger_px = scale_price_u32(best_ask * 1.25, d.price_decimals(), true);
+    let tp_limit_px = scale_price_u32(best_ask * 1.24, d.price_decimals(), false);
+    let ioc_buy_cap = mark_price.min(best_ask) * 1.04;
+    let ioc_buy_f = (best_ask * 1.015).min(ioc_buy_cap);
+    let ioc_buy_px = scale_price_u32(ioc_buy_f, d.price_decimals(), true);
+
+    let choice = LiveMarketChoice {
+      market_id: d.market_id(),
+      size_decimals: d.size_decimals(),
+      price_decimals: d.price_decimals(),
+      default_imf: d.default_initial_margin_fraction(),
+      min_imf: d.min_initial_margin_fraction(),
+      mark_price,
+      best_bid,
+      ioc_base_scaled,
+      resting_base_scaled,
+      ref_price_scaled,
+      resting_bid_px,
+      modified_bid_px,
+      tp_trigger_px,
+      tp_limit_px,
+      ioc_buy_px,
+    };
+    if best.as_ref().is_none_or(|(cost, _)| est_cost < *cost) {
+      best = Some((est_cost, choice));
+    }
+  }
+
+  best.map(|(_, c)| c).ok_or_else(|| {
+    String::from("no active liquid perp market fits the <= $20 notional / < $0.50 cost bounds")
+  })
+}
+
+fn read_market_margin_settings(
+  ctx: &TestnetCtx,
+  market_id: MarketId,
+  default_imf: u16,
+) -> Result<(u16, MarginMode), String> {
+  let acc = ctx
+    .client
+    .execute(&GetAccount::by_index(ctx.account_index))
+    .map_err(|err| format!("GET /api/v1/account failed: {err:?}"))?
+    .into_body();
+  if !acc.code().is_ok() {
+    return Err(format!("account code != OK ({:?})", acc.code()));
+  }
+  let detailed = acc
+    .accounts()
+    .first()
+    .ok_or_else(|| String::from("account response returned no entries"))?;
+  if let Some(pos) = detailed
+    .positions()
+    .iter()
+    .find(|p| p.market_id() == market_id)
+  {
+    Ok((
+      imf_pct_to_ticks(pos.initial_margin_fraction()),
+      pos.margin_mode(),
+    ))
+  } else {
+    Ok((default_imf, MarginMode::Cross))
+  }
+}
+
+/// Verifies that a refused-on-purpose HTTP operation is rejected with the exact pinned Lighter
+/// JSON API error code (never accepted with `code == 200`, never a transport error, HTML/WAF
+/// block, or `strict-serde` decode failure).
+fn expect_http_refusal<T, E: std::fmt::Debug>(
+  failures: &mut Vec<String>,
+  label: &str,
+  result: Result<T, HttpClientError<E>>,
+  body_code: impl FnOnce(&T) -> ErrorCode,
+  expected: ErrorCode,
+) {
+  match result {
+    Ok(resp) => {
+      let code = body_code(&resp);
+      if code.is_ok() {
+        record_failure(
+          failures,
+          label,
+          "server unexpectedly accepted refused-on-purpose request (code=200)",
+        );
+      } else if code != expected {
+        record_failure(
+          failures,
+          label,
+          format!(
+            "expected refusal code {}, got {}",
+            expected.get(),
+            code.get()
+          ),
+        );
+      } else {
+        eprintln!("REFUSED_HTTP_OK_ENVELOPE {label}: code={}", code.get());
+      }
+    }
+    Err(err) => {
+      if let Some(code) = api_error_code(&err) {
+        if code != expected {
+          record_failure(
+            failures,
+            label,
+            format!(
+              "expected refusal code {}, got {}",
+              expected.get(),
+              code.get()
+            ),
+          );
+        } else {
+          eprintln!("REFUSED_HTTP {label}: code={}", code.get());
+        }
+      } else {
+        record_failure(
+          failures,
+          label,
+          format!("expected Lighter JSON API refusal, got non-API error: {err:?}"),
+        );
+      }
+    }
+  }
+}
+
+/// Submits a refused-on-purpose signed L2 transaction and verifies refusal either synchronously
+/// (`DecodeError::Api` with a pinned `ErrorCode`) or on settlement (`GetTx` status ==
+/// `TxStatus::Failed`). Fails red if the server executes the transaction (`TxStatus::Executed`),
+/// and always re-queries `GetNextNonce` after the refusal rather than incrementing locally.
+fn submit_and_expect_tx_refusal(
+  ctx: &TestnetCtx,
+  failures: &mut Vec<String>,
+  label: &str,
+  signed: SignedTxOutput,
+  ephemeral: bool,
+  expected_codes: &[ErrorCode],
+) {
+  let req = SendTx::from(SignedTx::new(signed.tx_type, signed.tx_info));
+  match ctx.client.execute(&req) {
+    Err(err) => {
+      if let Some(code) = api_error_code(&err) {
+        if !expected_codes.contains(&code) {
+          record_failure(
+            failures,
+            label,
+            format!(
+              "expected refusal code in {expected_codes:?}, got {}",
+              code.get()
+            ),
+          );
+        } else {
+          eprintln!(
+            "REFUSED_L2_SYNC {label} (ephemeral={ephemeral}): code={}",
+            code.get()
+          );
+        }
+      } else {
+        record_failure(
+          failures,
+          label,
+          format!("expected Lighter JSON API refusal, got non-API error: {err:?}"),
+        );
+      }
+    }
+    Ok(resp) => {
+      let body = resp.into_body();
+      if !body.code().is_ok() {
+        if !expected_codes.contains(&body.code()) {
+          record_failure(
+            failures,
+            label,
+            format!(
+              "expected refusal code in {expected_codes:?}, got {}",
+              body.code().get()
+            ),
+          );
+        } else {
+          eprintln!(
+            "REFUSED_L2_ENVELOPE {label} (ephemeral={ephemeral}): code={}",
+            body.code().get()
+          );
+        }
+      } else {
+        // HTTP 200 on SendTx is admission only; poll GetTx to verify on-chain failure.
+        match poll_tx_settled(&ctx.client, body.tx_hash()) {
+          Ok(settled) => match settled.status() {
+            TxStatus::Failed => {
+              eprintln!("REFUSED_L2_EXEC {label} (ephemeral={ephemeral}): status=Failed");
+            }
+            TxStatus::Executed => {
+              record_failure(
+                failures,
+                label,
+                format!(
+                  "server unexpectedly EXECUTED refused-on-purpose tx (ephemeral={ephemeral})"
+                ),
+              );
+            }
+            other => {
+              record_failure(
+                failures,
+                label,
+                format!("unexpected settled tx status {other:?}"),
+              );
+            }
+          },
+          Err(err) => record_failure(failures, label, err),
+        }
+      }
+    }
+  }
+  // Always ask the server for the next nonce after every refusal; never increment locally.
+  if let Err(err) = fetch_next_nonce(ctx) {
+    record_failure(failures, label, format!("post-refusal GetNextNonce: {err}"));
+  }
+}
+
+fn run_do_and_undo_http_ops(ctx: &TestnetCtx, failures: &mut Vec<String>) {
+  // 1. CreateApiToken + RevokeApiToken (do and undo).
+  let token_expiry = now_unix_sec() + 3_600;
+  if let Some(resp) = run_call(
+    failures,
+    "CreateApiToken (POST /api/v1/tokens/create)",
+    ctx.client.execute(&CreateApiToken::new(
+      ctx.account_index,
+      EPHEMERAL_TOKEN_NAME,
+      token_expiry,
+      false,
+      ctx.auth_token.clone(),
+    )),
+  ) {
+    let created = resp.into_body();
+    check_cond(
+      failures,
+      "CreateApiToken",
+      created.code().is_ok() && created.token_id() > 0 && !created.revoked(),
+      "unexpected created token fields",
+    );
+    let token_id = created.token_id();
+    pace();
+
+    if let Some(list_resp) = run_call(
+      failures,
+      "GetApiTokens (verify CreateApiToken)",
+      ctx.client.execute(&GetApiTokens::new(
+        ctx.account_index,
+        ctx.auth_token.clone(),
+      )),
+    ) {
+      let found = list_resp
+        .into_body()
+        .api_tokens()
+        .iter()
+        .any(|t| t.token_id() == token_id && !t.revoked());
+      check_cond(
+        failures,
+        "CreateApiToken visibility",
+        found,
+        "newly created token not listed as active",
+      );
+    }
+    pace();
+
+    if let Some(rev_resp) = run_call(
+      failures,
+      "RevokeApiToken (POST /api/v1/tokens/revoke)",
+      ctx.client.execute(&RevokeApiToken::new(
+        ctx.account_index,
+        token_id,
+        ctx.auth_token.clone(),
+      )),
+    ) {
+      let revoked = rev_resp.into_body();
+      check_cond(
+        failures,
+        "RevokeApiToken",
+        revoked.code().is_ok() && revoked.token_id() == token_id && revoked.revoked(),
+        "token did not report revoked=true",
+      );
+    }
+    pace();
+  }
+
+  // 2. SetAccountMetadata: snapshot -> update -> verify -> restore original.
+  let master_account_index = if ctx.account_index.is_master() {
+    ctx.account_index
+  } else {
+    ctx
+      .client
+      .execute(&GetAccount::by_index(ctx.account_index))
+      .ok()
+      .and_then(|r| r.into_body().accounts().first().map(|a| a.l1_address()))
+      .and_then(|addr| ctx.client.execute(&GetAccountsByL1Address::new(addr)).ok())
+      .and_then(|r| r.into_body().sub_accounts().first().map(|a| a.index()))
+      .unwrap_or(ctx.account_index)
+  };
+  pace();
+
+  if let Some(meta_resp) = run_call(
+    failures,
+    "GetAccountMetadata (snapshot before SetAccountMetadata)",
+    ctx.client.execute(
+      &GetAccountMetadata::by_index(ctx.account_index).authenticated(ctx.auth_token.clone()),
+    ),
+  ) {
+    let body = meta_resp.into_body();
+    if let Some(orig) = body.account_metadatas().first() {
+      let orig_name = orig.name().to_owned();
+      let orig_desc = orig.description().to_owned();
+      let orig_color = orig
+        .metadata()
+        .map(|m| m.color().to_owned())
+        .unwrap_or_default();
+      let temp_desc = if orig_desc == "ci-live-probe" {
+        "ci-live-probe-alt"
+      } else {
+        "ci-live-probe"
+      };
+      let temp_json = serde_json::json!({
+        "name": orig_name,
+        "description": temp_desc,
+        "metadata": { "color": orig_color },
+      })
+      .to_string();
+      let restore_json = serde_json::json!({
+        "name": orig_name,
+        "description": orig_desc,
+        "metadata": { "color": orig_color },
+      })
+      .to_string();
+      pace();
+
+      if let Some(set_resp) = run_call(
+        failures,
+        "SetAccountMetadata (write temp)",
+        ctx.client.execute(&SetAccountMetadata::new(
+          master_account_index,
+          ctx.account_index,
+          ctx.api_key_index,
+          temp_json,
+          ctx.auth_token.clone(),
+        )),
+      ) {
+        check_cond(
+          failures,
+          "SetAccountMetadata (write temp)",
+          set_resp.into_body().code().is_ok(),
+          "code != OK",
+        );
+      }
+      pace();
+
+      if let Some(check_resp) = run_call(
+        failures,
+        "GetAccountMetadata (verify temp)",
+        ctx.client.execute(
+          &GetAccountMetadata::by_index(ctx.account_index).authenticated(ctx.auth_token.clone()),
+        ),
+      ) {
+        let got_desc = check_resp
+          .into_body()
+          .account_metadatas()
+          .first()
+          .map(|m| m.description().to_owned())
+          .unwrap_or_default();
+        check_cond(
+          failures,
+          "SetAccountMetadata (verify temp)",
+          got_desc == temp_desc,
+          "temporary metadata description not observed",
+        );
+      }
+      pace();
+
+      if let Some(restore_resp) = run_call(
+        failures,
+        "SetAccountMetadata (restore original)",
+        ctx.client.execute(&SetAccountMetadata::new(
+          master_account_index,
+          ctx.account_index,
+          ctx.api_key_index,
+          restore_json,
+          ctx.auth_token.clone(),
+        )),
+      ) {
+        check_cond(
+          failures,
+          "SetAccountMetadata (restore original)",
+          restore_resp.into_body().code().is_ok(),
+          "code != OK",
+        );
+      }
+      pace();
+    } else {
+      record_failure(
+        failures,
+        "SetAccountMetadata",
+        "accountMetadata returned no entries to snapshot",
+      );
+    }
+  }
+}
+
+fn run_do_and_undo_l2_txs(ctx: &TestnetCtx, market: &LiveMarketChoice, failures: &mut Vec<String>) {
+  // 1. L2CancelAllOrders over WebSocket `jsonapi/sendtx` (issue #6 regression guard).
+  match fetch_next_nonce(ctx).and_then(|nonce| {
+    sign_testnet_tx(
+      "cancel_all_orders",
+      nonce,
+      false,
+      &serde_json::json!({ "time_in_force": 0, "timestamp_ms": 0 }),
+    )
+  }) {
+    Err(err) => record_failure(failures, "WS L2CancelAllOrders (sign)", err),
+    Ok(signed) => {
+      match serde_json::from_str::<CancelAllOrdersTxInfo>(&signed.tx_info) {
+        Ok(parsed) => {
+          check_cond(
+            failures,
+            "CancelAllOrdersTxInfo strict-serde",
+            parsed.time() == 0,
+            "expected immediate cancel-all time == 0",
+          );
+        }
+        Err(err) => record_failure(
+          failures,
+          "CancelAllOrdersTxInfo strict-serde",
+          format!("{err}"),
+        ),
+      }
+      match TungsteniteWsClient::connect_default(&WsClientOptions::testnet()) {
+        Err(err) => record_failure(failures, "WS L2CancelAllOrders connect", format!("{err:?}")),
+        Ok(mut ws) => {
+          let connected = ws
+            .next_event(Some(Duration::from_secs(10)))
+            .ok()
+            .flatten()
+            .is_some_and(|e| e.is_connected());
+          check_cond(
+            failures,
+            "WS L2CancelAllOrders greeting",
+            connected,
+            "expected WsEvent::Connected",
+          );
+          let ws_req = SignedTx::new(signed.tx_type, signed.tx_info)
+            .with_price_protection(true)
+            .into_ws_request(Some("ci-ws-sendtx-1".into()));
+          if let Err(err) = ws.send_tx(ws_req) {
+            record_failure(failures, "WS L2CancelAllOrders send", format!("{err:?}"));
+          } else {
+            let deadline = Instant::now() + Duration::from_secs(15);
+            let mut ack = None;
+            while Instant::now() < deadline {
+              match ws.next_event(Some(Duration::from_secs(3))) {
+                Ok(Some(WsEvent::SendTxResponse(resp))) => {
+                  ack = Some(resp);
+                  break;
+                }
+                Ok(Some(WsEvent::ProtocolError(err))) => {
+                  record_failure(
+                    failures,
+                    "WS L2CancelAllOrders response",
+                    format!("protocol error: {err:?}"),
+                  );
+                  break;
+                }
+                Ok(_) => {}
+                Err(err) => {
+                  record_failure(
+                    failures,
+                    "WS L2CancelAllOrders response",
+                    format!("decode error: {err:?}"),
+                  );
+                  break;
+                }
+              }
+            }
+            if let Some(resp) = ack {
+              check_cond(
+                failures,
+                "WS L2CancelAllOrders ack",
+                resp.id() == Some("ci-ws-sendtx-1")
+                  && resp.code().is_ok()
+                  && !resp.tx_hash().is_empty(),
+                "invalid WS SendTxResponse fields",
+              );
+              match poll_tx_settled(&ctx.client, resp.tx_hash()) {
+                Ok(tx) => check_cond(
+                  failures,
+                  "WS L2CancelAllOrders settle",
+                  tx.status() == TxStatus::Executed,
+                  "expected TxStatus::Executed",
+                ),
+                Err(err) => record_failure(failures, "WS L2CancelAllOrders settle", err),
+              }
+            } else {
+              record_failure(
+                failures,
+                "WS L2CancelAllOrders ack",
+                "timed out waiting for WsEvent::SendTxResponse",
+              );
+            }
+          }
+          let _ = ws.close();
+        }
+      }
+    }
+  }
+  pace();
+
+  // 2. REST SendTxBatch with two consecutive immediate L2CancelAllOrders txs.
+  match fetch_next_nonce(ctx).and_then(|nonce| {
+    let params = serde_json::json!({ "time_in_force": 0, "timestamp_ms": 0 });
+    let tx1 = sign_testnet_tx("cancel_all_orders", nonce, false, &params)?;
+    let tx2 = sign_testnet_tx("cancel_all_orders", nonce + 1, false, &params)?;
+    Ok((tx1, tx2))
+  }) {
+    Err(err) => record_failure(failures, "SendTxBatch (sign)", err),
+    Ok((tx1, tx2)) => {
+      let batch = SendTxBatch::from_signed_txs(&[
+        SignedTx::new(tx1.tx_type, tx1.tx_info),
+        SignedTx::new(tx2.tx_type, tx2.tx_info),
+      ])
+      .expect("valid 2-tx batch");
+      if let Some(resp) = run_call(
+        failures,
+        "SendTxBatch (POST /api/v1/sendTxBatch)",
+        ctx.client.execute(&batch),
+      ) {
+        let body = resp.into_body();
+        check_cond(
+          failures,
+          "SendTxBatch",
+          body.code().is_ok() && body.tx_hash().len() == 2,
+          "expected code=200 and 2 tx hashes",
+        );
+        for hash in body.tx_hash() {
+          match poll_tx_settled(&ctx.client, hash.as_str()) {
+            Ok(tx) => check_cond(
+              failures,
+              "SendTxBatch tx settle",
+              tx.status() == TxStatus::Executed,
+              "expected TxStatus::Executed",
+            ),
+            Err(err) => record_failure(failures, "SendTxBatch tx settle", err),
+          }
+        }
+      }
+    }
+  }
+  pace();
+
+  // 3. Resting PostOnly L2CreateOrder (far from price, 5m expiry) -> L2ModifyOrder -> L2CancelOrder.
+  let now_ms = now_unix_ms();
+  let coi = (now_ms % 1_000_000_000) + 101;
+  let create_params = serde_json::json!({
+    "market_index": market.market_id.get(),
+    "client_order_index": coi,
+    "base_amount": market.resting_base_scaled,
+    "price": market.resting_bid_px,
+    "ref_price": market.ref_price_scaled,
+    "is_ask": 0,
+    "order_type": 0,
+    "time_in_force": 2,
+    "reduce_only": 0,
+    "trigger_price": 0,
+    "order_expiry": now_ms + 300_000,
+  });
+  let mut placed_order_index: Option<i64> = None;
+  match fetch_next_nonce(ctx)
+    .and_then(|nonce| sign_testnet_tx("create_order_resting", nonce, false, &create_params))
+  {
+    Err(err) => record_failure(failures, "L2CreateOrder resting (sign)", err),
+    Ok(signed) => {
+      if let Err(err) = serde_json::from_str::<CreateOrderTxInfo>(&signed.tx_info) {
+        record_failure(failures, "CreateOrderTxInfo strict-serde", format!("{err}"));
+      }
+      match submit_and_expect_executed(ctx, "L2CreateOrder resting", signed, true) {
+        Err(err) => record_failure(failures, "L2CreateOrder resting", err),
+        Ok(_) => {
+          for _ in 0..8 {
+            thread::sleep(Duration::from_millis(600));
+            if let Ok(resp) = ctx.client.execute(&GetAccountActiveOrders::new(
+              ctx.account_index,
+              market.market_id,
+              ctx.auth_token.clone(),
+            )) {
+              let target = ClientOrderIndex::new(coi);
+              if let Some(ord) = resp
+                .into_body()
+                .orders()
+                .iter()
+                .find(|o| o.client_order_index() == target)
+              {
+                placed_order_index = Some(ord.order_index().get());
+                break;
+              }
+            }
+          }
+          check_cond(
+            failures,
+            "L2CreateOrder resting visibility",
+            placed_order_index.is_some(),
+            "resting post-only order not visible in GetAccountActiveOrders",
+          );
+        }
+      }
+    }
+  }
+  pace();
+
+  if let Some(order_index) = placed_order_index {
+    let mod_params = serde_json::json!({
+      "market_index": market.market_id.get(),
+      "order_index": order_index,
+      "base_amount": market.resting_base_scaled,
+      "price": market.modified_bid_px,
+      "ref_price": market.ref_price_scaled,
+      "is_ask": 0,
+      "trigger_price": 0,
+    });
+    match fetch_next_nonce(ctx)
+      .and_then(|nonce| sign_testnet_tx("modify_order", nonce, false, &mod_params))
+    {
+      Err(err) => record_failure(failures, "L2ModifyOrder (sign)", err),
+      Ok(signed) => {
+        if let Err(err) = serde_json::from_str::<ModifyOrderTxInfo>(&signed.tx_info) {
+          record_failure(failures, "ModifyOrderTxInfo strict-serde", format!("{err}"));
+        }
+        if let Err(err) = submit_and_expect_executed(ctx, "L2ModifyOrder", signed, true) {
+          record_failure(failures, "L2ModifyOrder", err);
+        }
+      }
+    }
+    pace();
+
+    let cancel_params = serde_json::json!({
+      "market_index": market.market_id.get(),
+      "order_index": order_index,
+    });
+    match fetch_next_nonce(ctx)
+      .and_then(|nonce| sign_testnet_tx("cancel_order", nonce, false, &cancel_params))
+    {
+      Err(err) => record_failure(failures, "L2CancelOrder (sign)", err),
+      Ok(signed) => {
+        if let Err(err) = serde_json::from_str::<CancelOrderTxInfo>(&signed.tx_info) {
+          record_failure(failures, "CancelOrderTxInfo strict-serde", format!("{err}"));
+        }
+        if let Err(err) = submit_and_expect_executed(ctx, "L2CancelOrder", signed, true) {
+          record_failure(failures, "L2CancelOrder", err);
+        }
+      }
+    }
+    pace();
+  } else {
+    record_failure(
+      failures,
+      "L2ModifyOrder / L2CancelOrder",
+      "skipped: resting order_index unavailable",
+    );
+  }
+
+  // 4. L2CreateGroupedOrders (OTO: far-from-price PostOnly parent + reduce-only TP child) -> cancel.
+  let grp_now_ms = now_unix_ms();
+  let grouped_params = serde_json::json!({
+    "grouping_type": 1,
+    "ref_price": market.ref_price_scaled,
+    "orders": [
+      {
+        "market_index": market.market_id.get(),
+        "client_order_index": 0,
+        "base_amount": market.resting_base_scaled,
+        "price": market.resting_bid_px,
+        "is_ask": 0,
+        "order_type": 0,
+        "time_in_force": 2,
+        "reduce_only": 0,
+        "trigger_price": 0,
+        "order_expiry": grp_now_ms + 300_000,
+      },
+      {
+        "market_index": market.market_id.get(),
+        "client_order_index": 0,
+        "base_amount": 0,
+        "price": market.tp_limit_px,
+        "is_ask": 1,
+        "order_type": 5,
+        "time_in_force": 1,
+        "reduce_only": 1,
+        "trigger_price": market.tp_trigger_px,
+        "order_expiry": grp_now_ms + 300_000,
+      }
+    ],
+  });
+  match fetch_next_nonce(ctx)
+    .and_then(|nonce| sign_testnet_tx("create_grouped_orders", nonce, false, &grouped_params))
+  {
+    Err(err) => record_failure(failures, "L2CreateGroupedOrders (sign)", err),
+    Ok(signed) => {
+      if let Err(err) = serde_json::from_str::<CreateGroupedOrdersTxInfo>(&signed.tx_info) {
+        record_failure(
+          failures,
+          "CreateGroupedOrdersTxInfo strict-serde",
+          format!("{err}"),
+        );
+      }
+      if let Err(err) = submit_and_expect_executed(ctx, "L2CreateGroupedOrders", signed, true) {
+        record_failure(failures, "L2CreateGroupedOrders", err);
+      }
+      pace();
+      // Cancel the grouped order immediately via REST L2CancelAllOrders.
+      match fetch_next_nonce(ctx).and_then(|nonce| {
+        sign_testnet_tx(
+          "cancel_all_orders",
+          nonce,
+          false,
+          &serde_json::json!({ "time_in_force": 0, "timestamp_ms": 0 }),
+        )
+      }) {
+        Err(err) => record_failure(failures, "L2CancelAllOrders after grouped (sign)", err),
+        Ok(cancel_signed) => {
+          if let Err(err) =
+            submit_and_expect_executed(ctx, "L2CancelAllOrders after grouped", cancel_signed, true)
+          {
+            record_failure(failures, "L2CancelAllOrders after grouped", err);
+          }
+        }
+      }
+    }
+  }
+  pace();
+
+  // 5. L2UpdateLeverage: snapshot -> toggle -> verify -> restore original.
+  match read_market_margin_settings(ctx, market.market_id, market.default_imf) {
+    Err(err) => record_failure(failures, "L2UpdateLeverage (snapshot)", err),
+    Ok((orig_imf, orig_mode)) => {
+      record_tracked_market_in_state_file(market.market_id, orig_imf, orig_mode);
+      let alt_imf = if orig_imf != 1_000 && 1_000 >= market.min_imf {
+        1_000
+      } else if orig_imf != 2_000 && 2_000 >= market.min_imf {
+        2_000
+      } else {
+        orig_imf.saturating_add(500).min(5_000)
+      };
+      let set_params = serde_json::json!({
+        "market_index": market.market_id.get(),
+        "initial_margin_fraction": alt_imf,
+        "margin_mode": orig_mode.as_code(),
+      });
+      match fetch_next_nonce(ctx)
+        .and_then(|nonce| sign_testnet_tx("update_leverage", nonce, false, &set_params))
+      {
+        Err(err) => record_failure(failures, "L2UpdateLeverage (toggle sign)", err),
+        Ok(signed) => {
+          if let Err(err) = serde_json::from_str::<UpdateLeverageTxInfo>(&signed.tx_info) {
+            record_failure(
+              failures,
+              "UpdateLeverageTxInfo strict-serde",
+              format!("{err}"),
+            );
+          }
+          if let Err(err) =
+            submit_and_expect_executed(ctx, "L2UpdateLeverage (toggle)", signed, true)
+          {
+            record_failure(failures, "L2UpdateLeverage (toggle)", err);
+          } else {
+            pace();
+            match read_market_margin_settings(ctx, market.market_id, market.default_imf) {
+              Ok((got_imf, _)) => check_cond(
+                failures,
+                "L2UpdateLeverage (verify toggle)",
+                got_imf == alt_imf,
+                "toggled initial_margin_fraction not observed",
+              ),
+              Err(err) => record_failure(failures, "L2UpdateLeverage (verify toggle)", err),
+            }
+          }
+        }
+      }
+      pace();
+
+      let restore_params = serde_json::json!({
+        "market_index": market.market_id.get(),
+        "initial_margin_fraction": orig_imf,
+        "margin_mode": orig_mode.as_code(),
+      });
+      match fetch_next_nonce(ctx)
+        .and_then(|nonce| sign_testnet_tx("update_leverage", nonce, false, &restore_params))
+      {
+        Err(err) => record_failure(failures, "L2UpdateLeverage (restore sign)", err),
+        Ok(signed) => {
+          if let Err(err) =
+            submit_and_expect_executed(ctx, "L2UpdateLeverage (restore)", signed, true)
+          {
+            record_failure(failures, "L2UpdateLeverage (restore)", err);
+          } else {
+            pace();
+            match read_market_margin_settings(ctx, market.market_id, market.default_imf) {
+              Ok((got_imf, got_mode)) => check_cond(
+                failures,
+                "L2UpdateLeverage (verify restore)",
+                got_imf == orig_imf && got_mode == orig_mode,
+                "restored leverage/margin_mode did not match pre-run snapshot",
+              ),
+              Err(err) => record_failure(failures, "L2UpdateLeverage (verify restore)", err),
+            }
+          }
+        }
+      }
+      pace();
+    }
+  }
+}
+
+/// Exercises all 25 refused-on-purpose HTTP operations (including `GetFaucet` with `Address::ZERO`).
+///
+/// Signer policy:
+/// - Unauthenticated / L1-signed refusals (`GetFaucet`, `CreateIntentAddress`,
+///   `SetApiKeyRestrictions`): zero or ephemeral L1 address & ephemeral L1 signature.
+/// - Risky or irreversible authenticated POSTs (`BuyVolumeQuota`, `FastWithdraw`, `LitLease`,
+///   `CreateReferralCode`, `UpdateReferralCode`, `UseReferralCode`, `UpdateReferralKickback`,
+///   `ChangeAccountTier`, `SetMakerOnlyApiKeys`, `AckNotification`, `CreateEvent`, `CreateRfq`,
+///   `ChallengeGuildDuel`, `AcceptGuildDuel`, `StakeGuildDuel`, `RequestJoinGuild`, `LeaveGuild`):
+///   fresh ephemeral auth token (unregistered slot 254) so server acceptance cannot alter the
+///   real account even if a parameter check were relaxed.
+/// - Nonexistent-ID refusals (`RegisterEventOrderBook`, `UpdateEvent`, `RespondToRfq`,
+///   `UpdateRfq`, `DeclineGuildDuel`): CI auth token targeting nonexistent ID `999_999_999` to
+///   verify authenticated domain error decoding.
+fn run_refused_http_ops(
+  ctx: &TestnetCtx,
+  market_id: MarketId,
+  ephemeral: &EphemeralMaterial,
+  ephemeral_transfer_tx_info: &str,
+  failures: &mut Vec<String>,
+) {
+  let now_ms = now_unix_ms();
+
+  expect_http_refusal(
+    failures,
+    "GetFaucet (GET /api/v1/faucet, Address::ZERO)",
+    ctx.client.execute(&GetFaucet::new(Address::ZERO)),
+    |r| r.body().code(),
+    ErrorCode::new(23_201),
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "CreateIntentAddress (POST /api/v1/createIntentAddress, ephemeral addr + bad chain)",
+    ctx.client.execute(&CreateIntentAddress::new(
+      "999999999",
+      ephemeral.l1_address,
+      Decimal::ONE,
+    )),
+    |r| r.body().code(),
+    ErrorCode::INVALID_PARAM,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "SetApiKeyRestrictions (POST /api/v1/setApiKeyRestrictions, slot 254 + ephemeral L1 sig)",
+    ctx.client.execute(&SetApiKeyRestrictions::new(
+      ctx.account_index,
+      ephemeral.api_key_index,
+      ephemeral.pub_key_hex.clone(),
+      "[]",
+      0,
+      1,
+      ephemeral.l1_signature.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::API_KEY_RESTRICTION_STALE,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "BuyVolumeQuota (POST /api/v1/buyVolumeQuota, ephemeral auth)",
+    ctx
+      .client
+      .execute(&BuyVolumeQuota::claim(1, ZERO_L1_TX_HASH).with_auth(ephemeral.auth_token.clone())),
+    |r| r.body().code(),
+    ErrorCode::BUY_VOLUME_QUOTA_DISABLED,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "FastWithdraw (POST /api/v1/fastwithdraw, ephemeral auth + ephemeral transfer)",
+    ctx.client.execute(&FastWithdraw::new(
+      ephemeral_transfer_tx_info.to_owned(),
+      Address::ZERO,
+      ephemeral.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "LitLease (POST /api/v1/litLease, ephemeral auth + ephemeral transfer)",
+    ctx.client.execute(&LitLease::new(
+      ephemeral_transfer_tx_info.to_owned(),
+      1,
+      99_999,
+      ephemeral.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "CreateReferralCode (POST /api/v1/referral/create, ephemeral auth)",
+    ctx.client.execute(&CreateReferralCode::new(
+      ctx.account_index,
+      ephemeral.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "UpdateReferralCode (POST /api/v1/referral/update, ephemeral auth)",
+    ctx.client.execute(&UpdateReferralCode::new(
+      ctx.account_index,
+      "__CI_NONEXISTENT_REF__",
+      ephemeral.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "UseReferralCode (POST /api/v1/referral/use, ephemeral auth + ephemeral L1 addr)",
+    ctx.client.execute(&UseReferralCode::new(
+      ephemeral.l1_address,
+      "__CI_NONEXISTENT_REF__",
+      ephemeral.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "UpdateReferralKickback (POST /api/v1/referral/kickback/update, ephemeral auth)",
+    ctx.client.execute(&UpdateReferralKickback::new(
+      ctx.account_index,
+      Decimal::ZERO,
+      ephemeral.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "ChangeAccountTier (POST /api/v1/changeAccountTier, ephemeral auth)",
+    ctx.client.execute(&ChangeAccountTier::new(
+      ctx.account_index,
+      "__nonexistent_tier__",
+      ephemeral.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "SetMakerOnlyApiKeys (POST /api/v1/setMakerOnlyApiKeys, ephemeral auth)",
+    ctx.client.execute(
+      &SetMakerOnlyApiKeys::from_indexes(
+        ctx.account_index,
+        &[ephemeral.api_key_index],
+        ephemeral.auth_token.clone(),
+      )
+      .expect("valid api key index"),
+    ),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "AckNotification (POST /api/v1/notification/ack, ephemeral auth)",
+    ctx.client.execute(&AckNotification::notification(
+      ctx.account_index,
+      "00000000-0000-0000-0000-000000000000",
+      ephemeral.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "CreateEvent (POST /api/v1/event/create, ephemeral auth)",
+    ctx.client.execute(
+      &CreateEvent::new(
+        ctx.account_index,
+        "ci-probe-event",
+        now_ms + 60_000,
+        now_ms + 120_000,
+      )
+      .with_auth(ephemeral.auth_token.clone()),
+    ),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "RegisterEventOrderBook (POST /api/v1/event/registerOrderBook, CI auth + nonexistent event)",
+    ctx.client.execute(
+      &RegisterEventOrderBook::new(ctx.account_index, 999_999_999, market_id)
+        .with_auth(ctx.auth_token.clone()),
+    ),
+    |r| r.body().code(),
+    ErrorCode::NOT_FOUND,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "UpdateEvent (POST /api/v1/event/update, CI auth + nonexistent event)",
+    ctx.client.execute(
+      &UpdateEvent::new(
+        999_999_999,
+        ctx.account_index,
+        "ci-probe-event",
+        now_ms + 60_000,
+        now_ms + 120_000,
+      )
+      .with_auth(ctx.auth_token.clone()),
+    ),
+    |r| r.body().code(),
+    ErrorCode::new(23_102),
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "CreateRfq (POST /api/v1/rfq/create, ephemeral auth)",
+    ctx.client.execute(&CreateRfq::by_quote_amount(
+      market_id,
+      Decimal::ONE,
+      RfqDirection::Buy,
+      ephemeral.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "RespondToRfq (POST /api/v1/rfq/respond, CI auth + nonexistent rfq)",
+    ctx.client.execute(&RespondToRfq::new(
+      999_999_999,
+      RfqResponseStatus::NotInterested,
+      ctx.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::RFQ_NOT_WHITELISTED,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "UpdateRfq (POST /api/v1/rfq/update, CI auth + nonexistent rfq)",
+    ctx.client.execute(&UpdateRfq::new(
+      999_999_999,
+      RfqUpdateStatus::Closed,
+      ctx.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::RFQ_NOT_FOUND,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "ChallengeGuildDuel (POST /api/v1/guild/duel/challenge, ephemeral auth)",
+    ctx.client.execute(&ChallengeGuildDuel::new(
+      ctx.account_index,
+      GuildDuelMetric::PnlSqrtCapital,
+      1_000_000_000,
+      now_ms + 86_400_000,
+      172_800,
+      5,
+      ephemeral.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "AcceptGuildDuel (POST /api/v1/guild/duel/accept, ephemeral auth)",
+    ctx.client.execute(&AcceptGuildDuel::new(
+      ctx.account_index,
+      999_999_999,
+      999_999_999,
+      ephemeral.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "DeclineGuildDuel (POST /api/v1/guild/duel/decline, CI auth + nonexistent duel)",
+    ctx.client.execute(&DeclineGuildDuel::new(
+      ctx.account_index,
+      999_999_999,
+      999_999_999,
+      ctx.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::GUILD_NOT_MEMBER,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "StakeGuildDuel (POST /api/v1/guild/duel/stake, ephemeral auth)",
+    ctx.client.execute(&StakeGuildDuel::new(
+      ctx.account_index,
+      999_999_999,
+      ZERO_L1_TX_HASH,
+      ephemeral.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "RequestJoinGuild (POST /api/v1/guild/join/request, ephemeral auth)",
+    ctx.client.execute(&RequestJoinGuild::new(
+      ctx.account_index,
+      999_999_999,
+      ephemeral.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+
+  expect_http_refusal(
+    failures,
+    "LeaveGuild (POST /api/v1/guild/leave, ephemeral auth)",
+    ctx.client.execute(&LeaveGuild::new(
+      ctx.account_index,
+      ephemeral.auth_token.clone(),
+    )),
+    |r| r.body().code(),
+    ErrorCode::INVALID_AUTH,
+  );
+  pace();
+}
+
+fn sign_refused_tx(
+  ctx: &TestnetCtx,
+  op: &str,
+  ephemeral: bool,
+  params: &serde_json::Value,
+) -> Result<SignedTxOutput, String> {
+  let nonce = if ephemeral {
+    0_i64
+  } else {
+    fetch_next_nonce(ctx)?
+  };
+  sign_testnet_tx(op, nonce, ephemeral, params)
+}
+
+/// Exercises all 17 refused-on-purpose signed L2 transaction types, strictly decoding each
+/// payload into its typed `*TxInfo` model before submission.
+///
+/// Signer policy:
+/// - 14 risky/irreversible L2 tx types (`L2ChangePubKey`, `L2ChangeECDSAPubKey`,
+///   `L2CreateSubAccount`, `L2CreatePublicPool`, `L2Transfer`, `L2Withdraw`, `L2MintShares`,
+///   `L2StakeAssets`, `L2UpdateAccountConfig`, `L2UpdateAccountAssetConfig`,
+///   `L2ApproveIntegrator`, and the 3 binary-options operator txs): ALWAYS signed with a fresh
+///   ephemeral key on unregistered slot 254 (`--ephemeral` hard-enforced by `ci/mint_testnet_tx.py`).
+/// - 3 non-destructive nonexistent-pool refusals (`L2UpdatePublicPool`, `L2BurnShares`,
+///   `L2UnstakeAssets`): signed with the CI key against `NONEXISTENT_POOL_INDEX` to also verify
+///   real-key business rejection and post-refusal `GetNextNonce` recovery.
+fn run_refused_l2_txs(ctx: &TestnetCtx, failures: &mut Vec<String>) -> String {
+  let empty = serde_json::json!({});
+  let pool_params = serde_json::json!({ "pool_index": NONEXISTENT_POOL_INDEX });
+  let mut ephemeral_transfer_tx_info = String::from("{}");
+
+  macro_rules! run_refused_tx {
+    ($op:literal, $tx_type:expr, $ty:ty, $ephemeral:expr, $params:expr, $expected:expr) => {{
+      let mut captured = None;
+      match sign_refused_tx(ctx, $op, $ephemeral, &$params) {
+        Err(err) => record_failure(failures, concat!($op, " (sign)"), err),
+        Ok(signed) => {
+          check_cond(
+            failures,
+            concat!($op, " tx_type"),
+            signed.tx_type == $tx_type,
+            "unexpected tx_type from signer helper",
+          );
+          if let Err(err) = serde_json::from_str::<$ty>(&signed.tx_info) {
+            record_failure(
+              failures,
+              concat!(stringify!($ty), " strict-serde"),
+              format!("{err}"),
+            );
+          }
+          captured = Some(signed.tx_info.clone());
+          submit_and_expect_tx_refusal(ctx, failures, $op, signed, $ephemeral, $expected);
+        }
+      }
+      pace();
+      captured
+    }};
+  }
+
+  let _ = run_refused_tx!(
+    "change_pub_key",
+    TxType::L2ChangePubKey,
+    ChangePubKeyTxInfo,
+    true,
+    empty,
+    &[ErrorCode::FAIL_TO_L1_SIGNATURE]
+  );
+  let _ = run_refused_tx!(
+    "change_ecdsa_pub_key",
+    TxType::L2ChangeEcdsaPubKey,
+    ChangeEcdsaPubKeyTxInfo,
+    true,
+    empty,
+    &[ErrorCode::FAIL_TO_L1_SIGNATURE]
+  );
+  let _ = run_refused_tx!(
+    "create_sub_account",
+    TxType::L2CreateSubAccount,
+    CreateSubAccountTxInfo,
+    true,
+    empty,
+    &[ErrorCode::API_KEY_NOT_FOUND]
+  );
+  let _ = run_refused_tx!(
+    "create_public_pool",
+    TxType::L2CreatePublicPool,
+    CreatePublicPoolTxInfo,
+    true,
+    empty,
+    &[ErrorCode::API_KEY_NOT_FOUND]
+  );
+  let _ = run_refused_tx!(
+    "update_public_pool",
+    TxType::L2UpdatePublicPool,
+    UpdatePublicPoolTxInfo,
+    false,
+    pool_params,
+    &[ErrorCode::ACCOUNT_NOT_FOUND]
+  );
+  if let Some(info) = run_refused_tx!(
+    "transfer",
+    TxType::L2Transfer,
+    TransferTxInfo,
+    true,
+    empty,
+    &[ErrorCode::ACCOUNT_NOT_FOUND]
+  ) {
+    ephemeral_transfer_tx_info = info;
+  }
+  let _ = run_refused_tx!(
+    "withdraw",
+    TxType::L2Withdraw,
+    WithdrawTxInfo,
+    true,
+    empty,
+    &[ErrorCode::API_KEY_NOT_FOUND]
+  );
+  let _ = run_refused_tx!(
+    "mint_shares",
+    TxType::L2MintShares,
+    MintSharesTxInfo,
+    true,
+    pool_params,
+    &[ErrorCode::API_KEY_NOT_FOUND]
+  );
+  let _ = run_refused_tx!(
+    "burn_shares",
+    TxType::L2BurnShares,
+    BurnSharesTxInfo,
+    false,
+    pool_params,
+    &[ErrorCode::ACCOUNT_NOT_FOUND]
+  );
+  let _ = run_refused_tx!(
+    "stake_assets",
+    TxType::L2StakeAssets,
+    StakeAssetsTxInfo,
+    true,
+    pool_params,
+    &[ErrorCode::ACCOUNT_NOT_FOUND]
+  );
+  let _ = run_refused_tx!(
+    "unstake_assets",
+    TxType::L2UnstakeAssets,
+    UnstakeAssetsTxInfo,
+    false,
+    pool_params,
+    &[ErrorCode::ACCOUNT_NOT_FOUND]
+  );
+  let _ = run_refused_tx!(
+    "update_account_config",
+    TxType::L2UpdateAccountConfig,
+    UpdateAccountConfigTxInfo,
+    true,
+    empty,
+    &[ErrorCode::API_KEY_NOT_FOUND]
+  );
+  let _ = run_refused_tx!(
+    "update_account_asset_config",
+    TxType::L2UpdateAccountAssetConfig,
+    UpdateAccountAssetConfigTxInfo,
+    true,
+    empty,
+    &[ErrorCode::API_KEY_NOT_FOUND]
+  );
+  let _ = run_refused_tx!(
+    "approve_integrator",
+    TxType::L2ApproveIntegrator,
+    ApproveIntegratorTxInfo,
+    true,
+    empty,
+    &[ErrorCode::ACCOUNT_NOT_FOUND]
+  );
+  let _ = run_refused_tx!(
+    "bo_create_market",
+    TxType::BinaryOptionsOperatorCreateMarket,
+    BinaryOptionsOperatorCreateMarketTxInfo,
+    true,
+    empty,
+    &[ErrorCode::INVALID_ASSET_INDEX]
+  );
+  let _ = run_refused_tx!(
+    "bo_settle_market",
+    TxType::BinaryOptionsOperatorSettleMarket,
+    BinaryOptionsOperatorSettleMarketTxInfo,
+    true,
+    empty,
+    &[ErrorCode::INTERNAL]
+  );
+  let _ = run_refused_tx!(
+    "bo_update_market",
+    TxType::BinaryOptionsOperatorUpdateMarket,
+    BinaryOptionsOperatorUpdateMarketTxInfo,
+    true,
+    empty,
+    &[ErrorCode::INVALID_TIMESTAMPS]
+  );
+
+  ephemeral_transfer_tx_info
+}
+
+#[test]
+#[ignore = "exercises all do-and-undo and refused-on-purpose Lighter Testnet ops; run via testnet-live.yml"]
+fn tier2_testnet_do_and_undo_and_refused_strict_serde() {
+  let ctx = TestnetCtx::from_env();
+  let mut failures = Vec::new();
+  let market = pick_market_for_live_orders(&ctx.client)
+    .expect("active liquid Testnet perp market required for Tier 2");
+  let ephemeral = mint_ephemeral_material();
+
+  run_do_and_undo_http_ops(&ctx, &mut failures);
+  run_do_and_undo_l2_txs(&ctx, &market, &mut failures);
+  let ephemeral_transfer_tx_info = run_refused_l2_txs(&ctx, &mut failures);
+  run_refused_http_ops(
+    &ctx,
+    market.market_id,
+    &ephemeral,
+    &ephemeral_transfer_tx_info,
+    &mut failures,
+  );
+
+  finish_live_failures(
+    "tier2_testnet_do_and_undo_and_refused_strict_serde",
+    &failures,
+  );
+}
+
+#[test]
+#[ignore = "executes tiny isolated IOC open + L2UpdateMargin + reduce-only close on Lighter Testnet; run via testnet-live.yml"]
+fn tier2_testnet_pay_a_little_strict_serde() {
+  let ctx = TestnetCtx::from_env();
+  let market = pick_market_for_live_orders(&ctx.client)
+    .expect("active liquid Testnet perp market required for pay-a-little round-trip");
+  let (orig_imf, orig_mode) =
+    read_market_margin_settings(&ctx, market.market_id, market.default_imf)
+      .expect("snapshot original margin settings");
+  record_tracked_market_in_state_file(market.market_id, orig_imf, orig_mode);
+
+  // 1. Switch market to isolated margin (<= 5x) so L2UpdateMargin is valid.
+  let iso_imf = orig_imf.max(market.min_imf).max(2_000);
+  let iso_nonce = fetch_next_nonce(&ctx).expect("nonce for isolated leverage");
+  let iso_signed = sign_testnet_tx(
+    "update_leverage",
+    iso_nonce,
+    false,
+    &serde_json::json!({
+      "market_index": market.market_id.get(),
+      "initial_margin_fraction": iso_imf,
+      "margin_mode": MarginMode::Isolated.as_code(),
+    }),
+  )
+  .expect("sign isolated update_leverage");
+  submit_and_expect_executed(&ctx, "L2UpdateLeverage (isolated)", iso_signed, true)
+    .expect("switch to isolated margin");
+  pace();
+
+  // 2. Open smallest valid IOC long via L2CreateOrder.
+  let open_coi = (now_unix_ms() % 1_000_000_000) + 501;
+  let open_nonce = fetch_next_nonce(&ctx).expect("nonce for IOC open");
+  let open_signed = sign_testnet_tx(
+    "create_order_ioc",
+    open_nonce,
+    false,
+    &serde_json::json!({
+      "market_index": market.market_id.get(),
+      "client_order_index": open_coi,
+      "base_amount": market.ioc_base_scaled,
+      "price": market.ioc_buy_px,
+      "is_ask": 0,
+      "order_type": 0,
+      "time_in_force": 0,
+      "reduce_only": 0,
+      "trigger_price": 0,
+      "order_expiry": 0,
+      "size_decimals": market.size_decimals,
+      "price_decimals": market.price_decimals,
+    }),
+  )
+  .expect("sign IOC open order");
+  let parsed_open: CreateOrderTxInfo =
+    serde_json::from_str(&open_signed.tx_info).expect("CreateOrderTxInfo strict-serde");
+  assert_eq!(parsed_open.market_index(), market.market_id);
+  submit_and_expect_executed(&ctx, "L2CreateOrder (IOC open)", open_signed, true)
+    .expect("execute IOC open");
+
+  // Wait for filled position to appear and capture exact filled size & initial allocated margin.
+  let mut open_pos_size = Decimal::ZERO;
+  let mut margin_before = Decimal::ZERO;
   for _ in 0..10 {
     thread::sleep(Duration::from_secs(1));
-    if let Ok(tx) = http.execute(&GetTx::by_hash(ack.tx_hash().to_owned())) {
-      assert_eq!(tx.into_body().hash(), ack.tx_hash());
-      tx_seen = true;
+    if let Ok(resp) = ctx.client.execute(&GetAccount::by_index(ctx.account_index))
+      && let Some(acc) = resp.into_body().accounts().first()
+      && let Some(pos) = acc
+        .positions()
+        .iter()
+        .find(|p| p.market_id() == market.market_id && p.position().is_positive())
+    {
+      open_pos_size = pos.position();
+      margin_before = pos.allocated_margin();
       break;
     }
   }
   assert!(
-    tx_seen,
-    "submitted WS tx_hash={} not observed via GET /api/v1/tx",
-    ack.tx_hash()
+    open_pos_size.is_positive(),
+    "IOC buy order did not open a position on market_id={}",
+    market.market_id
   );
 
-  // Optional REST `POST /api/v1/sendTx` verification with the next consecutive nonce.
-  if let (Ok(rest_type_raw), Ok(rest_tx_info)) = (
-    std::env::var("LIGHTERCURL_TESTNET_REST_TX_TYPE"),
-    std::env::var("LIGHTERCURL_TESTNET_REST_TX_INFO"),
-  ) && !rest_tx_info.is_empty()
-  {
-    let rest_tx_type = TxType::from_code(rest_type_raw.parse::<u8>().expect("valid u8 tx type"));
-    let rest_signed = SignedTx::new(rest_tx_type, rest_tx_info).with_price_protection(true);
-    let resp = http
-      .execute(&SendTx::from(rest_signed))
-      .expect("REST POST /api/v1/sendTx failed")
-      .into_body();
-    assert!(resp.code().is_ok(), "unexpected REST sendTx code: {resp:?}");
-    assert!(!resp.tx_hash().is_empty());
+  // 3. L2UpdateMargin: add +0.20 USDC, verify allocated_margin rises, then remove -0.10 USDC
+  //    (leaving a $0.10 cushion against 1-tick mark drift; closing returns all remaining margin).
+  let add_nonce = fetch_next_nonce(&ctx).expect("nonce for update_margin add");
+  let add_signed = sign_testnet_tx(
+    "update_margin",
+    add_nonce,
+    false,
+    &serde_json::json!({
+      "market_index": market.market_id.get(),
+      "usdc_amount": 200_000,
+      "direction": MarginUpdateDirection::Add.as_code(),
+    }),
+  )
+  .expect("sign update_margin add");
+  let parsed_add: UpdateMarginTxInfo =
+    serde_json::from_str(&add_signed.tx_info).expect("UpdateMarginTxInfo strict-serde");
+  assert_eq!(parsed_add.direction(), MarginUpdateDirection::Add);
+  submit_and_expect_executed(&ctx, "L2UpdateMargin (+0.20 USDC)", add_signed, true)
+    .expect("execute L2UpdateMargin add");
+
+  let mut margin_after_add = margin_before;
+  for _ in 0..8 {
+    thread::sleep(Duration::from_millis(750));
+    if let Ok(resp) = ctx.client.execute(&GetAccount::by_index(ctx.account_index))
+      && let Some(acc) = resp.into_body().accounts().first()
+      && let Some(pos) = acc
+        .positions()
+        .iter()
+        .find(|p| p.market_id() == market.market_id)
+      && pos.allocated_margin() > margin_before
+    {
+      margin_after_add = pos.allocated_margin();
+      break;
+    }
   }
-
-  let nonce_after = http
-    .execute(&GetNextNonce::new(account_index, api_key_index))
-    .expect("GET /api/v1/nextNonce after sendtx")
-    .into_body()
-    .nonce()
-    .get();
   assert!(
-    nonce_after > nonce_before,
-    "expected nextNonce to advance past {nonce_before}, got {nonce_after}"
+    margin_after_add > margin_before,
+    "expected allocated_margin to increase after L2UpdateMargin add"
   );
+
+  let rem_nonce = fetch_next_nonce(&ctx).expect("nonce for update_margin remove");
+  let rem_signed = sign_testnet_tx(
+    "update_margin",
+    rem_nonce,
+    false,
+    &serde_json::json!({
+      "market_index": market.market_id.get(),
+      "usdc_amount": 100_000,
+      "direction": MarginUpdateDirection::Remove.as_code(),
+    }),
+  )
+  .expect("sign update_margin remove");
+  submit_and_expect_executed(&ctx, "L2UpdateMargin (-0.10 USDC)", rem_signed, true)
+    .expect("execute L2UpdateMargin remove");
+  pace();
+
+  // 4. Immediately close the exact filled size flat via reduce-only IOC sell.
+  let fresh_bid = ctx
+    .client
+    .execute(&GetOrderBookOrders::new(market.market_id, 5))
+    .ok()
+    .and_then(|r| r.into_body().bids().first().map(|b| b.price()))
+    .and_then(|p| p.to_string().parse::<f64>().ok())
+    .unwrap_or(market.best_bid);
+  let close_floor = market.mark_price.max(fresh_bid) * 0.96;
+  let close_px_f = (fresh_bid * 0.98).max(close_floor);
+  let close_px = scale_price_u32(close_px_f, market.price_decimals, false);
+  let close_base_scaled = decimal_to_scaled_i64(open_pos_size, market.size_decimals, true);
+  let close_coi = (now_unix_ms() % 1_000_000_000) + 502;
+  let close_nonce = fetch_next_nonce(&ctx).expect("nonce for reduce-only IOC close");
+  let close_signed = sign_testnet_tx(
+    "create_order_ioc",
+    close_nonce,
+    false,
+    &serde_json::json!({
+      "market_index": market.market_id.get(),
+      "client_order_index": close_coi,
+      "base_amount": close_base_scaled,
+      "price": close_px,
+      "is_ask": 1,
+      "order_type": 0,
+      "time_in_force": 0,
+      "reduce_only": 1,
+      "trigger_price": 0,
+      "order_expiry": 0,
+      "size_decimals": market.size_decimals,
+      "price_decimals": market.price_decimals,
+    }),
+  )
+  .expect("sign reduce-only IOC close");
+  submit_and_expect_executed(
+    &ctx,
+    "L2CreateOrder (reduce-only IOC close)",
+    close_signed,
+    true,
+  )
+  .expect("execute reduce-only IOC close");
+
+  let mut closed_flat = false;
+  for _ in 0..10 {
+    thread::sleep(Duration::from_secs(1));
+    if let Ok(resp) = ctx.client.execute(&GetAccount::by_index(ctx.account_index))
+      && let Some(acc) = resp.into_body().accounts().first()
+    {
+      let still_open = acc
+        .positions()
+        .iter()
+        .any(|p| p.market_id() == market.market_id && !p.position().is_zero());
+      if !still_open {
+        closed_flat = true;
+        break;
+      }
+    }
+  }
+  assert!(
+    closed_flat,
+    "position on market_id={} was not closed flat after reduce-only IOC",
+    market.market_id
+  );
+
+  // 5. Restore original leverage and margin mode.
+  let restore_nonce = fetch_next_nonce(&ctx).expect("nonce for leverage restore");
+  let restore_signed = sign_testnet_tx(
+    "update_leverage",
+    restore_nonce,
+    false,
+    &serde_json::json!({
+      "market_index": market.market_id.get(),
+      "initial_margin_fraction": orig_imf,
+      "margin_mode": orig_mode.as_code(),
+    }),
+  )
+  .expect("sign leverage restore");
+  submit_and_expect_executed(&ctx, "L2UpdateLeverage (restore)", restore_signed, true)
+    .expect("restore original leverage and margin mode");
 }
