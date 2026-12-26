@@ -13,6 +13,9 @@ request.
 
 - Expand authenticated Testnet live wire verification (`lightercurl/tests/live_wire.rs`, `ci/mint_testnet_tx.py`, `.github/workflows/testnet-live.yml`) to cover all 127 `HttpOperation`s and all 24 signed L2 `*TxInfo` transaction types across read, do-and-undo, bounded pay-a-little isolated IOC fill + `L2UpdateMargin`, and refused-on-purpose checks (with ephemeral signers enforced on high-risk refusals, pre-run and `if: always()` post-run cleanup, `<= 1.0 USDC` loss and clean-state verification, and redacted balance logging).
 - Upgrade `lightercurl/tests/live_coverage_guard.rs` to assert a complete disjoint partition of all 127 `HttpOperation`s and all 24 signed L2 `*TxInfo` models with zero operations left out, and add an offline `signer-guard` job to `.github/workflows/ci.yml` running `ci/mint_testnet_tx.py --self-test`.
+- Add `Subscription::AllTrades` (`trade/all` / `trade:all`) and `Subscription::BoMarketStatsBatch` (`bo_market_stats` for `subscribe_with_options` with `market_ids`) in `lightercurl-types`.
+- Add `WsSession::resubscribe` in `lightercurl-proto` and matching `SyncWsClient::resubscribe` / `AsyncWsClient::resubscribe` methods in `lightercurl` to re-queue an already-tracked subscription (preserving its `auth` token, `market_ids`, and `partial` flags) without unsubscribing first.
+- Extend `ci/api_coverage.py` to compare whole channel names for parameterless WebSocket channels (`trade/all`, `market_stats/all`, `spot_market_stats/all`, `bo_market_stats/all`) while keeping prefix matching for parameterized channels.
 
 ### Changed
 

@@ -72,8 +72,12 @@ pub enum Subscription {
   BoMarketStats(MarketId),
   /// Binary-options market statistics across all markets (`bo_market_stats/all`).
   AllBoMarketStats,
+  /// Binary-options market statistics for an explicit `market_ids` list (`bo_market_stats`).
+  BoMarketStatsBatch,
   /// Public trade stream (`trade/{market_id}`).
   Trade(MarketId),
+  /// Public trade stream across all markets (`trade/all`).
+  AllTrades,
   /// Live trade candlestick stream (`candle/{market_id}/{resolution}`).
   Candle(CandleSubscription),
   /// Live mark-price candlestick stream (`mark_price_candle/{market_id}/{resolution}`).
@@ -130,7 +134,9 @@ impl Subscription {
       Self::SpotMarketStatsBatch => String::from("spot_market_stats"),
       Self::BoMarketStats(m) => format!("bo_market_stats/{m}"),
       Self::AllBoMarketStats => String::from("bo_market_stats/all"),
+      Self::BoMarketStatsBatch => String::from("bo_market_stats"),
       Self::Trade(m) => format!("trade/{m}"),
+      Self::AllTrades => String::from("trade/all"),
       Self::Candle(sub) => format!("candle/{}/{}", sub.market_id, sub.resolution),
       Self::MarkPriceCandle(sub) => {
         format!("mark_price_candle/{}/{}", sub.market_id, sub.resolution)
@@ -178,7 +184,9 @@ impl Subscription {
       Self::SpotMarketStatsBatch => String::from("spot_market_stats"),
       Self::BoMarketStats(m) => format!("bo_market_stats:{m}"),
       Self::AllBoMarketStats => String::from("bo_market_stats:all"),
+      Self::BoMarketStatsBatch => String::from("bo_market_stats"),
       Self::Trade(m) => format!("trade:{m}"),
+      Self::AllTrades => String::from("trade:all"),
       Self::Candle(sub) => format!("candle:{}:{}", sub.market_id, sub.resolution),
       Self::MarkPriceCandle(sub) => {
         format!("mark_price_candle:{}:{}", sub.market_id, sub.resolution)

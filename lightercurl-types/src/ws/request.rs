@@ -24,7 +24,7 @@ pub struct SubscribeRequest {
     with(into, attrs(inline))
   )]
   auth: Option<String>,
-  /// The optional explicit market IDs list (up to 500 markets for bare `market_stats` / `spot_market_stats`).
+  /// The optional explicit market IDs list (up to 500 markets for bare `market_stats` / `spot_market_stats` / `bo_market_stats`).
   #[view(
     new(init(value = None)),
     option,

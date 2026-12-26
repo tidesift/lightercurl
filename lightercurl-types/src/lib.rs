@@ -815,6 +815,22 @@ mod tests {
 
   #[cfg(any(feature = "std", feature = "alloc"))]
   #[test]
+  fn all_trades_has_its_two_names() {
+    use crate::ws::Subscription;
+
+    let all_trades = Subscription::AllTrades;
+    assert_eq!(all_trades.channel_name(), "trade/all");
+    assert_eq!(all_trades.response_channel(), "trade:all");
+    assert!(!all_trades.requires_auth());
+
+    let bo_batch = Subscription::BoMarketStatsBatch;
+    assert_eq!(bo_batch.channel_name(), "bo_market_stats");
+    assert_eq!(bo_batch.response_channel(), "bo_market_stats");
+    assert!(!bo_batch.requires_auth());
+  }
+
+  #[cfg(any(feature = "std", feature = "alloc"))]
+  #[test]
   fn ws_requests_redact_auth_in_debug() {
     let secret = "do-not-print-me";
     let sub = crate::ws::SubscribeRequest::from_subscription(&crate::ws::Subscription::AccountAll(

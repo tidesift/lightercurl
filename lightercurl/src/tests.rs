@@ -991,4 +991,33 @@ mod transport_tests {
       );
     }
   }
+
+  #[test]
+  fn sync_and_async_ws_clients_resubscribe_flushes_frame() {
+    // Sync client
+    let sync_conn = MockWsConnector::new(vec![]);
+    let mut sync_ws = SyncWsClient::connect(&sync_conn, &WsClientOptions::testnet()).unwrap();
+    assert!(!sync_ws.resubscribe(&Subscription::AllTrades).unwrap());
+    assert!(sync_ws.transport().sent.is_empty());
+    assert!(sync_ws.subscribe(Subscription::AllTrades, None).unwrap());
+    assert_eq!(sync_ws.transport().sent.len(), 1);
+    assert!(sync_ws.resubscribe(&Subscription::AllTrades).unwrap());
+    assert_eq!(sync_ws.transport().sent.len(), 2);
+    assert_eq!(sync_ws.transport().sent[0], sync_ws.transport().sent[1]);
+
+    // Async client
+    let async_conn = MockWsConnector::new(vec![]);
+    let mut async_ws = block_on(AsyncWsClient::connect(
+      &async_conn,
+      &WsClientOptions::testnet(),
+    ))
+    .unwrap();
+    assert!(!block_on(async_ws.resubscribe(&Subscription::AllTrades)).unwrap());
+    assert!(async_ws.transport().sent.is_empty());
+    assert!(block_on(async_ws.subscribe(Subscription::AllTrades, None)).unwrap());
+    assert_eq!(async_ws.transport().sent.len(), 1);
+    assert!(block_on(async_ws.resubscribe(&Subscription::AllTrades)).unwrap());
+    assert_eq!(async_ws.transport().sent.len(), 2);
+    assert_eq!(async_ws.transport().sent[0], async_ws.transport().sent[1]);
+  }
 }
