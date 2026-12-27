@@ -3,6 +3,7 @@
 use std::{
   boxed::Box,
   collections::{BTreeMap, VecDeque},
+  format,
   string::String,
   vec::Vec,
 };
@@ -26,6 +27,7 @@ use super::{
 };
 use crate::{
   auth::AuthToken,
+  batch::validate_batch_arrays,
   error::{DecodeError, EncodeError},
   rate_limit::{RateLimitBudget, RateLimitConfig},
 };
@@ -188,13 +190,14 @@ pub struct WsSession {
   connection_auth: Option<AuthToken>,
   /// Tracked subscriptions keyed by canonical slash-delimited `channel_name`.
   subscriptions: BTreeMap<String, TrackedSubscription>,
-  /// Reverse index from server colon-delimited `response_channel` to canonical `channel_name`.
+  /// Reverse index for responses whose channels identify the full subscription.
   response_to_channel: BTreeMap<String, String>,
   outbound: VecDeque<WsOutboundMessage>,
   events: VecDeque<WsEvent>,
   outbound_budget: Option<RateLimitBudget>,
   outbound_unblock_at_ms: Option<u64>,
   last_inbound_ms: u64,
+  ping_queued: bool,
   ping_sent_at_ms: Option<u64>,
   heartbeat_timed_out: bool,
 }
@@ -225,6 +228,7 @@ impl WsSession {
       outbound_budget,
       outbound_unblock_at_ms: None,
       last_inbound_ms: 0,
+      ping_queued: false,
       ping_sent_at_ms: None,
       heartbeat_timed_out: false,
     }
@@ -349,7 +353,11 @@ impl WsSession {
       ));
     }
 
-    let response_key = subscription.response_channel();
+    let response_key = if matches!(&subscription, Subscription::AccountOrders(_)) {
+      None
+    } else {
+      Some(subscription.response_channel())
+    };
     let entry = TrackedSubscription {
       subscription,
       state: SubscriptionState::PendingSubscribe,
@@ -363,7 +371,9 @@ impl WsSession {
         .outbound
         .push_back(WsOutboundMessage::new(WsOutboundKind::Subscribe, frame));
     }
-    self.response_to_channel.insert(response_key, key.clone());
+    if let Some(response_key) = response_key {
+      self.response_to_channel.insert(response_key, key.clone());
+    }
     self.subscriptions.insert(key, entry);
     Ok(true)
   }
@@ -402,9 +412,11 @@ impl WsSession {
     let Some(entry) = self.subscriptions.remove(&key) else {
       return Ok(false);
     };
-    self
-      .response_to_channel
-      .remove(&entry.subscription.response_channel());
+    if !matches!(&entry.subscription, Subscription::AccountOrders(_)) {
+      self
+        .response_to_channel
+        .remove(&entry.subscription.response_channel());
+    }
     if self.connected {
       let mut req = UnsubscribeRequest::from_subscription(&entry.subscription);
       if let Some(ids) = entry.market_ids {
@@ -445,11 +457,7 @@ impl WsSession {
         "cannot send WebSocket transaction batch while disconnected",
       ));
     }
-    if data.tx_types().is_empty() || data.tx_infos().is_empty() {
-      return Err(EncodeError::InvalidInput(
-        "tx_types and tx_infos must not be empty",
-      ));
-    }
+    validate_batch_arrays(data.tx_types(), data.tx_infos())?;
     let frame = encode_ws_request(&WsRequest::SendTxBatch(data))?;
     self
       .outbound
@@ -465,6 +473,7 @@ impl WsSession {
     self.connected = true;
     self.authenticated = false;
     self.last_inbound_ms = now_ms;
+    self.ping_queued = false;
     self.ping_sent_at_ms = None;
     self.heartbeat_timed_out = false;
     self.outbound.clear();
@@ -503,6 +512,7 @@ impl WsSession {
   pub fn handle_disconnected(&mut self) {
     self.connected = false;
     self.authenticated = false;
+    self.ping_queued = false;
     self.ping_sent_at_ms = None;
     self.heartbeat_timed_out = false;
     self.outbound.clear();
@@ -574,8 +584,16 @@ impl WsSession {
         self.events.push_back(WsEvent::ProtocolError(err));
       }
       other => {
-        if let Some(resp_channel) = subscribed_response_channel(&other)
-          && let Some(key) = self.response_to_channel.get(resp_channel).cloned()
+        // Account-order responses carry the account separately from the market channel.
+        let key = match &other {
+          WsMessage::SubscribedAccountOrders(snapshot) => snapshot
+            .channel()
+            .strip_prefix("account_orders:")
+            .map(|market| format!("account_orders/{market}/{}", snapshot.account())),
+          _ => subscribed_response_channel(&other)
+            .and_then(|channel| self.response_to_channel.get(channel).cloned()),
+        };
+        if let Some(key) = key
           && let Some(entry) = self.subscriptions.get_mut(&key)
           && entry.state == SubscriptionState::PendingSubscribe
         {
@@ -601,7 +619,7 @@ impl WsSession {
         let deadline = sent_at.saturating_add(self.config.pong_timeout_ms);
         earliest = Some(earliest.map_or(deadline, |prev| prev.min(deadline)));
       }
-    } else if self.config.ping_interval_ms > 0 {
+    } else if !self.ping_queued && self.config.ping_interval_ms > 0 {
       let deadline = self
         .last_inbound_ms
         .saturating_add(self.config.ping_interval_ms);
@@ -628,13 +646,14 @@ impl WsSession {
         self.heartbeat_timed_out = true;
         self.events.push_back(WsEvent::HeartbeatTimeout);
       }
-    } else if self.config.ping_interval_ms > 0
+    } else if !self.ping_queued
+      && self.config.ping_interval_ms > 0
       && now_ms
         >= self
           .last_inbound_ms
           .saturating_add(self.config.ping_interval_ms)
     {
-      self.ping_sent_at_ms = Some(now_ms);
+      self.ping_queued = true;
       self.outbound.push_back(WsOutboundMessage::new(
         WsOutboundKind::Ping,
         String::from(r#"{"type":"ping"}"#),
@@ -659,7 +678,12 @@ impl WsSession {
       }
       self.outbound_unblock_at_ms = None;
     }
-    self.outbound.pop_front()
+    let message = self.outbound.pop_front()?;
+    if message.kind == WsOutboundKind::Ping {
+      self.ping_queued = false;
+      self.ping_sent_at_ms = Some(now_ms);
+    }
+    Some(message)
   }
 
   /// Pops the next buffered application [`WsEvent`].
@@ -698,7 +722,6 @@ fn subscribed_response_channel(msg: &WsMessage) -> Option<&str> {
     WsMessage::SubscribedUserStats(v) => Some(v.channel()),
     WsMessage::SubscribedAccountTx(v) => Some(v.channel()),
     WsMessage::SubscribedAccountAllOrders(v) => Some(v.channel()),
-    WsMessage::SubscribedAccountOrders(v) => Some(v.channel()),
     WsMessage::SubscribedAccountAllTrades(v) => Some(v.channel()),
     WsMessage::SubscribedAccountAggregatedTrades(v) => Some(v.channel()),
     WsMessage::SubscribedAccountAllPositions(v) => Some(v.channel()),
