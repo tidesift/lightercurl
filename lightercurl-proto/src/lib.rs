@@ -15,6 +15,9 @@ extern crate std;
 /// The version of this crate, as `Cargo.toml` declares it.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+#[cfg(all(feature = "serde", any(feature = "std", feature = "alloc")))]
+mod batch;
+
 /// Pure Lighter API wire data models.
 pub use lightercurl_types as types;
 

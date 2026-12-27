@@ -23,6 +23,7 @@ use vitrina::View;
 use crate::auth::{AuthToken, SignedTx};
 #[cfg(feature = "serde")]
 use crate::{
+  batch::validate_batch_arrays,
   error::{DecodeError, EncodeError},
   http::{EncodedRequest, FORM_CONTENT_TYPE, FormBuilder, HttpOperation, QueryBuilder},
   network::{EndpointKind, HttpMethod},
@@ -113,6 +114,11 @@ impl SendTxBatch {
     let mut tx_types = Vec::with_capacity(txs.len());
     let mut tx_infos = Vec::with_capacity(txs.len());
     for tx in txs {
+      if tx.price_protection().is_some() {
+        return Err(EncodeError::InvalidInput(
+          "price_protection is not supported for batch transactions",
+        ));
+      }
       if tx.tx_info().is_empty() {
         return Err(EncodeError::InvalidInput("tx_info must not be empty"));
       }
@@ -141,11 +147,7 @@ impl HttpOperation for SendTxBatch {
   type Output = RespSendTxBatch;
 
   fn encode_request(&self) -> Result<EncodedRequest, EncodeError> {
-    if self.payload.tx_types().is_empty() || self.payload.tx_infos().is_empty() {
-      return Err(EncodeError::InvalidInput(
-        "tx_types and tx_infos must not be empty",
-      ));
-    }
+    validate_batch_arrays(self.payload.tx_types(), self.payload.tx_infos())?;
     let mut form = FormBuilder::new();
     form.push_str("tx_types", self.payload.tx_types());
     form.push_str("tx_infos", self.payload.tx_infos());

@@ -155,6 +155,9 @@ impl OptimisticNonceState {
       return Err(NonceError::Uninitialized);
     };
     let cur = current.get();
+    if cur < 0 || cur > MAX_NONCE {
+      return Err(NonceError::Exhausted);
+    }
     let dst = target.get();
     if dst <= cur || dst > MAX_NONCE {
       return Err(NonceError::InvalidSkipTarget);

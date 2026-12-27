@@ -904,6 +904,11 @@ impl HttpOperation for GetAccountInactiveOrders {
     if self.limit == 0 {
       return Err(EncodeError::InvalidInput("limit must be greater than zero"));
     }
+    if self.between_timestamps_start_sec.is_some() != self.between_timestamps_end_sec.is_some() {
+      return Err(EncodeError::InvalidInput(
+        "between_timestamps requires both start and end",
+      ));
+    }
     if let Some(market_type) = self.market_type.as_deref()
       && market_type.is_empty()
     {
