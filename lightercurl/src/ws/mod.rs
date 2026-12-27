@@ -319,7 +319,10 @@ impl<T: SyncWsTransport> SyncWsClient<T> {
       self
         .transport
         .send_frame(WsFrame::Text(msg.into_string()))
-        .map_err(WsClientError::Transport)?;
+        .map_err(|err| {
+          self.session.handle_disconnected();
+          WsClientError::Transport(err)
+        })?;
       sent += 1;
     }
     Ok(sent)
@@ -416,8 +419,10 @@ impl<T: SyncWsTransport> SyncWsClient<T> {
       match self
         .transport
         .read_frame(effective_timeout)
-        .map_err(WsClientError::Transport)?
-      {
+        .map_err(|err| {
+          self.session.handle_disconnected();
+          WsClientError::Transport(err)
+        })? {
         Some(WsFrame::Text(text)) => {
           self
             .session
@@ -434,7 +439,10 @@ impl<T: SyncWsTransport> SyncWsClient<T> {
           self
             .transport
             .send_frame(WsFrame::Pong(payload))
-            .map_err(WsClientError::Transport)?;
+            .map_err(|err| {
+              self.session.handle_disconnected();
+              WsClientError::Transport(err)
+            })?;
         }
         Some(WsFrame::Pong(_)) => {}
         Some(WsFrame::Close) => {
@@ -554,7 +562,10 @@ impl<T: AsyncWsTransport> AsyncWsClient<T> {
         .transport
         .send_frame(WsFrame::Text(msg.into_string()))
         .await
-        .map_err(WsClientError::Transport)?;
+        .map_err(|err| {
+          self.session.handle_disconnected();
+          WsClientError::Transport(err)
+        })?;
       sent += 1;
     }
     Ok(sent)
@@ -643,12 +654,10 @@ impl<T: AsyncWsTransport> AsyncWsClient<T> {
       if let Some(ev) = self.tick_timeout().await? {
         return Ok(ev);
       }
-      match self
-        .transport
-        .read_frame()
-        .await
-        .map_err(WsClientError::Transport)?
-      {
+      match self.transport.read_frame().await.map_err(|err| {
+        self.session.handle_disconnected();
+        WsClientError::Transport(err)
+      })? {
         Some(WsFrame::Text(text)) => {
           self
             .session
@@ -666,7 +675,10 @@ impl<T: AsyncWsTransport> AsyncWsClient<T> {
             .transport
             .send_frame(WsFrame::Pong(payload))
             .await
-            .map_err(WsClientError::Transport)?;
+            .map_err(|err| {
+              self.session.handle_disconnected();
+              WsClientError::Transport(err)
+            })?;
         }
         Some(WsFrame::Pong(_)) => {}
         Some(WsFrame::Close) | None => {

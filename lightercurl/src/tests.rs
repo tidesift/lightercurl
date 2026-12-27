@@ -1021,3 +1021,812 @@ mod transport_tests {
     assert_eq!(async_ws.transport().sent[0], async_ws.transport().sent[1]);
   }
 }
+
+#[cfg(all(feature = "std", feature = "transport", feature = "serde"))]
+mod regression_tests {
+  use core::{
+    fmt,
+    future::Future,
+    pin::Pin,
+    task::{Context, Poll, Waker},
+    time::Duration,
+  };
+  use std::collections::VecDeque;
+
+  use lightercurl_proto::{
+    EncodeError, HttpOperation, NonceError, OptimisticNonceState, SignedTx,
+    http::{
+      account::GetAccountInactiveOrders,
+      tx::{SendTx, SendTxBatch},
+    },
+    ws::{SubscriptionState, WsEvent, WsOutboundKind, WsSession, WsSessionConfig},
+  };
+  use lightercurl_types::{
+    Decimal,
+    enums::TxType,
+    ids::{AccountIndex, MarketId, Nonce},
+    rest::tx::ReqSendTxBatch,
+    ws::{AccountMarketSubscription, Subscription, WsMessage, WsSendTxBatchData, WsSendTxData},
+  };
+  use tidecurl_transport::{
+    AsyncWsConnector, AsyncWsTransport, BoxWsFuture, ResolvedWsConnectOptions, SyncWsConnector,
+    SyncWsTransport, WsFrame,
+  };
+
+  use crate::ws::{AsyncWsClient, SyncWsClient, WsClientError, WsClientOptions};
+
+  fn block_on<F: Future>(future: F) -> F::Output {
+    let mut context = Context::from_waker(Waker::noop());
+    let mut future = Box::pin(future);
+    loop {
+      match Pin::as_mut(&mut future).poll(&mut context) {
+        Poll::Ready(result) => return result,
+        Poll::Pending => std::thread::yield_now(),
+      }
+    }
+  }
+
+  fn signed(index: u32) -> SignedTx {
+    SignedTx::new(
+      TxType::L2CreateOrder,
+      format!(r#"{{"ClientOrderIndex":{index},"Sig":"signed-{index}"}}"#),
+    )
+  }
+
+  #[test]
+  fn typed_batch_rejects_explicit_price_protection() {
+    let mut accepted = Vec::new();
+    for protection in [false, true] {
+      for index in 0..2 {
+        let mut transactions = [signed(41), signed(42)];
+        transactions[index] = transactions[index]
+          .clone()
+          .with_price_protection(protection);
+        if !matches!(
+          SendTxBatch::from_signed_txs(&transactions),
+          Err(EncodeError::InvalidInput(_))
+        ) {
+          accepted.push((index, protection));
+        }
+      }
+    }
+    assert!(accepted.is_empty(), "accepted settings: {accepted:?}");
+  }
+
+  #[test]
+  fn typed_batch_preserves_unset_entries_and_single_flags() {
+    let first = r#"{"ClientOrderIndex":41,"Sig":"signed-41"}"#;
+    let second = r#"{"ClientOrderIndex":42,"Sig":"signed-42"}"#;
+    let batch = SendTxBatch::from_signed_txs(&[signed(41), signed(42)]).unwrap();
+    assert_eq!(batch.payload().tx_types(), "[14,14]");
+    assert_eq!(
+      serde_json::from_str::<Vec<String>>(batch.payload().tx_infos()).unwrap(),
+      vec![first.to_owned(), second.to_owned()]
+    );
+    for protection in [false, true] {
+      let transaction = signed(41).with_price_protection(protection);
+      let request = SendTx::from(transaction.clone()).encode_request().unwrap();
+      let body = core::str::from_utf8(request.body_bytes()).unwrap();
+      assert!(body.contains(&format!("price_protection={protection}")));
+      assert_eq!(
+        transaction.into_ws_request(None).price_protection(),
+        Some(protection)
+      );
+    }
+  }
+
+  fn inactive_orders() -> GetAccountInactiveOrders {
+    GetAccountInactiveOrders::new(AccountIndex::new(40), 10, "token")
+  }
+
+  #[test]
+  fn inactive_orders_rejects_start_without_end() {
+    assert!(matches!(
+      inactive_orders()
+        .with_between_timestamps_start_sec(1_792_627_200)
+        .encode_request(),
+      Err(EncodeError::InvalidInput(_))
+    ));
+  }
+
+  #[test]
+  fn inactive_orders_rejects_end_without_start() {
+    assert!(matches!(
+      inactive_orders()
+        .with_between_timestamps_end_sec(1_792_713_600)
+        .encode_request(),
+      Err(EncodeError::InvalidInput(_))
+    ));
+  }
+
+  #[test]
+  fn inactive_orders_preserves_absent_and_paired_timestamps() {
+    assert_eq!(
+      inactive_orders().encode_request().unwrap().path_and_query(),
+      "/api/v1/accountInactiveOrders?account_index=40&limit=10"
+    );
+    assert_eq!(
+      inactive_orders()
+        .with_between_timestamps_start_sec(1_792_627_200)
+        .with_between_timestamps_end_sec(1_792_713_600)
+        .encode_request()
+        .unwrap()
+        .path_and_query(),
+      "/api/v1/accountInactiveOrders?account_index=40&limit=10&between_timestamps=1792627200-1792713600"
+    );
+  }
+
+  fn batch_arrays(count: usize) -> (String, String) {
+    (
+      format!(" [ {} ] ", vec!["14"; count].join(", ")),
+      format!(" [ {} ] ", vec![r#""{}""#; count].join(", ")),
+    )
+  }
+
+  fn invalid_batch_arrays() -> Vec<(&'static str, String, String)> {
+    let (types_51, infos_51) = batch_arrays(51);
+    vec![
+      ("malformed types", "[".into(), "[\"{}\"]".into()),
+      ("malformed infos", "[14]".into(), "[".into()),
+      ("non-array types", "{}".into(), "[\"{}\"]".into()),
+      ("non-array infos", "[14]".into(), "{}".into()),
+      ("empty arrays", "[]".into(), "[]".into()),
+      ("51 entries", types_51, infos_51),
+      ("unequal lengths", "[14,15]".into(), "[\"{}\"]".into()),
+    ]
+  }
+
+  fn unpaced_session() -> WsSession {
+    let mut session = WsSession::new(
+      WsSessionConfig::public_default()
+        .with_ping_interval_ms(0)
+        .with_max_outbound_messages_per_minute(0),
+    );
+    session.handle_connected(0).unwrap();
+    session
+  }
+
+  #[test]
+  fn raw_http_batch_rejects_invalid_shapes_and_counts() {
+    let mut accepted = Vec::new();
+    for (name, types, infos) in invalid_batch_arrays() {
+      let op = SendTxBatch::new(ReqSendTxBatch::new(types, infos));
+      if op.encode_request().is_ok() {
+        accepted.push(name);
+      }
+    }
+    assert!(accepted.is_empty(), "accepted cases: {accepted:?}");
+  }
+
+  #[test]
+  fn raw_ws_batch_rejects_invalid_shapes_and_counts_without_queueing() {
+    let mut accepted_or_queued = Vec::new();
+    for (name, types, infos) in invalid_batch_arrays() {
+      let mut session = unpaced_session();
+      let accepted = session
+        .send_tx_batch(WsSendTxBatchData::new(types, infos))
+        .is_ok();
+      let queued = session.poll_transmit(0).is_some();
+      if accepted || queued {
+        accepted_or_queued.push(name);
+      }
+    }
+    assert!(
+      accepted_or_queued.is_empty(),
+      "accepted or queued cases: {accepted_or_queued:?}"
+    );
+  }
+
+  fn decode_form_component(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+      match bytes[index] {
+        b'%' => {
+          let hex = core::str::from_utf8(&bytes[index + 1..index + 3]).unwrap();
+          decoded.push(u8::from_str_radix(hex, 16).unwrap());
+          index += 3;
+        }
+        b'+' => {
+          decoded.push(b' ');
+          index += 1;
+        }
+        byte => {
+          decoded.push(byte);
+          index += 1;
+        }
+      }
+    }
+    String::from_utf8(decoded).unwrap()
+  }
+
+  #[test]
+  fn raw_batches_preserve_one_and_fifty_original_entries() {
+    for count in [1, 50] {
+      let (types, infos) = batch_arrays(count);
+      let op = SendTxBatch::new(ReqSendTxBatch::new(types.clone(), infos.clone()));
+      let request = op.encode_request().unwrap();
+      let body = core::str::from_utf8(request.body_bytes()).unwrap();
+      let fields: Vec<_> = body
+        .split('&')
+        .map(|pair| {
+          let (key, value) = pair.split_once('=').unwrap();
+          (key, decode_form_component(value))
+        })
+        .collect();
+      assert_eq!(
+        fields,
+        [("tx_types", types.clone()), ("tx_infos", infos.clone())]
+      );
+
+      let mut session = unpaced_session();
+      session
+        .send_tx_batch(WsSendTxBatchData::new(types.clone(), infos.clone()))
+        .unwrap();
+      let message = session.poll_transmit(0).unwrap();
+      assert_eq!(message.kind(), WsOutboundKind::SendTxBatch);
+      let frame: serde_json::Value = serde_json::from_str(message.as_str()).unwrap();
+      assert_eq!(frame["data"]["tx_types"].as_str(), Some(types.as_str()));
+      assert_eq!(frame["data"]["tx_infos"].as_str(), Some(infos.as_str()));
+      assert!(session.poll_transmit(0).is_none());
+    }
+  }
+
+  fn paced_heartbeat() -> WsSession {
+    let mut session = WsSession::new(
+      WsSessionConfig::public_default()
+        .with_ping_interval_ms(10)
+        .with_pong_timeout_ms(15)
+        .with_max_outbound_messages_per_minute(1)
+        .with_outbound_rate_window_ms(100),
+    );
+    session.handle_connected(0).unwrap();
+    session.subscribe(Subscription::Height, None).unwrap();
+    assert_eq!(
+      session.poll_transmit(0).unwrap().kind(),
+      WsOutboundKind::Subscribe
+    );
+    session.handle_timeout(10);
+    assert!(session.poll_transmit(10).is_none());
+    session
+  }
+
+  fn transmit_delayed_ping(session: &mut WsSession) {
+    assert_eq!(session.poll_timeout(), Some(100));
+    session.handle_timeout(25);
+    assert!(session.poll_event().is_none());
+    assert_eq!(session.poll_timeout(), Some(100));
+    session.handle_timeout(100);
+    assert_eq!(
+      session.poll_transmit(100).unwrap().kind(),
+      WsOutboundKind::Ping
+    );
+    assert!(session.poll_transmit(100).is_none());
+    assert_eq!(session.poll_timeout(), Some(115));
+  }
+
+  #[test]
+  fn queued_heartbeat_arms_on_transmit_and_measures_rtt() {
+    let mut session = paced_heartbeat();
+    transmit_delayed_ping(&mut session);
+    session
+      .handle_message_str(r#"{"type":"pong"}"#, 105)
+      .unwrap();
+    assert!(matches!(session.poll_event(), Some(WsEvent::Pong(Some(5)))));
+    session.handle_timeout(115);
+    assert!(session.poll_event().is_none());
+  }
+
+  #[test]
+  fn queued_heartbeat_times_out_only_after_transmit() {
+    let mut session = paced_heartbeat();
+    transmit_delayed_ping(&mut session);
+    session.handle_timeout(114);
+    assert!(session.poll_event().is_none());
+    session.handle_timeout(115);
+    assert!(matches!(
+      session.poll_event(),
+      Some(WsEvent::HeartbeatTimeout)
+    ));
+    session.handle_timeout(116);
+    assert!(session.poll_event().is_none());
+  }
+
+  #[test]
+  fn disconnected_session_discards_queued_ping_and_can_schedule_another() {
+    let mut session = paced_heartbeat();
+    session.handle_disconnected();
+    session.handle_connected(30).unwrap();
+    assert_eq!(
+      session.poll_transmit(30).unwrap().kind(),
+      WsOutboundKind::Subscribe
+    );
+    assert!(session.poll_transmit(30).is_none());
+    session.handle_timeout(40);
+    assert!(session.poll_transmit(40).is_none());
+    assert_eq!(session.poll_timeout(), Some(130));
+    session.handle_timeout(130);
+    assert_eq!(
+      session.poll_transmit(130).unwrap().kind(),
+      WsOutboundKind::Ping
+    );
+    assert!(session.poll_transmit(130).is_none());
+  }
+
+  fn assert_invalid_seed(seed: i64) {
+    let mut state = OptimisticNonceState::seeded(Nonce::new(seed));
+    let before = state;
+    assert_eq!(
+      state.allocate_skip(Nonce::new(0)),
+      Err(NonceError::Exhausted)
+    );
+    assert_eq!(state, before);
+    assert_eq!(state.allocate(), Err(NonceError::Exhausted));
+    assert_eq!(state, before);
+  }
+
+  #[test]
+  fn skip_allocation_rejects_sentinel_seed_without_mutation() {
+    assert_invalid_seed(-1);
+  }
+
+  #[test]
+  fn skip_allocation_rejects_minimum_seed_without_mutation() {
+    assert_invalid_seed(i64::MIN);
+  }
+
+  #[test]
+  fn skip_allocation_preserves_strict_jump_boundary() {
+    let mut accepted = OptimisticNonceState::seeded(Nonce::new(0));
+    assert_eq!(
+      accepted.allocate_skip(Nonce::new(140_737_488_355_326)),
+      Ok(Nonce::new(140_737_488_355_326))
+    );
+    let mut rejected = OptimisticNonceState::seeded(Nonce::new(0));
+    let before = rejected;
+    assert_eq!(
+      rejected.allocate_skip(Nonce::new(140_737_488_355_327)),
+      Err(NonceError::InvalidSkipTarget)
+    );
+    assert_eq!(rejected, before);
+  }
+
+  #[test]
+  fn decimal_serde_rejects_rounding_fraction() {
+    assert!(serde_json::from_str::<Decimal>(r#""0.12345678901234567890123456789""#).is_err());
+  }
+
+  #[test]
+  fn decimal_serde_rejects_underflow_fraction() {
+    assert!(serde_json::from_str::<Decimal>(r#""0.00000000000000000000000000001""#).is_err());
+  }
+
+  #[test]
+  fn decimal_serde_requires_string_and_preserves_exact_values() {
+    assert!(serde_json::from_str::<Decimal>("1.23").is_err());
+    for text in ["1.2300", "184467440737095.53125"] {
+      let json = format!("\"{text}\"");
+      let decimal: Decimal = serde_json::from_str(&json).unwrap();
+      assert_eq!(decimal.to_string(), text);
+      assert_eq!(serde_json::to_string(&decimal).unwrap(), json);
+    }
+  }
+
+  fn account_orders(market: i64, account: i64) -> Subscription {
+    Subscription::AccountOrders(AccountMarketSubscription::new(
+      MarketId::new(market),
+      AccountIndex::new(account),
+    ))
+  }
+
+  fn account_snapshot(session: &mut WsSession, market: i64, account: i64) {
+    let message = format!(
+      r#"{{"type":"subscribed/account_orders","channel":"account_orders:{market}","account":{account},"nonce":7,"orders":{{"{market}":[]}}}}"#
+    );
+    session.handle_message_str(&message, 0).unwrap();
+  }
+
+  fn assert_forwarded_snapshot(session: &mut WsSession) {
+    assert!(
+      matches!(session.poll_event(), Some(WsEvent::Message(message))
+      if matches!(*message, WsMessage::SubscribedAccountOrders(_)))
+    );
+  }
+
+  #[test]
+  fn account_order_snapshots_activate_matching_account_in_either_order() {
+    for order in [[40, 41], [41, 40]] {
+      let mut session = unpaced_session();
+      let a = account_orders(0, 40);
+      let b = account_orders(0, 41);
+      session.subscribe(a.clone(), Some("token".into())).unwrap();
+      session.subscribe(b.clone(), Some("token".into())).unwrap();
+      for (step, account) in order.into_iter().enumerate() {
+        let expected = account_orders(0, account);
+        account_snapshot(&mut session, 0, account);
+        assert!(matches!(session.poll_event(), Some(WsEvent::Subscribed(sub)) if sub == expected));
+        assert_forwarded_snapshot(&mut session);
+        assert_eq!(
+          session.subscription_state(&expected),
+          Some(SubscriptionState::Active)
+        );
+        if step == 0 {
+          let other = if account == 40 { &b } else { &a };
+          assert_eq!(
+            session.subscription_state(other),
+            Some(SubscriptionState::PendingSubscribe)
+          );
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn account_order_snapshot_requires_matching_market_and_account() {
+    let mut session = unpaced_session();
+    let a = account_orders(0, 40);
+    let b = account_orders(0, 41);
+    let other_market = account_orders(1, 40);
+    for sub in [&a, &b, &other_market] {
+      session
+        .subscribe(sub.clone(), Some("token".into()))
+        .unwrap();
+    }
+    account_snapshot(&mut session, 0, 42);
+    assert_forwarded_snapshot(&mut session);
+    for sub in [&a, &b, &other_market] {
+      assert_eq!(
+        session.subscription_state(sub),
+        Some(SubscriptionState::PendingSubscribe)
+      );
+    }
+    account_snapshot(&mut session, 1, 40);
+    assert!(matches!(session.poll_event(), Some(WsEvent::Subscribed(sub)) if sub == other_market));
+    assert_forwarded_snapshot(&mut session);
+    assert_eq!(
+      session.subscription_state(&a),
+      Some(SubscriptionState::PendingSubscribe)
+    );
+    assert_eq!(
+      session.subscription_state(&b),
+      Some(SubscriptionState::PendingSubscribe)
+    );
+  }
+
+  #[test]
+  fn account_order_unsubscribe_keeps_other_account_correlated() {
+    for removed in [40, 41] {
+      let mut session = unpaced_session();
+      let a = account_orders(0, 40);
+      let b = account_orders(0, 41);
+      session.subscribe(a, Some("token".into())).unwrap();
+      session.subscribe(b, Some("token".into())).unwrap();
+      let removed_sub = account_orders(0, removed);
+      let remaining = account_orders(0, if removed == 40 { 41 } else { 40 });
+      assert!(session.unsubscribe(&removed_sub).unwrap());
+      assert!(
+        matches!(session.poll_event(), Some(WsEvent::Unsubscribed(sub)) if sub == removed_sub)
+      );
+      account_snapshot(&mut session, 0, if removed == 40 { 41 } else { 40 });
+      assert!(matches!(session.poll_event(), Some(WsEvent::Subscribed(sub)) if sub == remaining));
+      assert_forwarded_snapshot(&mut session);
+      assert_eq!(
+        session.subscription_state(&remaining),
+        Some(SubscriptionState::Active)
+      );
+      assert_eq!(session.subscription_state(&removed_sub), None);
+    }
+  }
+
+  #[derive(Debug, Clone, PartialEq, Eq)]
+  struct MockError(&'static str);
+
+  impl fmt::Display for MockError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+      f.write_str(self.0)
+    }
+  }
+
+  impl std::error::Error for MockError {}
+
+  #[derive(Debug, Default)]
+  struct FaultTransport {
+    attempts: Vec<WsFrame>,
+    fail_next_write: bool,
+    inbound: VecDeque<Result<Option<WsFrame>, MockError>>,
+  }
+
+  impl SyncWsTransport for FaultTransport {
+    type Error = MockError;
+
+    fn send_frame(&mut self, frame: WsFrame) -> Result<(), Self::Error> {
+      self.attempts.push(frame);
+      if core::mem::take(&mut self.fail_next_write) {
+        Err(MockError("write failed"))
+      } else {
+        Ok(())
+      }
+    }
+
+    fn read_frame(&mut self, _timeout: Option<Duration>) -> Result<Option<WsFrame>, Self::Error> {
+      self.inbound.pop_front().unwrap_or(Ok(None))
+    }
+
+    fn close(&mut self) -> Result<(), Self::Error> {
+      Ok(())
+    }
+  }
+
+  impl AsyncWsTransport for FaultTransport {
+    type Error = MockError;
+
+    fn send_frame(&mut self, frame: WsFrame) -> BoxWsFuture<'_, Result<(), Self::Error>> {
+      let result = SyncWsTransport::send_frame(self, frame);
+      Box::pin(async move { result })
+    }
+
+    fn read_frame(&mut self) -> BoxWsFuture<'_, Result<Option<WsFrame>, Self::Error>> {
+      let result = SyncWsTransport::read_frame(self, None);
+      Box::pin(async move { result })
+    }
+
+    fn close(&mut self) -> BoxWsFuture<'_, Result<(), Self::Error>> {
+      Box::pin(async { Ok(()) })
+    }
+  }
+
+  struct FaultConnector;
+
+  impl SyncWsConnector for FaultConnector {
+    type Transport = FaultTransport;
+
+    fn connect(&self, _options: &ResolvedWsConnectOptions) -> Result<Self::Transport, MockError> {
+      Ok(FaultTransport::default())
+    }
+  }
+
+  impl AsyncWsConnector for FaultConnector {
+    type Transport = FaultTransport;
+
+    fn connect<'a>(
+      &'a self,
+      _options: &'a ResolvedWsConnectOptions,
+    ) -> BoxWsFuture<'a, Result<Self::Transport, MockError>> {
+      Box::pin(async { Ok(FaultTransport::default()) })
+    }
+  }
+
+  fn driver_options(paced: bool) -> WsClientOptions {
+    let config = WsSessionConfig::public_default()
+      .with_ping_interval_ms(0)
+      .with_max_outbound_messages_per_minute(if paced { 1 } else { 0 })
+      .with_outbound_rate_window_ms(86_400_000);
+    WsClientOptions::testnet().with_session_config(config)
+  }
+
+  fn queue_a(session: &mut WsSession) {
+    session
+      .send_tx(WsSendTxData::new(TxType::L2CancelOrder, r#"{"a":1}"#).with_id("a"))
+      .unwrap();
+  }
+
+  fn queue_b(session: &mut WsSession) {
+    session
+      .send_tx(WsSendTxData::new(TxType::L2CancelOrder, r#"{"b":1}"#).with_id("b"))
+      .unwrap();
+  }
+
+  fn check_replayed_subscription(attempts: &[WsFrame]) {
+    let Some(WsFrame::Text(text)) = attempts.last() else {
+      panic!("expected subscription frame")
+    };
+    let value: serde_json::Value = serde_json::from_str(text).unwrap();
+    assert_eq!(value["type"], "subscribe");
+    assert_eq!(value["channel"], "height");
+  }
+
+  fn sync_failed_write(batch: bool) {
+    let mut client = SyncWsClient::connect(&FaultConnector, &driver_options(false)).unwrap();
+    client.subscribe(Subscription::Height, None).unwrap();
+    client.transport_mut().attempts.clear();
+    queue_a(client.session_mut());
+    client.transport_mut().fail_next_write = true;
+    let result = if batch {
+      client.send_tx_batch(WsSendTxBatchData::new("[15]", "[\"{}\"]").with_id("b"))
+    } else {
+      client.send_tx(WsSendTxData::new(TxType::L2CancelOrder, r#"{"b":1}"#).with_id("b"))
+    };
+    assert!(matches!(
+      result,
+      Err(WsClientError::Transport(MockError("write failed")))
+    ));
+    assert!(!client.session().is_connected());
+    assert_eq!(client.flush_outbound().unwrap(), 0);
+    assert_eq!(client.transport().attempts.len(), 1);
+    client.session_mut().handle_connected(0).unwrap();
+    assert_eq!(client.flush_outbound().unwrap(), 1);
+    assert_eq!(client.transport().attempts.len(), 2);
+    check_replayed_subscription(&client.transport().attempts);
+  }
+
+  fn async_failed_write(batch: bool) {
+    let mut client = block_on(AsyncWsClient::connect(
+      &FaultConnector,
+      &driver_options(false),
+    ))
+    .unwrap();
+    block_on(client.subscribe(Subscription::Height, None)).unwrap();
+    client.transport_mut().attempts.clear();
+    queue_a(client.session_mut());
+    client.transport_mut().fail_next_write = true;
+    let result = if batch {
+      block_on(client.send_tx_batch(WsSendTxBatchData::new("[15]", "[\"{}\"]").with_id("b")))
+    } else {
+      block_on(client.send_tx(WsSendTxData::new(TxType::L2CancelOrder, r#"{"b":1}"#).with_id("b")))
+    };
+    assert!(matches!(
+      result,
+      Err(WsClientError::Transport(MockError("write failed")))
+    ));
+    assert!(!client.session().is_connected());
+    assert_eq!(block_on(client.flush_outbound()).unwrap(), 0);
+    assert_eq!(client.transport().attempts.len(), 1);
+    client.session_mut().handle_connected(0).unwrap();
+    assert_eq!(block_on(client.flush_outbound()).unwrap(), 1);
+    assert_eq!(client.transport().attempts.len(), 2);
+    check_replayed_subscription(&client.transport().attempts);
+  }
+
+  #[test]
+  fn sync_failed_write_drops_pending_single() {
+    sync_failed_write(false);
+  }
+  #[test]
+  fn sync_failed_write_drops_pending_batch() {
+    sync_failed_write(true);
+  }
+  #[test]
+  fn async_failed_write_drops_pending_single() {
+    async_failed_write(false);
+  }
+  #[test]
+  fn async_failed_write_drops_pending_batch() {
+    async_failed_write(true);
+  }
+
+  fn prepare_read_failure(transport: &mut FaultTransport, control: bool) {
+    transport.attempts.clear();
+    if control {
+      transport.fail_next_write = true;
+      transport
+        .inbound
+        .push_back(Ok(Some(WsFrame::Ping(vec![1]))));
+    } else {
+      transport.inbound.push_back(Err(MockError("read failed")));
+    }
+  }
+
+  fn sync_failed_read_or_control(control: bool) {
+    let mut client = SyncWsClient::connect(&FaultConnector, &driver_options(true)).unwrap();
+    client.subscribe(Subscription::Height, None).unwrap();
+    queue_a(client.session_mut());
+    queue_b(client.session_mut());
+    prepare_read_failure(client.transport_mut(), control);
+    let error = client.next_event(Some(Duration::ZERO)).unwrap_err();
+    let expected = if control {
+      "write failed"
+    } else {
+      "read failed"
+    };
+    assert!(matches!(error, WsClientError::Transport(MockError(message)) if message == expected));
+    assert!(!client.session().is_connected());
+    assert_eq!(client.flush_outbound().unwrap(), 0);
+    assert_eq!(
+      client.transport().attempts.len(),
+      (if control { 1 } else { 0 })
+    );
+    client.session_mut().handle_connected(0).unwrap();
+    assert_eq!(client.flush_outbound().unwrap(), 1);
+    assert_eq!(
+      client.transport().attempts.len(),
+      (if control { 1 } else { 0 }) + 1
+    );
+    check_replayed_subscription(&client.transport().attempts);
+  }
+
+  fn async_failed_read_or_control(control: bool) {
+    let mut client = block_on(AsyncWsClient::connect(
+      &FaultConnector,
+      &driver_options(true),
+    ))
+    .unwrap();
+    block_on(client.subscribe(Subscription::Height, None)).unwrap();
+    queue_a(client.session_mut());
+    queue_b(client.session_mut());
+    prepare_read_failure(client.transport_mut(), control);
+    let error = block_on(client.next_event()).unwrap_err();
+    let expected = if control {
+      "write failed"
+    } else {
+      "read failed"
+    };
+    assert!(matches!(error, WsClientError::Transport(MockError(message)) if message == expected));
+    assert!(!client.session().is_connected());
+    assert_eq!(block_on(client.flush_outbound()).unwrap(), 0);
+    assert_eq!(
+      client.transport().attempts.len(),
+      (if control { 1 } else { 0 })
+    );
+    client.session_mut().handle_connected(0).unwrap();
+    assert_eq!(block_on(client.flush_outbound()).unwrap(), 1);
+    assert_eq!(
+      client.transport().attempts.len(),
+      (if control { 1 } else { 0 }) + 1
+    );
+    check_replayed_subscription(&client.transport().attempts);
+  }
+
+  #[test]
+  fn sync_read_failure_drops_pending_transactions() {
+    sync_failed_read_or_control(false);
+  }
+  #[test]
+  fn sync_control_write_failure_drops_pending_transactions() {
+    sync_failed_read_or_control(true);
+  }
+  #[test]
+  fn async_read_failure_drops_pending_transactions() {
+    async_failed_read_or_control(false);
+  }
+  #[test]
+  fn async_control_write_failure_drops_pending_transactions() {
+    async_failed_read_or_control(true);
+  }
+
+  #[test]
+  fn sync_idle_and_decode_error_preserve_connection_and_queue() {
+    let mut client = SyncWsClient::connect(&FaultConnector, &driver_options(true)).unwrap();
+    client.subscribe(Subscription::Height, None).unwrap();
+    queue_a(client.session_mut());
+    assert!(client.next_event(Some(Duration::ZERO)).unwrap().is_none());
+    assert!(client.session().is_connected());
+    client
+      .transport_mut()
+      .inbound
+      .push_back(Ok(Some(WsFrame::Text("{".into()))));
+    assert!(matches!(
+      client.next_event(Some(Duration::ZERO)),
+      Err(WsClientError::Decode(_))
+    ));
+    assert!(client.session().is_connected());
+    assert_eq!(
+      client.session_mut().poll_transmit(u64::MAX).unwrap().kind(),
+      WsOutboundKind::SendTx
+    );
+  }
+
+  #[test]
+  fn async_decode_error_preserves_connection_and_queue() {
+    let mut client = block_on(AsyncWsClient::connect(
+      &FaultConnector,
+      &driver_options(true),
+    ))
+    .unwrap();
+    block_on(client.subscribe(Subscription::Height, None)).unwrap();
+    queue_a(client.session_mut());
+    client
+      .transport_mut()
+      .inbound
+      .push_back(Ok(Some(WsFrame::Text("{".into()))));
+    assert!(matches!(
+      block_on(client.next_event()),
+      Err(WsClientError::Decode(_))
+    ));
+    assert!(client.session().is_connected());
+    assert_eq!(
+      client.session_mut().poll_transmit(u64::MAX).unwrap().kind(),
+      WsOutboundKind::SendTx
+    );
+  }
+}
