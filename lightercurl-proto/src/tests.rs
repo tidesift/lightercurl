@@ -3163,6 +3163,38 @@ mod serde_proto_tests {
     let std_back: RateLimitConfig = serde_json::from_str(&std_json).unwrap();
     assert_eq!(std_back, RateLimitConfig::standard_default());
     assert_eq!(std_back.min_weight(), 400);
+
+    // Unknown fields on client configuration structs are always rejected.
+    assert!(
+      serde_json::from_str::<RateLimitConfig>(
+        r#"{"maxWeight":24000,"windowMs":60000,"unknownField":true}"#
+      )
+      .is_err()
+    );
+    let env_ok: Environment =
+      serde_json::from_str(r#"{"venue":"lighter","network":"mainnet"}"#).unwrap();
+    assert_eq!(env_ok, Environment::LIGHTER_MAINNET);
+    assert!(
+      serde_json::from_str::<Environment>(
+        r#"{"venue":"lighter","network":"mainnet","unknownField":true}"#
+      )
+      .is_err()
+    );
+    let ep_ok: crate::EndpointOptions =
+      serde_json::from_str(r#"{"environment":{"venue":"lighter","network":"mainnet"}}"#).unwrap();
+    assert_eq!(ep_ok, crate::EndpointOptions::default());
+    assert!(
+      serde_json::from_str::<crate::EndpointOptions>(
+        r#"{"environment":{"venue":"lighter","network":"mainnet"},"unknownField":true}"#
+      )
+      .is_err()
+    );
+    assert!(
+      serde_json::from_str::<crate::EndpointOptions>(
+        r#"{"environment":{"venue":"lighter","network":"mainnet","unknownField":true}}"#
+      )
+      .is_err()
+    );
   }
 
   #[test]
