@@ -34,8 +34,10 @@ fn validate_ws(
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, View)]
 #[view(get(attrs(inline)))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
-#[cfg_attr(feature = "strict-serde", serde(deny_unknown_fields))]
+#[cfg_attr(
+  feature = "serde",
+  serde(rename_all = "camelCase", deny_unknown_fields)
+)]
 pub struct EndpointOptions {
   /// Base deployment environment providing defaults and chain ID.
   #[view(get(const))]
